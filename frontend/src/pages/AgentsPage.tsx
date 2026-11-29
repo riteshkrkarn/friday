@@ -204,7 +204,7 @@ function FieldLabel({ children }: { children: ReactNode }) {
 }
 
 function formatCost(cost?: number): string {
-  if (cost === undefined || cost === null) return '—';
+  if (cost === undefined || cost === null) return 'none';
   return `$${cost.toFixed(4)}`;
 }
 
@@ -368,7 +368,7 @@ const TEMPLATE_INSTRUCTIONS: Record<string, string> = {
   'code_reviewer': 'Review the latest commits in [repo]. Check for bugs, security issues, and style violations. Summarize findings with file paths and line numbers.',
   'meeting-prep': 'Before my next meeting, pull context from my emails, messages, and past meetings with the attendees. Summarize key topics and suggest talking points.',
   'meeting_prep': 'Before my next meeting, pull context from my emails, messages, and past meetings with the attendees. Summarize key topics and suggest talking points.',
-  'personal_deep_research': 'Search across all my personal data — messages, emails, meetings, documents, and notes — to answer [my question]. Cite your sources.',
+  'personal_deep_research': 'Search across all my personal data (messages, emails, meetings, documents, and notes) to answer [my question]. Cite your sources.',
   'inbox_triager': 'Check my recent emails and messages. Categorize them by priority (urgent, important, FYI, spam). Summarize the top items I should act on.',
 };
 
@@ -377,7 +377,7 @@ function Tooltip({ text }: { text: string }) {
 }
 
 // ---------------------------------------------------------------------------
-// ToolsPicker — dev-inventory style tool selector used by the launch wizard
+// ToolsPicker: dev-inventory style tool selector used by the launch wizard
 // ---------------------------------------------------------------------------
 
 const TOOL_CATEGORY_ORDER = [
@@ -443,7 +443,7 @@ function ToolsPicker({
   const [pulseKey, setPulseKey] = useState(0);
 
   // Channels (source === 'channel') live in ChannelRegistry and aren't
-  // directly callable by the LLM — the agent talks to them through the
+  // directly callable by the LLM: the agent talks to them through the
   // `channel_send` tool. Showing them in the tools picker is misleading,
   // so filter them out; channel bindings are configured separately.
   const tollableTools = tools.filter((t) => t.source !== 'channel');
@@ -728,7 +728,7 @@ function LaunchWizard({
           style={SURFACE_STATIONS}
         >
           <div className="flex justify-between items-start gap-4 mb-5">
-            <h2 id="launch-wizard-title" className="text-[20px] leading-7 font-bold">New Agent — Choose Template</h2>
+            <h2 id="launch-wizard-title" className="text-[20px] leading-7 font-bold">New agent: choose a template</h2>
             <button onClick={onClose} className="tn-icon-btn" aria-label="Close" title="Close"><X size={18} /></button>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-px" style={{ background: 'var(--color-border)', border: '1px solid var(--color-border)' }}>
@@ -1276,7 +1276,7 @@ function AgentCard({
 }
 
 // ---------------------------------------------------------------------------
-// Detail view — Configuration grid with editable model
+// Detail view: Configuration grid with editable model
 // ---------------------------------------------------------------------------
 
 function AgentInstructionSection({ agent, onAgentUpdated }: { agent: ManagedAgent; onAgentUpdated: () => void }) {
@@ -1325,7 +1325,7 @@ function AgentInstructionSection({ agent, onAgentUpdated }: { agent: ManagedAgen
           </div>
         ) : (
           <p className="text-[15px] leading-[22px] max-w-[72ch] whitespace-pre-wrap" style={{ color: currentInstruction ? 'var(--color-text)' : 'var(--color-text-tertiary)' }}>
-            {currentInstruction || '(No instruction set — click Edit to add one)'}
+            {currentInstruction || '(No instruction set. Click Edit to add one.)'}
           </p>
         )}
       </div>
@@ -1469,7 +1469,7 @@ function AgentConfigGrid({ agent, onAgentUpdated }: { agent: ManagedAgent; onAge
 }
 
 // ---------------------------------------------------------------------------
-// Detail view — Interact tab
+// Detail view: Interact tab
 // ---------------------------------------------------------------------------
 
 /** One entry in the live activity feed assembled from agent events. */
@@ -1505,12 +1505,12 @@ function stepToToolCall(
 }
 
 // ---------------------------------------------------------------------------
-// Interact tab — trace viewer (top) + follow-up chat (bottom).
+// Interact tab: trace viewer (top) + follow-up chat (bottom).
 //
 // The chat input doesn't open a side-channel chat; it triggers a real ad-hoc
 // agent run (execute_tick) with the user's question as input. The trace area
 // shows that run live (tick + tool calls over the events WebSocket) and, when
-// idle, the last run's trace steps plus the agent's resulting findings — so
+// idle, the last run's trace steps plus the agent's resulting findings: so
 // users can interrogate the agent about its work ("tell me more about X").
 // ---------------------------------------------------------------------------
 function InteractTab({ agentId, agentStatus, onRunStateChange }: { agentId: string; agentStatus: string; onRunStateChange?: () => void }) {
@@ -1666,7 +1666,7 @@ function InteractTab({ agentId, agentStatus, onRunStateChange }: { agentId: stri
     'agent_tick_error',
   ]);
 
-  // Fallback poll — WS is primary, but this catches missed tick_end events and
+  // Fallback poll: WS is primary, but this catches missed tick_end events and
   // runs started elsewhere (e.g. the scheduler or the Overview "Run" button).
   useEffect(() => {
     const iv = setInterval(async () => {
@@ -1819,7 +1819,7 @@ function InteractTab({ agentId, agentStatus, onRunStateChange }: { agentId: stri
         )}
 
         {isBusy ? (
-          /* LIVE view — current tick */
+          /* LIVE view: current tick */
           <>
             {liveItems.map((it) =>
               it.kind === 'tool' ? (
@@ -1837,7 +1837,7 @@ function InteractTab({ agentId, agentStatus, onRunStateChange }: { agentId: stri
             </div>
           </>
         ) : (
-          /* IDLE view — last run's trace + findings */
+          /* IDLE view: last run's trace + findings */
           <>
             {traceSteps.length > 0 && (
               <div className="space-y-2">
@@ -1889,7 +1889,7 @@ function InteractTab({ agentId, agentStatus, onRunStateChange }: { agentId: stri
         />
         <div className="flex items-center justify-between gap-3 px-3 pb-3">
           <span className="text-[12px] leading-4" style={{ color: 'var(--color-text-tertiary)' }}>
-            Sends your question as an ad-hoc run — results appear in the trace above.
+            Sends your question as an ad-hoc run. Results appear in the trace above.
           </span>
           <button
             onClick={handleAsk}
@@ -2022,7 +2022,7 @@ function ChannelsTab({ agentId }: { agentId: string }) {
                       <div className="tn-mono text-[12px] leading-4" style={{ color: 'var(--color-text-secondary)' }}>
                         {c.chunks > 0
                           ? `${c.chunks.toLocaleString()} ${unit}`
-                          : 'Connected — no data synced yet'}
+                          : 'Connected, no data synced yet'}
                       </div>
                     </div>
                     <button
@@ -2209,7 +2209,7 @@ const MESSAGING_CHANNELS: MessagingChannelConfig[] = [
 ];
 
 // ---------------------------------------------------------------------------
-// SendBlue webhook step — ngrok tunnel + registration
+// SendBlue webhook step: ngrok tunnel + registration
 // ---------------------------------------------------------------------------
 
 function SendBlueWebhookStep({
@@ -2296,7 +2296,7 @@ function SendBlueWebhookStep({
 }
 
 // ---------------------------------------------------------------------------
-// SendBlue setup wizard — guided multi-step flow
+// SendBlue setup wizard: guided multi-step flow
 // ---------------------------------------------------------------------------
 
 function SendBlueWizard({
@@ -2355,7 +2355,7 @@ function SendBlueWizard({
         setSelectedNumber(result.numbers[0]);
         setStep('verified');
       } else if (result.valid) {
-        // Free tier / shared line — no dedicated number returned
+        // Free tier / shared line: no dedicated number returned
         // Move to verified step so user can enter the number manually
         setNumbers([]);
         setSelectedNumber('');
@@ -2385,7 +2385,7 @@ function SendBlueWizard({
         const webhookUrl = `${window.location.origin}/webhooks/sendblue`;
         await sendblueRegisterWebhook(apiKey, apiSecret, webhookUrl);
       } catch {
-        // Non-fatal — user may need to set up ngrok manually
+        // Non-fatal: user may need to set up ngrok manually
       }
       setStep('done');
       onDone();
@@ -2421,7 +2421,7 @@ function SendBlueWizard({
           <div className="flex-1 min-w-0">
             <div className="font-semibold text-[14px]">iMessage / SMS</div>
             <div className="tn-mono text-[12px]" style={{ color: healthy ? 'var(--color-text-secondary)' : 'var(--fail)' }}>
-              {healthy ? `Active on ${activeNumber}` : `Disconnected — ${activeNumber}`}
+              {healthy ? `Active on ${activeNumber}` : `Disconnected: ${activeNumber}`}
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -2490,7 +2490,7 @@ function SendBlueWizard({
 
   const stepIndex = step === 'verified' || step === 'connecting' ? 1 : 0;
 
-  // Not active — setup wizard
+  // Not active: setup wizard
   return (
     <div className="tn-panel mb-3" style={SURFACE_STATIONS}>
       {/* Header */}
@@ -2502,7 +2502,7 @@ function SendBlueWizard({
         <div className="flex-1 min-w-0">
           <div className="font-semibold text-[14px]">iMessage / SMS</div>
           <div className="text-[12px]" style={{ color: 'var(--color-text-secondary)' }}>
-            Your agent gets its own phone number — text it via iMessage or SMS
+            Your agent gets its own phone number. Text it via iMessage or SMS
           </div>
         </div>
         <button
@@ -2566,7 +2566,7 @@ function SendBlueWizard({
         </div>
       )}
 
-      {/* Step 2: Number found — confirm + connect */}
+      {/* Step 2: Number found: confirm + connect */}
       {(step === 'verified' || step === 'connecting') && (
         <div className="px-4 pb-4 pt-5 max-w-lg">
           <div className="flex items-center gap-2 mb-4 text-[13px]" style={{ color: 'var(--color-text-secondary)' }}>
@@ -2625,7 +2625,7 @@ function SendBlueWizard({
         </div>
       )}
 
-      {/* Step 3: Done — success + webhook setup */}
+      {/* Step 3: Done: success + webhook setup */}
       {step === 'done' && (
         <SendBlueWebhookStep
           apiKey={apiKey}
@@ -2687,7 +2687,7 @@ function MessagingTab({ agentId }: { agentId: string }) {
         Connect a messaging channel so you can talk to your agent from your phone or other devices.
       </p>
 
-      {/* SendBlue wizard — primary option */}
+      {/* SendBlue wizard: primary option */}
       <SendBlueWizard
         agentId={agentId}
         binding={bindings.find((b) => b.channel_type === 'sendblue')}
@@ -2893,12 +2893,12 @@ function LogsTab({ agentId, line }: { agentId: string; line: Line }) {
 
   useEffect(() => {
     loadData();
-    // Fallback slow poll — WS is primary, this catches missed events
+    // Fallback slow poll: WS is primary, this catches missed events
     const interval = setInterval(loadData, 30000);
     return () => clearInterval(interval);
   }, [loadData]);
 
-  // Event-driven refresh — trace/learning entries are created by tick + tool events
+  // Event-driven refresh: trace/learning entries are created by tick + tool events
   useAgentEvents(agentId, loadData, [
     'agent_tick_end',
     'agent_tick_error',
@@ -3211,7 +3211,7 @@ export function AgentsPage() {
           }
           prevStatuses.current[agent.id] = agent.status;
         }
-        // Keep the agent list — and the derived selectedAgent status badge —
+        // Keep the agent list (and the derived selectedAgent status badge)
         // live. This poll previously fetched statuses only to fire error
         // toasts and threw the result away, so a detail header could stay
         // stuck on "running" after a tick finished on the backend.
@@ -3287,7 +3287,7 @@ export function AgentsPage() {
             <>
               {detailTab === 'interact' ? (
                 <span className="flex items-center gap-1.5 text-[13px] px-1" style={{ color: 'var(--color-text-secondary)' }}>
-                  <MessageSquare size={14} /> Chat ready — just type below
+                  <MessageSquare size={14} /> Chat ready. Type below.
                 </span>
               ) : (
                 <button onClick={() => handleRun(selectedAgent.id)} className="tn-btn tn-btn-primary">

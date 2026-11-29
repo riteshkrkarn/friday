@@ -294,7 +294,7 @@ export function CommandPalette() {
             filtered.length === 0 ? (
               <div className="px-5 py-8 text-[14px]" style={{ color: 'var(--color-text-secondary)' }}>
                 {models.length === 0
-                  ? 'No models available — switch to "Download" to get started'
+                  ? 'No models available. Switch to "Download" to get started.'
                   : 'No matching models'}
               </div>
             ) : (

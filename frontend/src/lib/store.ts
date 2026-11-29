@@ -264,7 +264,7 @@ interface AppState {
   setSavings: (data: SavingsData | null) => void;
   incrementSavings: (usage: TokenUsage) => void;
 
-  // Live GPU metrics — streamed from /api/research system_metrics events.
+  // Live GPU metrics: streamed from /api/research system_metrics events.
   // When non-null, the System panel renders this instead of polled values
   // so Power (W) and Energy (kJ) update in real time during a research run.
   liveEnergy: LiveEnergyMetrics | null;

@@ -205,7 +205,7 @@ function InlineConnectForm({
 }
 
 // ---------------------------------------------------------------------------
-// Generic fallback connect panel — for any backend connector that has no
+// Generic fallback connect panel: for any backend connector that has no
 // hardcoded SOURCE_CATALOG entry (no `steps`). Without this, expanding such
 // a connector's "+ Add" card rendered nothing at all: no button, no input,
 // no explanation, just an empty box (e.g. Spotify, Strava, Oura, GitHub
@@ -527,7 +527,7 @@ function UploadForm({ onDone }: { onDone?: () => void }) {
 }
 
 // The Gmail card unifies the OAuth (`gmail`) and IMAP (`gmail_imap`) backend
-// connectors — both should resolve to the gmail_imap catalog entry so the
+// connectors: both should resolve to the gmail_imap catalog entry so the
 // connected card shows the same name, unit label, and troubleshooting tips
 // regardless of which underlying flow the user picked.
 function metaFor(connectorId: string) {
@@ -669,7 +669,7 @@ export function SyncStatusDisplay({
     return (
       <div className="text-[13px] leading-5">
         <div style={{ color: 'var(--color-text)', fontWeight: 500 }}>
-          Disconnect pending — waiting for the active sync to stop.
+          Disconnect pending, waiting for the active sync to stop.
         </div>
         <div style={{ color: 'var(--color-text-tertiary)' }}>
           Indexed data will be cleaned up before this source disconnects.
@@ -696,19 +696,19 @@ export function SyncStatusDisplay({
   }
 
   // Treat the SyncEngine's checkpointed items_synced as the source of
-  // truth for "total indexed" — `chunks` from listConnectors counts
+  // truth for "total indexed": `chunks` from listConnectors counts
   // embedding chunks (often != source items) and the checkpoint is what
   // both the syncing and idle branches need to display consistently.
   const totalIndexed = sync?.items_synced ?? chunks;
   const itemsTotal = sync?.items_total ?? 0;
   const backlogRange = formatBacklogRange(sync?.oldest_item_date);
-  // "Complete inbox" — the user has indexed everything reachable. Only
+  // "Complete inbox": the user has indexed everything reachable. Only
   // surface this label when idle (during a sync we always show how far
   // back we've gotten so far).
   const isComplete =
     totalIndexed > 0 && itemsTotal > 0 && totalIndexed >= itemsTotal;
 
-  // Actively syncing — single status line + reassurance line.
+  // Actively syncing: single status line + reassurance line.
   if (sync?.state === 'syncing' || syncing) {
     const rangeLabel = backlogRange ?? 'building corpus';
     return (
@@ -732,7 +732,7 @@ export function SyncStatusDisplay({
     );
   }
 
-  // Idle — already has indexed items: show the corpus size + range or
+  // Idle: already has indexed items: show the corpus size + range or
   // "complete inbox" label, plus how long ago we last refreshed it.
   if (totalIndexed > 0) {
     const lastSyncLabel = formatTimeAgo(sync?.last_sync);
@@ -779,8 +779,8 @@ export function SyncStatusDisplay({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span style={{ color: 'var(--color-text-secondary)' }}>
           {hasSynced
-            ? `Synced — 0 ${unitLabel} found`
-            : 'Connected — not synced yet'}
+            ? `Synced, 0 ${unitLabel} found`
+            : 'Connected, not synced yet'}
         </span>
         <button
           type="button"
@@ -931,7 +931,7 @@ function DataSourcesSection() {
       // returns `oauth_required` with the path to the in-process consent flow,
       // which is the only path that actually mints an access token. Open it now
       // and wait for the callback to flip the connector to connected. Without
-      // this the connector would stay "pending" forever — the exact #512 bug.
+      // this the connector would stay "pending" forever: the exact #512 bug.
       if (req === null || resp?.status === 'oauth_required') {
         setConnectStage('Opening provider sign-in...');
         await startServerOAuth(id, resp?.oauth_start);
@@ -971,7 +971,7 @@ function DataSourcesSection() {
     } catch (err: any) {
       let errorMsg = err.message || 'Connection failed';
       if (id === 'gmail_imap' && (errorMsg.includes('auth') || errorMsg.includes('credentials') || errorMsg.includes('LOGIN'))) {
-        errorMsg = 'Invalid credentials — make sure you\'re using an App Password (16 characters), not your regular Gmail password.';
+        errorMsg = 'Invalid credentials. Make sure you\'re using an App Password (16 characters), not your regular Gmail password.';
       }
       setConnectError(errorMsg);
       setConnectStage('');
@@ -1002,7 +1002,7 @@ function DataSourcesSection() {
       const dropId = gmail.chunks >= gmailImap.chunks ? 'gmail_imap' : 'gmail';
       return connectors.filter((c) => c.connector_id !== dropId);
     }
-    // Neither connected — show only the IMAP card as the default flow.
+    // Neither connected: show only the IMAP card as the default flow.
     return connectors.filter((c) => c.connector_id !== 'gmail');
   })();
 
@@ -1345,7 +1345,7 @@ const MESSAGING_CHANNELS: MessagingChannelConfig[] = [
   },
 ];
 
-// SendBlue wizard — simplified for standalone page
+// SendBlue wizard: simplified for standalone page
 function SendBlueSection({
   agentId,
   binding,
@@ -1394,7 +1394,7 @@ function SendBlueSection({
           <div className="flex-1 min-w-0">
             <div className="text-[15px] leading-[22px] font-semibold" style={{ color: 'var(--color-text)' }}>iMessage + SMS</div>
             <div className="text-[13px] leading-5" style={{ color: 'var(--color-text-secondary)' }}>
-              Active &mdash; text <span className="tn-mono" style={{ color: 'var(--color-text)' }}>{(cfg.phone_number as string) || 'your number'}</span> to chat
+              Active. Text <span className="tn-mono" style={{ color: 'var(--color-text)' }}>{(cfg.phone_number as string) || 'your number'}</span> to chat
             </div>
             {health && (
               <div className="tn-mono text-[12px] leading-4 mt-1.5" style={{ color: 'var(--color-text-tertiary)' }}>
@@ -1415,7 +1415,7 @@ function SendBlueSection({
 
   const codeStyle = { background: 'var(--color-code-bg)', padding: '1px 4px', borderRadius: 2, color: 'var(--color-text)' } as const;
 
-  // Not active — setup wizard
+  // Not active: setup wizard
   const steps = [
     {
       title: 'Get SendBlue API keys',
@@ -1506,7 +1506,7 @@ function SendBlueSection({
           </div>
         </div>
       ),
-      canAdvance: true, // webhook is optional — user can skip
+      canAdvance: true, // webhook is optional: user can skip
     },
   ];
 

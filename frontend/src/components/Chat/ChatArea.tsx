@@ -236,7 +236,7 @@ export function ChatArea() {
             {(() => {
               if (!isCurrentChatStreaming || streamState.content !== '') return null;
               // For research messages the ResearchTimeline handles its own
-              // pre-content loading state — suppress the live route head.
+              // pre-content loading state: suppress the live route head.
               const last = messages[messages.length - 1];
               if (last?.role === 'assistant' && last.isResearch) return null;
               return (

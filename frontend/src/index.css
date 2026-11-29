@@ -42,6 +42,10 @@
     --strip-bg: #111111;
     --strip-text: #ffffff;
     --strip-muted: #a3a3a3;
+    /* Strip tiers: group labels (faint) sit below nav items (item) below the current page (text). */
+    --strip-item: #d4d4d4;
+    --strip-faint: #8a8a8a;
+    --strip-current: #1c1c1c;
     --strip-hover: #222222;
     --strip-rule: #4a4a4a;
 

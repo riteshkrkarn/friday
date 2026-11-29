@@ -146,7 +146,7 @@ export function TodayPage() {
           }
         }
       } catch {
-        // Offline / server unavailable — keep local items
+        // Offline / server unavailable: keep local items
       }
 
       try {
@@ -170,7 +170,7 @@ export function TodayPage() {
           }
         }
       } catch {
-        // Offline / server unavailable — keep local rules
+        // Offline / server unavailable: keep local rules
       }
     })();
     return () => {

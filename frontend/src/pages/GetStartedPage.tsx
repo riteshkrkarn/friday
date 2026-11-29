@@ -98,7 +98,7 @@ const WALKTHROUGH_STEPS: WalkthroughStep[] = [
     title: 'Repetition Learning & Shortcuts',
     subtitle: 'Turn repeated habits into one-tap automations',
     description:
-      'When Friday notices you repeating an action—like logging hackathon deadlines every Monday or drafting resume bullets after finishing projects—it proposes a shortcut or scheduled rule for your approval.',
+      'When Friday notices you repeating an action, like logging hackathon deadlines every Monday or drafting resume bullets after finishing projects, it proposes a shortcut or scheduled rule for your approval.',
     highlights: [
       'Confirmation-gated: Friday never enables a rule without your consent',
       'Accept, customize, or dismiss proposals right from Today & Brief',

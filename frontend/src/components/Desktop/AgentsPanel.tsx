@@ -19,7 +19,7 @@ import type { ManagedAgent, AgentTask, AgentMessage, AgentTemplate, LearningLogE
 import { getAgentSchedule } from '../../lib/agent-schedule';
 
 // ---------------------------------------------------------------------------
-// Colors — Catppuccin Mocha
+// Colors: Catppuccin Mocha
 // ---------------------------------------------------------------------------
 
 const C = {
@@ -94,7 +94,7 @@ function formatAgentSchedule(agent: ManagedAgent): string {
 }
 
 function formatCost(cost?: number): string {
-  if (cost === undefined || cost === null) return '—';
+  if (cost === undefined || cost === null) return 'none';
   if (cost < 0.01) return `$${(cost * 100).toFixed(2)}¢`;
   return `$${cost.toFixed(3)}`;
 }
@@ -322,7 +322,7 @@ function LaunchWizard({
                   <input
                     style={{ ...inputStyle, opacity: wizard.scheduleType === 'manual' ? 0.4 : 1 }}
                     type="text"
-                    placeholder={wizard.scheduleType === 'cron' ? '0 * * * *' : wizard.scheduleType === 'interval' ? '1h' : '—'}
+                    placeholder={wizard.scheduleType === 'cron' ? '0 * * * *' : wizard.scheduleType === 'interval' ? '1h' : 'No schedule'}
                     value={wizard.scheduleValue}
                     onChange={(e) => update({ scheduleValue: e.target.value })}
                     disabled={wizard.scheduleType === 'manual'}
@@ -1114,7 +1114,7 @@ export function AgentsPanel({ apiUrl }: Props) {
 
   return (
     <div style={{ display: 'flex', height: '100%', minHeight: 0 }}>
-      {/* Left panel — agent list */}
+      {/* Left panel: agent list */}
       <div style={{ width: 300, flexShrink: 0, borderRight: `1px solid ${C.border}`, display: 'flex', flexDirection: 'column' }}>
         {/* Header */}
         <div style={{ padding: '12px 14px', borderBottom: `1px solid ${C.border}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -1183,7 +1183,7 @@ export function AgentsPanel({ apiUrl }: Props) {
         </div>
       </div>
 
-      {/* Right panel — detail */}
+      {/* Right panel: detail */}
       <div style={{ flex: 1, overflowY: 'auto', padding: 20, minWidth: 0 }}>
         {selected ? (
           <DetailPanel

@@ -462,7 +462,7 @@ export function MemoryStatusRow({
       ? 'Checking memory backend...'
       : stats?.backend === 'none'
         ? 'Memory is not configured'
-        : `${stats?.backend} backend — ${stats?.entries} entries`;
+        : `${stats?.backend} backend, ${stats?.entries} entries`;
   const label = status.kind === 'loading'
     ? 'Checking...'
     : stats?.backend === 'none'
@@ -577,7 +577,7 @@ export function SettingsPage() {
       } else {
         await setInferenceSource({ kind: 'ollama' });
       }
-      setSrcMsg('Saved — restart the app to apply.');
+      setSrcMsg('Saved. Restart the app to apply.');
     } catch (e: any) {
       setSrcMsg(e?.message ?? 'Failed to save.');
     }
@@ -1057,7 +1057,7 @@ export function SettingsPage() {
             >
               <RefreshCw size={14} aria-hidden="true" className={updateCheckState === 'checking' ? 'animate-spin' : ''} />
               {updateCheckState === 'checking' && 'Checking...'}
-              {updateCheckState === 'available' && 'Update available — see banner above'}
+              {updateCheckState === 'available' && 'Update available. See the banner above.'}
               {updateCheckState === 'latest' && 'Already up to date'}
               {updateCheckState === 'idle' && 'Check now'}
             </button>
@@ -1067,7 +1067,7 @@ export function SettingsPage() {
         <Section title="About" id="settings-about">
           <div className="py-4 text-[14px]" style={{ color: 'var(--color-text-secondary)' }}>
             <p className="mb-1">
-              <span className="font-bold" style={{ color: 'var(--color-text)' }}>OpenJarvis</span> — Programming abstractions for on-device AI.
+              <span className="font-bold" style={{ color: 'var(--color-text)' }}>Friday</span>, built on OpenJarvis: programming abstractions for on-device AI.
             </p>
             <p className="text-[13px]" style={{ color: 'var(--color-text-tertiary)' }}>
               Part of Intelligence Per Watt, a research initiative at Stanford SAIL.

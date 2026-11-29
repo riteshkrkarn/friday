@@ -23,7 +23,7 @@ import type {
 } from '../../types';
 
 // While Deep Research is toggled on, poll connected sources for sync
-// progress so we can surface "Searching over N items — sync in progress"
+// progress so we can surface "Searching over N items, sync in progress"
 // next to the toggle. Polling is gated on `enabled` so toggling DR off
 // stops the network chatter immediately.
 function useResearchCorpusSync(enabled: boolean): {
@@ -65,7 +65,7 @@ function useResearchCorpusSync(enabled: boolean): {
         }
         if (!cancelled) setState({ syncing, itemsSynced });
       } catch {
-        // Network blip — leave previous state intact.
+        // Network blip: leave previous state intact.
       }
     };
 
@@ -344,7 +344,7 @@ export function InputArea() {
               lastFlush = now;
             }
           } else if (ev.type === 'system_metrics') {
-            // Live GPU sample — feed straight to the System panel so Power
+            // Live GPU sample: feed straight to the System panel so Power
             // (W) and Energy (kJ) tick up in real time as the agent runs.
             useAppStore.getState().setLiveEnergy({
               power_w: ev.power_w,
@@ -474,7 +474,7 @@ export function InputArea() {
       }
     } catch (err: any) {
       if (err.name === 'AbortError') {
-        // User cancelled or model switch — keep whatever was accumulated
+        // User cancelled or model switch: keep whatever was accumulated
         if (!accumulatedContent) accumulatedContent = '(Generation stopped)';
       } else {
         const errMsg = err?.message || String(err);
@@ -526,7 +526,7 @@ export function InputArea() {
             }
           }
         } catch {
-          // Not a digest response or server unavailable — skip
+          // Not a digest response or server unavailable: skip
         }
       }
 
@@ -552,7 +552,7 @@ export function InputArea() {
       abortRef.current = null;
 
       // Research path updates session counters optimistically from the
-      // `done` event's usage payload — re-fetching here would overwrite
+      // `done` event's usage payload: re-fetching here would overwrite
       // it with a potentially stale snapshot if the server's research
       // telemetry hasn't been merged into /v1/savings yet.
       if (!deepResearch) {
@@ -594,7 +594,7 @@ export function InputArea() {
           <span key={corpusSync.itemsSynced} className="sync-bump" style={{ color: 'var(--color-text)' }}>
             {corpusSync.itemsSynced.toLocaleString()}
           </span>{' '}
-          items — sync in progress.
+          items, sync in progress.
         </div>
       )}
       <div className="tn-composer">
