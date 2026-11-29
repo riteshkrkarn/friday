@@ -20,7 +20,7 @@ import { FolderOpen } from 'lucide-react';
 import { SOURCE_CATALOG } from '../types/connectors';
 import type { ConnectRequest, ConnectorMeta, SyncStatus, OAuthSetupInfo } from '../types/connectors';
 import { listConnectors, connectSource, disconnectSourceUntilComplete, getConnector, getSyncStatus, triggerSync, startServerOAuth } from '../lib/connectors-api';
-import { LineBullet, SectionHeading, Station } from '../components/transit';
+import { LineBullet, PageHeader, SectionHeading, Station } from '../components/transit';
 import type { StationState } from '../lib/transit-lines';
 
 // ---------------------------------------------------------------------------
@@ -808,6 +808,7 @@ function DataSourcesSection() {
   const setCachedConnectors = useAppStore((s) => s.setCachedConnectors);
   const connectors = cachedConnectors ?? [];
   const isFirstLoad = cachedConnectors === null;
+  const serverOffline = useAppStore((s) => s.apiReachable) === false;
   const [syncStatuses, setSyncStatuses] = useState<Record<string, SyncStatus>>({});
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -1018,6 +1019,22 @@ function DataSourcesSection() {
   const openTransition = reduceMotion
     ? { duration: 0 }
     : { duration: 0.16, ease: 'easeOut' as const };
+
+  if (isFirstLoad && serverOffline) {
+    return (
+      <section aria-labelledby="ds-offline" className="py-2">
+        <div className="flex items-center gap-3">
+          <Station line="data" state="unavailable" />
+          <h2 id="ds-offline" className="text-[15px] font-semibold" style={{ color: 'var(--color-text)' }}>
+            Sources are listed by the Friday server
+          </h2>
+        </div>
+        <p className="text-[14px] leading-[21px] mt-1 ml-[26px] max-w-[60ch]" style={{ color: 'var(--color-text-secondary)' }}>
+          It is not answering right now. Once it is running, Gmail, iMessage, Slack, files and the rest appear here to connect.
+        </p>
+      </section>
+    );
+  }
 
   if (isFirstLoad) {
     return (
@@ -2096,21 +2113,19 @@ export function DataSourcesPage() {
   }, [activeTab, firstAgent, creatingAgent, ensureAgent]);
 
   const tabs = [
-    { id: 'sources' as const, label: 'Data Sources' },
-    { id: 'messaging' as const, label: 'Messaging Channels' },
+    { id: 'sources' as const, label: 'Sources' },
+    { id: 'messaging' as const, label: 'Messaging channels' },
     { id: 'memory' as const, label: 'Memory' },
   ];
 
   return (
-    <div className="flex-1 overflow-y-auto px-4 md:px-8 py-8">
-      <div className="max-w-[880px] mx-auto">
-      <header className="mb-5">
-        <h1 className="tn-page-title">Data Sources, Channels &amp; Memory</h1>
-        <p className="text-[14px] leading-[22px] mt-2" style={{ color: 'var(--color-text-secondary)', maxWidth: '68ch' }}>
-          Connect personal data so the assistant can search across everything, and set up messaging channels to chat from your phone.
-        </p>
-      </header>
-
+    <div className="flex-1 overflow-y-auto">
+      <div className="tn-page">
+      <div className="tn-page-inner" data-measure="form">
+      <PageHeader
+        title="Data Sources"
+        description="What Friday can read and search, the channels you can reach it from, and what it remembers."
+      />
       <div className="tn-tabs mb-8 overflow-x-auto" role="tablist" aria-label="Data Sources sections">
         {tabs.map((tab) => (
           <button
@@ -2141,6 +2156,7 @@ export function DataSourcesPage() {
           ) : null
         )}
         {activeTab === 'memory' && <MemorySection />}
+      </div>
       </div>
       </div>
     </div>

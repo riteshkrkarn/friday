@@ -42,80 +42,79 @@ export function LogsPage() {
     await navigator.clipboard.writeText(text);
   };
 
+  const empty = logEntries.length === 0;
+  const header = (
+    <div
+      role="row"
+      className={`${ROW_GRID} sticky top-0 z-[1] py-2 font-sans text-[12px] leading-4 font-bold uppercase tracking-[0.06em]`}
+      style={{ background: 'var(--color-bg)', borderBottom: '2px solid var(--color-text)', color: 'var(--color-text-secondary)' }}
+    >
+      <span role="columnheader">Time</span>
+      <span role="columnheader">Level</span>
+      <span role="columnheader" className="hidden sm:block">Category</span>
+      <span role="columnheader">Message</span>
+    </div>
+  );
+
   return (
-    <div className="flex-1 flex flex-col overflow-hidden px-4 md:px-8 py-8">
-      <div className="max-w-5xl mx-auto w-full flex flex-col flex-1 overflow-hidden">
-        <div className="shrink-0 mb-5">
+    <div className="flex-1 flex flex-col overflow-hidden">
+      <div className="tn-page flex-1 flex flex-col overflow-hidden" style={{ paddingBottom: 24 }}>
+        <div className="tn-page-inner flex flex-col flex-1 overflow-hidden">
           <PageHeader
-            title="Activity Logs"
-            meta={`${logEntries.length} entries`}
+            title="Logs"
+            meta={`${logEntries.length} ${logEntries.length === 1 ? 'entry' : 'entries'} this session`}
+            description="Chat requests, model switches, tool calls and errors, newest at the bottom."
             actions={
               <>
-                <button onClick={handleCopy} className="tn-btn tn-btn-sm">
-                  <Copy size={13} /> Copy All
+                <button onClick={handleCopy} disabled={empty} className="tn-btn tn-btn-sm">
+                  <Copy size={13} aria-hidden="true" /> Copy all
                 </button>
-                <button onClick={clearLogs} className="tn-btn tn-btn-sm">
-                  <Trash2 size={13} /> Clear
+                <button onClick={clearLogs} disabled={empty} className="tn-btn tn-btn-sm">
+                  <Trash2 size={13} aria-hidden="true" /> Clear
                 </button>
               </>
             }
           />
-          <p className="text-[14px] mt-3 max-w-2xl" style={{ color: 'var(--color-text-secondary)' }}>
-            Recent activity — chat events, model switches, tool calls, and system messages from this session.
-          </p>
-        </div>
 
-        {/* Log entries */}
-        <div
-          className="flex-1 overflow-y-auto tn-mono text-[12px] leading-[18px]"
-          style={{
-            background: 'var(--color-code-bg)',
-            border: '1px solid var(--color-border)',
-            borderRadius: 2,
-            '--station-fill': 'var(--color-code-bg)',
-          } as CSSProperties}
-        >
-          {logEntries.length === 0 ? (
-            <div className="font-sans text-[14px] leading-5 text-center px-6 py-12" style={{ color: 'var(--color-text-tertiary)' }}>
-              No log entries yet. Logs appear as you chat, switch models, and interact with the app.
-            </div>
-          ) : (
+          <div
+            className="flex-1 overflow-y-auto tn-mono text-[12px] leading-[18px]"
+            style={{ '--station-fill': 'var(--color-bg)' } as CSSProperties}
+          >
             <div role="table" aria-label="Activity log" className="min-w-0">
-              <div
-                role="row"
-                className={`${ROW_GRID} sticky top-0 z-[1] px-4 py-2 font-sans text-[11px] leading-4 font-bold uppercase tracking-[0.06em]`}
-                style={{ background: 'var(--color-code-bg)', borderBottom: '2px solid var(--color-text)', color: 'var(--color-text-secondary)' }}
-              >
-                <span role="columnheader">Time</span>
-                <span role="columnheader">Level</span>
-                <span role="columnheader" className="hidden sm:block">Category</span>
-                <span role="columnheader">Message</span>
-              </div>
-              {logEntries.map((entry, i) => (
-                <div
-                  key={i}
-                  role="row"
-                  className={`${ROW_GRID} px-4 py-1.5`}
-                  style={{ borderBottom: '1px solid var(--color-border-subtle)' }}
-                >
-                  <span role="cell" style={{ color: 'var(--color-text-tertiary)' }}>{formatTime(entry.timestamp)}</span>
-                  <span role="cell" style={LEVEL_STYLE[entry.level] || LEVEL_STYLE.info}>{entry.level.toUpperCase()}</span>
-                  <span role="cell" className="hidden sm:flex min-w-0">
-                    <Category category={entry.category} />
-                  </span>
-                  <span
-                    role="cell"
-                    className="min-w-0 break-words whitespace-pre-wrap"
-                    style={{ color: entry.level === 'error' ? 'var(--fail)' : 'var(--color-text)' }}
-                  >
-                    <span className="sm:hidden mr-2"><Category category={entry.category} /></span>
-                    {entry.message}
+              {header}
+              {empty ? (
+                <div role="row" className="py-6 font-sans text-[14px] leading-5" style={{ borderBottom: '1px solid var(--color-border)' }}>
+                  <span role="cell" style={{ color: 'var(--color-text-tertiary)' }}>
+                    Nothing logged yet. Send a message or switch models and entries appear here.
                   </span>
                 </div>
-              ))}
+              ) : (
+                logEntries.map((entry, i) => (
+                  <div
+                    key={i}
+                    role="row"
+                    className={`${ROW_GRID} py-1.5`}
+                    style={{ borderBottom: '1px solid var(--color-border-subtle)' }}
+                  >
+                    <span role="cell" style={{ color: 'var(--color-text-tertiary)' }}>{formatTime(entry.timestamp)}</span>
+                    <span role="cell" style={LEVEL_STYLE[entry.level] || LEVEL_STYLE.info}>{entry.level}</span>
+                    <span role="cell" className="hidden sm:flex min-w-0">
+                      <Category category={entry.category} />
+                    </span>
+                    <span
+                      role="cell"
+                      className="min-w-0 break-words whitespace-pre-wrap"
+                      style={{ color: entry.level === 'error' ? 'var(--fail)' : 'var(--color-text)' }}
+                    >
+                      <span className="sm:hidden mr-2"><Category category={entry.category} /></span>
+                      {entry.message}
+                    </span>
+                  </div>
+                ))
+              )}
             </div>
-          )}
-          <div ref={bottomRef} />
+            <div ref={bottomRef} />
+          </div>
         </div>
       </div>
     </div>

@@ -53,6 +53,8 @@ import {
   Pencil,
   Lock,
   ArrowUpRight,
+  Check,
+  Copy,
 } from 'lucide-react';
 import { SOURCE_CATALOG } from '../types/connectors';
 import type { ConnectRequest } from '../types/connectors';
@@ -3048,7 +3050,50 @@ function LogsTab({ agentId, line }: { agentId: string; line: Line }) {
 // Main page component
 // ---------------------------------------------------------------------------
 
+const AGENT_CONFIG_LINE = 'agent_manager.enabled = true';
+
+/** Why agents are unavailable, and the one thing to do about it. */
+function AgentsUnavailable({ offline }: { offline: boolean }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(AGENT_CONFIG_LINE);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch { /* clipboard blocked: the line stays selectable */ }
+  };
+  return (
+    <section className="tn-empty" aria-labelledby="agents-off">
+      <div aria-hidden="true" className="tn-empty-line">
+        <Station line="local" size={14} />
+        <span className="tn-empty-seg" style={{ background: 'var(--line-local)' }} />
+        <Station line="local" state={offline ? 'failed' : 'unavailable'} size={14} />
+        <span className="tn-empty-seg tn-empty-seg-pending" />
+        <Station line="none" state="unavailable" size={14} />
+      </div>
+      <h2 id="agents-off" className="text-[17px] font-semibold mt-5" style={{ color: 'var(--color-text)' }}>
+        {offline ? 'The Friday server is not answering' : 'Agents are switched off on the server'}
+      </h2>
+      <p className="text-[14px] leading-[21px] mt-1 max-w-[60ch]" style={{ color: 'var(--color-text-secondary)' }}>
+        {offline
+          ? 'Agents live on the server. Start it, and if agents are still off, add this line to its config:'
+          : 'Add this line to the server config and restart it:'}
+      </p>
+      <div className="mt-4 flex items-stretch max-w-[520px]" style={{ border: '1px solid var(--color-border)', borderRadius: 2 }}>
+        <code className="tn-mono flex-1 min-w-0 px-3 py-2 text-[13px] select-all truncate" style={{ background: 'var(--color-code-bg)', color: 'var(--color-text)' }}>
+          {AGENT_CONFIG_LINE}
+        </code>
+        <button type="button" onClick={copy} className="tn-btn tn-btn-ghost tn-btn-sm h-auto shrink-0" style={{ borderRadius: 0, borderLeft: '1px solid var(--color-border)' }}>
+          {copied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+          {copied ? 'Copied' : 'Copy'}
+        </button>
+      </div>
+    </section>
+  );
+}
+
 export function AgentsPage() {
+  const apiReachable = useAppStore((s) => s.apiReachable);
   const managedAgents = useAppStore((s) => s.managedAgents);
   const setManagedAgents = useAppStore((s) => s.setManagedAgents);
   const selectedAgentId = useAppStore((s) => s.selectedAgentId);
@@ -3178,8 +3223,8 @@ export function AgentsPage() {
 
   if (loading) {
     return (
-      <div className="flex-1 overflow-y-auto px-4 md:px-8 py-8">
-        <div className="max-w-6xl mx-auto">
+      <div className="flex-1 overflow-y-auto tn-page">
+        <div className="tn-page-inner">
           <PageHeader title="Agents" />
           <p className="text-[14px] py-10" style={{ color: 'var(--color-text-tertiary)' }}>
             Loading agents...
@@ -3213,8 +3258,8 @@ export function AgentsPage() {
     ] as const;
 
     return (
-      <div className="flex-1 overflow-y-auto px-4 md:px-8 py-8">
-        <div className="max-w-5xl mx-auto">
+      <div className="flex-1 overflow-y-auto tn-page">
+        <div className="tn-page-inner">
         {/* Back button */}
         <button
           onClick={() => setSelectedAgentId(null)}
@@ -3472,8 +3517,8 @@ export function AgentsPage() {
   const runningCount = managedAgents.filter((a) => a.status === 'running').length;
 
   return (
-    <div className="flex-1 overflow-y-auto px-4 md:px-8 py-8">
-      <div className="max-w-6xl mx-auto">
+    <div className="flex-1 overflow-y-auto tn-page">
+      <div className="tn-page-inner">
       {/* Launch wizard modal */}
       {showWizard && (
         <LaunchWizard
@@ -3493,27 +3538,17 @@ export function AgentsPage() {
             ? `${managedAgents.length} agent${managedAgents.length !== 1 ? 's' : ''}${runningCount > 0 ? ` · ${runningCount} running` : ''}`
             : undefined
         }
+        description="Agents run on a schedule, watch your sources and message you through your channels. Each one is a line; its runs are the stations."
         actions={
-          <button
-            onClick={() => agentManagerAvailable && setShowWizard(true)}
-            disabled={agentManagerAvailable === false}
-            className="tn-btn tn-btn-primary"
-          >
-            <Plus size={15} /> New Agent
-          </button>
+          agentManagerAvailable !== false && (
+            <button onClick={() => setShowWizard(true)} className="tn-btn tn-btn-primary">
+              <Plus size={15} aria-hidden="true" /> New agent
+            </button>
+          )
         }
       />
-      <p className="text-[14px] mt-3 max-w-2xl" style={{ color: 'var(--color-text-secondary)' }}>
-        Long-running autonomous agents that can monitor sources, run tasks on a schedule, and message you through connected channels.
-      </p>
 
-      {agentManagerAvailable === false && (
-        <div className="tn-panel tn-rule-fail mt-6 px-4 py-3 flex items-center gap-3 text-[14px]">
-          <AlertTriangle size={16} className="shrink-0" style={{ color: 'var(--fail)' }} />
-          <span>Agent manager is not enabled. Set <code className="tn-mono text-[13px]">agent_manager.enabled = true</code> in your config.</span>
-        </div>
-      )}
-
+      {agentManagerAvailable === false && <AgentsUnavailable offline={apiReachable === false} />}
       {/* Agent lines */}
       {managedAgents.length > 0 && (
         <ul className="list-none mt-8" aria-label="Agents" style={{ borderTop: '2px solid var(--color-text)' }}>
@@ -3543,8 +3578,8 @@ export function AgentsPage() {
         </ul>
       )}
 
-      {managedAgents.length === 0 && (
-        <div className="py-16 max-w-md">
+      {managedAgents.length === 0 && agentManagerAvailable !== false && (
+        <div className="tn-empty max-w-none">
           <div aria-hidden="true" className="flex items-center w-40 mb-6">
             <Station line="none" state="unavailable" className="relative z-[1]" />
             <span className="flex-1 h-[5px] -mx-0.5" style={{ background: 'var(--color-border)' }} />
@@ -3553,13 +3588,9 @@ export function AgentsPage() {
           <p className="mb-2 text-[17px] font-semibold" style={{ color: 'var(--color-text)' }}>
             No agents yet
           </p>
-          <p className="text-[14px] mb-6" style={{ color: 'var(--color-text-secondary)' }}>Create your first agent to get started with autonomous task management.</p>
-          <button
-            onClick={() => agentManagerAvailable && setShowWizard(true)}
-            disabled={agentManagerAvailable === false}
-            className="tn-btn tn-btn-primary"
-          >
-            <Plus size={15} /> Launch your first agent
+          <p className="text-[14px] mb-6" style={{ color: 'var(--color-text-secondary)' }}>Pick a template, give it a schedule and the sources it may read. You can change all of it later.</p>
+          <button onClick={() => setShowWizard(true)} className="tn-btn tn-btn-primary">
+            <Plus size={15} aria-hidden="true" /> Create an agent
           </button>
         </div>
       )}

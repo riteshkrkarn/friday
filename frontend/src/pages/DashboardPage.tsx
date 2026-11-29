@@ -1,35 +1,91 @@
+import { useNavigate } from 'react-router';
+import { MessageSquare, Settings2 } from 'lucide-react';
 import { EnergyDashboard } from '../components/Dashboard/EnergyDashboard';
 import { CostComparison } from '../components/Dashboard/CostComparison';
 import { TraceDebugger } from '../components/Dashboard/TraceDebugger';
-import { PageHeader } from '../components/transit';
+import { PageHeader, Station } from '../components/transit';
+import { useAppStore } from '../lib/store';
 
 export function DashboardPage() {
-  const now = new Date();
-  const stamp = now.toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
+  const navigate = useNavigate();
+  const apiReachable = useAppStore((s) => s.apiReachable);
+  const savings = useAppStore((s) => s.savings);
+  const offline = apiReachable === false;
+  const noTraffic = !savings || savings.total_tokens === 0;
 
   return (
-    <div className="flex-1 overflow-y-auto px-4 md:px-8 py-8">
-      <div className="max-w-[1120px] mx-auto pb-16">
-        <PageHeader
-          title="System Overview"
-          actions={
-            <time className="tn-mono text-[12px]" dateTime={now.toISOString()} style={{ color: 'var(--color-text-tertiary)' }}>
-              {stamp}
-            </time>
-          }
-        />
-        <p className="text-[14px] mt-3 max-w-[65ch]" style={{ color: 'var(--color-text-secondary)' }}>
-          Energy, token throughput, and cost savings across your local and cloud models.
-        </p>
+    <div className="flex-1 overflow-y-auto">
+      <div className="tn-page">
+        <div className="tn-page-inner">
+          <PageHeader
+            title="Overview"
+            description="What this computer spent answering you, measured against the same tokens on cloud models."
+          />
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-10 gap-y-12 mt-8">
-          <EnergyDashboard />
-          <CostComparison />
-        </div>
-        <div className="mt-12">
-          <TraceDebugger />
+          {offline ? (
+            <EmptyState
+              title="The Friday server is not answering"
+              body="Energy, cost and traces are read from the server. Start it, or point Friday at the right address."
+              action={
+                <button type="button" onClick={() => navigate('/settings#connection')} className="tn-btn tn-btn-primary">
+                  <Settings2 size={16} aria-hidden="true" />
+                  Configure endpoint
+                </button>
+              }
+              failed
+            />
+          ) : (
+            <>
+              {noTraffic && (
+                <EmptyState
+                  title="No requests yet"
+                  body="Send a message and this page fills in: cost on this device next to the cloud price, power draw, and a trace of every step."
+                  action={
+                    <button type="button" onClick={() => navigate('/')} className="tn-btn tn-btn-primary">
+                      <MessageSquare size={16} aria-hidden="true" />
+                      Open Chat
+                    </button>
+                  }
+                />
+              )}
+              <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] gap-x-12 gap-y-12 mt-2">
+                {!noTraffic && <CostComparison />}
+                <EnergyDashboard />
+              </div>
+              <div className="mt-12">
+                <TraceDebugger />
+              </div>
+            </>
+          )}
         </div>
       </div>
     </div>
+  );
+}
+
+function EmptyState({
+  title,
+  body,
+  action,
+  failed = false,
+}: {
+  title: string;
+  body: string;
+  action: React.ReactNode;
+  failed?: boolean;
+}) {
+  return (
+    <section className="tn-empty mb-10" aria-label={title}>
+      <div className="tn-empty-line" aria-hidden="true">
+        <Station line="local" size={14} />
+        <span className="tn-empty-seg" style={{ background: 'var(--line-local)' }} />
+        <Station line="local" state={failed ? 'failed' : 'open'} size={14} />
+        <span className="tn-empty-seg tn-empty-seg-pending" />
+        <Station line="none" state="unavailable" size={14} />
+      </div>
+      <h2 className="text-[17px] font-semibold mt-5" style={{ color: 'var(--color-text)' }}>{title}</h2>
+      <p className="text-[14px] leading-[21px] mt-1 max-w-[56ch]" style={{ color: 'var(--color-text-secondary)' }}>{body}</p>
+      <div className="mt-5">{action}</div>
+    </section>
   );
 }

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router';
 import { Mic, Plus, Check, X, MessageSquare, ArrowUpRight, Search, Bell } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch } from '../lib/api';
-import { Kbd, LineBullet, SectionHeading, StatusText } from '../components/transit';
+import { Kbd, PageHeader, SectionHeading } from '../components/transit';
 
 type ItemType = 'hackathon' | 'project' | 'task' | 'achievement';
 type ItemStatus = 'open' | 'done';
@@ -30,12 +30,12 @@ interface LearnedRule {
 const STORAGE_ITEMS_KEY = 'friday-items-v1';
 const STORAGE_RULES_KEY = 'friday-rules-v1';
 
-/** Item types carry a neutral letter bullet; colour stays reserved for engine lines. */
-const TYPE_META: Record<ItemType, { label: string; letter: string }> = {
-  hackathon: { label: 'Hackathon', letter: 'H' },
-  project: { label: 'Project', letter: 'P' },
-  task: { label: 'Task', letter: 'T' },
-  achievement: { label: 'Achievement', letter: 'A' },
+/** Item types are named in words; colour stays reserved for engine lines. */
+const TYPE_META: Record<ItemType, { label: string }> = {
+  hackathon: { label: 'Hackathon' },
+  project: { label: 'Project' },
+  task: { label: 'Task' },
+  achievement: { label: 'Achievement' },
 };
 
 const ROADMAP = [
@@ -307,53 +307,60 @@ export function TodayPage() {
 
   const pendingRules = rules.filter((r) => r.state === 'pending');
 
-  const today = new Date().toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+  const todayLabel = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
   const figure = (n: number) => <span className="tn-mono font-bold" style={{ color: 'var(--color-text)' }}>{n}</span>;
 
-  return (
-    <div className="flex-1 overflow-y-auto px-4 md:px-8 py-8">
-      <div className="max-w-[1120px] mx-auto flex flex-col pb-16">
-        {/* Morning Brief */}
-        <section aria-labelledby="today-title" className="tn-rule-top pt-5">
-          <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
-            <div className="min-w-0">
-              <h1 id="today-title" className="tn-page-title">Your day at a glance</h1>
-              <p className="tn-mono text-[13px] mt-1" style={{ color: 'var(--color-text-secondary)' }}>
-                Personalized Morning Brief · {today}
-              </p>
-              <p className="text-[15px] leading-[24px] mt-3 max-w-[65ch]" style={{ color: 'var(--color-text-secondary)' }}>
-                {figure(upcomingCount)} upcoming deadline{upcomingCount === 1 ? '' : 's'},{' '}
-                {figure(needsUpdateCount)} completed win{needsUpdateCount === 1 ? '' : 's'} waiting for a resume/portfolio update, and{' '}
-                {figure(openCount)} open item{openCount === 1 ? '' : 's'}.
-              </p>
-            </div>
-            <button type="button" onClick={() => navigate('/')} className="tn-btn tn-btn-primary shrink-0 self-start">
-              <MessageSquare size={16} aria-hidden="true" />
-              Discuss in Chat
-            </button>
-          </div>
+  // Open items with a date first (soonest first), then undated, then done.
+  const sortedItems = [...filteredItems].sort((a, b) => {
+    const rank = (it: FridayItem) => (it.status === 'done' ? 2 : it.dueDate ? 0 : 1);
+    const r = rank(a) - rank(b);
+    if (r !== 0) return r;
+    if (a.dueDate && b.dueDate) return a.dueDate.localeCompare(b.dueDate);
+    return 0;
+  });
 
-          {/* Quick Capture: the composer bar */}
+  return (
+    <div className="flex-1 overflow-y-auto">
+      <div className="tn-page">
+        <div className="tn-page-inner">
+          <PageHeader
+            title="Today"
+            meta={todayLabel}
+            description={
+              <>
+                {figure(upcomingCount)} dated deadline{upcomingCount === 1 ? '' : 's'}, {figure(openCount)} open item{openCount === 1 ? '' : 's'} and{' '}
+                {figure(needsUpdateCount)} finished win{needsUpdateCount === 1 ? '' : 's'} still missing from your resume.
+              </>
+            }
+            actions={
+              <button type="button" onClick={() => navigate('/')} className="tn-btn">
+                <MessageSquare size={16} aria-hidden="true" />
+                Discuss in Chat
+              </button>
+            }
+          />
+
+          {/* Quick Capture */}
           <form
             onSubmit={handleAddItem}
             aria-label="Quick capture"
-            className="mt-6 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 p-2 transition-colors duration-[120ms] focus-within:border-[var(--action)]"
-            style={{ border: '2px solid var(--color-input-border)', borderRadius: 2, background: 'var(--color-input-bg)' }}
+            className="tn-capture"
           >
-            <div className="flex-1 min-w-0 flex items-center gap-2.5 px-2">
-              <Mic size={16} aria-hidden="true" style={{ color: 'var(--color-text-tertiary)', flexShrink: 0 }} />
+            <div className="flex-1 min-w-0 flex items-center gap-3 px-3">
+              <Mic size={18} aria-hidden="true" style={{ color: 'var(--color-text-tertiary)', flexShrink: 0 }} />
               <input
                 type="text"
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
                 aria-label="Quick capture"
-                placeholder="Quick capture a hackathon, project, task, or win... (or tap Right Ctrl ×2)"
-                className="flex-1 min-w-0 h-9 bg-transparent text-[15px] outline-none"
+                placeholder="Capture a hackathon, project, task or win"
+                className="flex-1 min-w-0 h-11 bg-transparent text-[17px] outline-none"
                 style={{ color: 'var(--color-text)' }}
               />
+              <Kbd className="hidden md:inline-flex shrink-0">RCtrl ×2</Kbd>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 p-1.5 sm:p-0 sm:pr-1.5">
               <select
                 value={newType}
                 onChange={(e) => setNewType(e.target.value as ItemType)}
@@ -380,241 +387,300 @@ export function TodayPage() {
               </button>
             </div>
           </form>
-        </section>
 
-        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-x-10 gap-y-12 mt-12">
-          {/* Item Store */}
-          <section aria-labelledby="today-items" className="min-w-0">
-            <SectionHeading
-              as="h2"
-              id="today-items"
-              actions={
-                <label className="relative flex items-center">
-                  <Search size={14} aria-hidden="true" className="absolute left-2.5" style={{ color: 'var(--color-text-tertiary)' }} />
-                  <input
-                    type="text"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    aria-label="Search items"
-                    placeholder="Search items..."
-                    className="tn-input h-8 w-40 sm:w-48 pl-8 text-[13px]"
-                  />
-                </label>
-              }
-            >
-              Projects, Hackathons & Tasks
-            </SectionHeading>
-            <p className="text-[13px] mt-2" style={{ color: 'var(--color-text-secondary)' }}>
-              Tracked locally so Friday remembers what is due and what needs updating.
-            </p>
+          <DateLine items={items} />
 
-            <div role="tablist" aria-label="Filter items by type" className="tn-tabs mt-3 overflow-x-auto">
-              {(['all', 'hackathon', 'project', 'task', 'achievement'] as const).map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  role="tab"
-                  aria-selected={filterType === t}
-                  aria-controls="today-item-list"
-                  onClick={() => setFilterType(t)}
-                  className="tn-tab shrink-0"
-                >
-                  {t === 'all' ? 'All' : TYPE_META[t].label + 's'}
-                </button>
-              ))}
-            </div>
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] gap-x-12 gap-y-12 mt-12">
+            {/* Item Store */}
+            <section aria-labelledby="today-items" className="min-w-0">
+              <SectionHeading
+                as="h2"
+                id="today-items"
+                actions={
+                  <label className="relative flex items-center">
+                    <Search size={14} aria-hidden="true" className="absolute left-2.5" style={{ color: 'var(--color-text-tertiary)' }} />
+                    <input
+                      type="search"
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      aria-label="Search items"
+                      placeholder="Search items"
+                      className="tn-input h-8 w-40 sm:w-48 pl-8 text-[13px]"
+                    />
+                  </label>
+                }
+              >
+                Tracked items
+              </SectionHeading>
 
-            <ul id="today-item-list" className="flex flex-col">
-              {filteredItems.length === 0 ? (
-                <li className="py-8 text-[14px]" style={{ color: 'var(--color-text-secondary)', borderBottom: '1px solid var(--color-border)' }}>
-                  No matching items yet. Use Quick Capture above to add one.
-                </li>
-              ) : (
-                filteredItems.map((item) => {
-                  const meta = TYPE_META[item.type];
-                  const due = formatDueBadge(item.dueDate);
-                  const overdue = !!due && due.text.endsWith('overdue');
-                  const done = item.status === 'done';
-                  return (
-                    <li
-                      key={item.id}
-                      className="group flex items-start gap-3 py-3 px-1"
-                      style={{ borderBottom: '1px solid var(--color-border)' }}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => toggleItemStatus(item.id)}
-                        aria-label={done ? 'Mark open' : 'Mark done'}
-                        aria-pressed={done}
-                        className="mt-px w-5 h-5 flex items-center justify-center shrink-0 cursor-pointer transition-colors duration-[120ms]"
-                        style={{
-                          borderRadius: 2,
-                          background: done ? 'var(--color-text)' : 'transparent',
-                          border: `2px solid ${done ? 'var(--color-text)' : 'var(--color-input-border)'}`,
-                          color: 'var(--color-bg)',
-                        }}
+              <div role="tablist" aria-label="Filter items by type" className="tn-tabs mt-2 overflow-x-auto">
+                {(['all', 'hackathon', 'project', 'task', 'achievement'] as const).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    role="tab"
+                    aria-selected={filterType === t}
+                    aria-controls="today-item-list"
+                    onClick={() => setFilterType(t)}
+                    className="tn-tab shrink-0"
+                  >
+                    {t === 'all' ? 'All' : TYPE_META[t].label + 's'}
+                  </button>
+                ))}
+              </div>
+
+              <ul id="today-item-list" className="flex flex-col">
+                {sortedItems.length === 0 ? (
+                  <li className="py-10 flex flex-col items-start gap-1" style={{ borderBottom: '1px solid var(--color-border)' }}>
+                    <span className="text-[15px] font-semibold" style={{ color: 'var(--color-text)' }}>
+                      {items.length === 0 ? 'Nothing tracked yet' : 'No items match'}
+                    </span>
+                    <span className="text-[14px]" style={{ color: 'var(--color-text-secondary)' }}>
+                      {items.length === 0
+                        ? 'Type a deadline or a win into the capture bar above. Friday keeps it on this computer.'
+                        : 'Try another type or clear the search.'}
+                    </span>
+                  </li>
+                ) : (
+                  sortedItems.map((item) => {
+                    const meta = TYPE_META[item.type];
+                    const due = formatDueBadge(item.dueDate);
+                    const overdue = !!due && due.text.endsWith('overdue');
+                    const done = item.status === 'done';
+                    return (
+                      <li
+                        key={item.id}
+                        className="group grid grid-cols-[20px_minmax(0,1fr)_auto_32px] items-start gap-x-3 py-3"
+                        style={{ borderBottom: '1px solid var(--color-border)' }}
                       >
-                        {done && <Check size={12} strokeWidth={3} aria-hidden="true" />}
-                      </button>
-
-                      <LineBullet letter={meta.letter} size={20} className="mt-px" />
-
-                      <div className="flex-1 min-w-0">
-                        <div
-                          className={`text-[15px] leading-[22px] font-medium break-words ${done ? 'line-through' : ''}`}
-                          style={{ color: done ? 'var(--color-text-tertiary)' : 'var(--color-text)' }}
+                        <button
+                          type="button"
+                          onClick={() => toggleItemStatus(item.id)}
+                          aria-label={done ? `Mark ${item.title} open` : `Mark ${item.title} done`}
+                          aria-pressed={done}
+                          className="mt-px w-5 h-5 flex items-center justify-center shrink-0 cursor-pointer transition-colors duration-[120ms]"
+                          style={{
+                            borderRadius: 2,
+                            background: done ? 'var(--color-text)' : 'transparent',
+                            border: `2px solid ${done ? 'var(--color-text)' : 'var(--color-input-border)'}`,
+                            color: 'var(--color-bg)',
+                          }}
                         >
-                          {item.title}
-                        </div>
-                        <div className="flex flex-wrap items-center gap-x-2 text-[12px] mt-0.5" style={{ color: 'var(--color-text-secondary)' }}>
-                          <span>{meta.label}</span>
-                          {due && item.status === 'open' && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span
-                                className="tn-mono"
-                                style={{
-                                  color: overdue ? 'var(--fail)' : due.urgent ? 'var(--color-text)' : 'var(--color-text-secondary)',
-                                  fontWeight: due.urgent ? 600 : 400,
-                                }}
-                              >
-                                {due.text}
+                          {done && <Check size={12} strokeWidth={3} aria-hidden="true" />}
+                        </button>
+
+                        <div className="min-w-0">
+                          <div
+                            className={`text-[15px] leading-[22px] font-medium break-words ${done ? 'line-through' : ''}`}
+                            style={{ color: done ? 'var(--color-text-tertiary)' : 'var(--color-text)' }}
+                          >
+                            {item.title}
+                          </div>
+                          <div className="text-[13px] mt-0.5" style={{ color: 'var(--color-text-tertiary)' }}>
+                            {meta.label}
+                          </div>
+
+                          {item.notes && (
+                            <p className="text-[13px] mt-1 max-w-[65ch]" style={{ color: 'var(--color-text-secondary)' }}>
+                              {item.notes}
+                            </p>
+                          )}
+
+                          {done && item.portfolioUpdated === false && (
+                            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                              <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold" style={{ color: 'var(--color-text)' }}>
+                                <Bell size={14} aria-hidden="true" />
+                                Add this to your resume or portfolio
                               </span>
-                            </>
+                              <button type="button" onClick={() => markPortfolioUpdated(item.id)} className="tn-link text-[13px] font-medium">
+                                Mark updated
+                              </button>
+                            </div>
                           )}
                         </div>
 
-                        {item.notes && (
-                          <p className="text-[13px] mt-1 max-w-[65ch]" style={{ color: 'var(--color-text-secondary)' }}>
-                            {item.notes}
-                          </p>
-                        )}
+                        <span
+                          className="tn-mono text-[12px] pt-0.5 text-right whitespace-nowrap"
+                          style={{
+                            color: overdue ? 'var(--fail)' : due?.urgent ? 'var(--color-text)' : 'var(--color-text-tertiary)',
+                            fontWeight: due?.urgent ? 600 : 400,
+                          }}
+                        >
+                          {due && !done ? due.text : ''}
+                        </span>
 
-                        {done && item.portfolioUpdated === false && (
-                          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-                            <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold" style={{ color: 'var(--color-text)' }}>
-                              <Bell size={14} aria-hidden="true" />
-                              Update reminder: add to resume or portfolio
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => markPortfolioUpdated(item.id)}
-                              className="text-[13px] font-medium underline underline-offset-[3px] cursor-pointer"
-                              style={{ color: 'var(--action)' }}
-                            >
-                              Mark updated
-                            </button>
-                          </div>
-                        )}
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => deleteItem(item.id)}
-                        aria-label={`Remove ${item.title}`}
-                        className="tn-icon-btn shrink-0 -my-1"
-                      >
-                        <X size={16} aria-hidden="true" />
-                      </button>
-                    </li>
-                  );
-                })
-              )}
-            </ul>
-          </section>
-
-          {/* Learned Rules and channels */}
-          <div className="flex flex-col gap-12 min-w-0">
-            <section aria-labelledby="today-rules">
-              <SectionHeading as="h2" id="today-rules" actions={<StatusText>Always confirms</StatusText>}>
-                Learned Rules
-              </SectionHeading>
-              <p className="text-[13px] mt-2" style={{ color: 'var(--color-text-secondary)' }}>
-                After 3 repeated patterns, Friday proposes a shortcut and waits for your approval.
-              </p>
-
-              <ul className="mt-2" style={{ borderTop: '1px solid var(--color-border)' }}>
-                {pendingRules.length === 0 ? (
-                  <li className="py-4 text-[13px]" style={{ color: 'var(--color-text-secondary)', borderBottom: '1px solid var(--color-border)' }}>
-                    No pending rule proposals right now.
-                  </li>
-                ) : (
-                  pendingRules.map((rule) => (
-                    <li key={rule.id} className="py-3 flex flex-col gap-1.5" style={{ borderBottom: '1px solid var(--color-border)' }}>
-                      <div className="tn-mono text-[12px]" style={{ color: 'var(--color-text-tertiary)' }}>
-                        Observed {rule.repeats}× · {rule.pattern}
-                      </div>
-                      <div className="text-[14px] font-medium" style={{ color: 'var(--color-text)' }}>
-                        {rule.proposal}
-                      </div>
-                      <div className="flex items-center gap-2 pt-1">
-                        <button type="button" onClick={() => updateRule(rule.id, 'accepted')} className="tn-btn tn-btn-sm tn-btn-primary">
-                          <Check size={14} aria-hidden="true" />
-                          Accept
+                        <button
+                          type="button"
+                          onClick={() => deleteItem(item.id)}
+                          aria-label={`Remove ${item.title}`}
+                          className="tn-icon-btn tn-reveal shrink-0 -my-1"
+                        >
+                          <X size={16} aria-hidden="true" />
                         </button>
-                        <button type="button" onClick={() => updateRule(rule.id, 'dismissed')} className="tn-btn tn-btn-sm tn-btn-ghost">
-                          Dismiss
-                        </button>
-                      </div>
-                    </li>
-                  ))
+                      </li>
+                    );
+                  })
                 )}
               </ul>
             </section>
 
-            <section aria-labelledby="today-channels">
-              <SectionHeading
-                as="h2"
-                id="today-channels"
-                actions={
-                  <button
-                    type="button"
-                    onClick={() => navigate('/data-sources')}
-                    className="inline-flex items-center gap-1 text-[13px] font-medium cursor-pointer underline-offset-[3px] hover:underline"
-                    style={{ color: 'var(--action)' }}
-                  >
-                    Configure <ArrowUpRight size={14} aria-hidden="true" />
-                  </button>
-                }
-              >
-                Reminder & Capture Channels
-              </SectionHeading>
-              <dl className="mt-1 text-[14px]">
-                <div className="flex items-center justify-between gap-3 py-2.5" style={{ borderBottom: '1px solid var(--color-border)' }}>
-                  <dt style={{ color: 'var(--color-text-secondary)' }}>Voice Hotkey</dt>
-                  <dd><Kbd>Right Ctrl ×2</Kbd></dd>
-                </div>
-                <div className="flex items-center justify-between gap-3 py-2.5" style={{ borderBottom: '1px solid var(--color-border)' }}>
-                  <dt style={{ color: 'var(--color-text-secondary)' }}>Reminder Order</dt>
-                  <dd className="text-right" style={{ color: 'var(--color-text)' }}>Email → Telegram → Web</dd>
-                </div>
-              </dl>
-            </section>
+            {/* Learned rules and channels */}
+            <aside className="flex flex-col gap-10 min-w-0">
+              <section aria-labelledby="today-rules">
+                <SectionHeading as="h2" id="today-rules">Learned rules</SectionHeading>
+                <p className="text-[13px] leading-[19px] mt-2" style={{ color: 'var(--color-text-secondary)' }}>
+                  When you repeat something three times, Friday suggests a shortcut. Nothing runs until you accept it.
+                </p>
+
+                <ul className="mt-3" style={{ borderTop: '1px solid var(--color-border)' }}>
+                  {pendingRules.length === 0 ? (
+                    <li className="py-3 text-[13px]" style={{ color: 'var(--color-text-tertiary)', borderBottom: '1px solid var(--color-border)' }}>
+                      No suggestions waiting.
+                    </li>
+                  ) : (
+                    pendingRules.map((rule) => (
+                      <li key={rule.id} className="py-3 flex flex-col gap-1.5" style={{ borderBottom: '1px solid var(--color-border)' }}>
+                        <div className="tn-mono text-[12px]" style={{ color: 'var(--color-text-tertiary)' }}>
+                          {rule.repeats}× · {rule.pattern}
+                        </div>
+                        <div className="text-[14px] font-medium" style={{ color: 'var(--color-text)' }}>
+                          {rule.proposal}
+                        </div>
+                        <div className="flex items-center gap-2 pt-1">
+                          <button type="button" onClick={() => updateRule(rule.id, 'accepted')} className="tn-btn tn-btn-sm tn-btn-primary">
+                            <Check size={14} aria-hidden="true" />
+                            Accept
+                          </button>
+                          <button type="button" onClick={() => updateRule(rule.id, 'dismissed')} className="tn-btn tn-btn-sm tn-btn-ghost">
+                            Dismiss
+                          </button>
+                        </div>
+                      </li>
+                    ))
+                  )}
+                </ul>
+              </section>
+
+              <section aria-labelledby="today-channels">
+                <SectionHeading
+                  as="h2"
+                  id="today-channels"
+                  actions={
+                    <button type="button" onClick={() => navigate('/data-sources')} className="tn-link inline-flex items-center gap-1 text-[13px] font-medium">
+                      Configure <ArrowUpRight size={14} aria-hidden="true" />
+                    </button>
+                  }
+                >
+                  Reminders
+                </SectionHeading>
+                <dl className="mt-1 text-[14px]">
+                  <div className="flex items-center justify-between gap-3 py-2.5" style={{ borderBottom: '1px solid var(--color-border)' }}>
+                    <dt style={{ color: 'var(--color-text-secondary)' }}>Voice capture</dt>
+                    <dd><Kbd>Right Ctrl ×2</Kbd></dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 py-2.5" style={{ borderBottom: '1px solid var(--color-border)' }}>
+                    <dt style={{ color: 'var(--color-text-secondary)' }}>Order</dt>
+                    <dd className="text-right" style={{ color: 'var(--color-text)' }}>Email → Telegram → Web</dd>
+                  </div>
+                </dl>
+              </section>
+
+              <section aria-labelledby="today-roadmap">
+                <SectionHeading as="h2" id="today-roadmap">Planned</SectionHeading>
+                <ul className="mt-1">
+                  {ROADMAP.map((row) => (
+                    <li key={row.title} className="py-2.5" style={{ borderBottom: '1px solid var(--color-border)' }}>
+                      <div className="text-[14px] font-medium" style={{ color: 'var(--color-text-secondary)' }}>{row.title}</div>
+                      <div className="text-[13px] leading-[18px] mt-0.5" style={{ color: 'var(--color-text-tertiary)' }}>{row.desc}</div>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            </aside>
           </div>
         </div>
-
-        {/* Future Roadmap (v2) */}
-        <section aria-labelledby="today-roadmap" className="mt-14">
-          <SectionHeading as="h2" id="today-roadmap" actions={<StatusText tone="muted" mono={false}>Planned v2 workspaces</StatusText>}>
-            Coming Next in Friday
-          </SectionHeading>
-          <ul className="mt-1">
-            {ROADMAP.map((row) => (
-              <li
-                key={row.title}
-                className="grid grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[220px_minmax(0,1fr)_auto] gap-x-6 gap-y-0.5 py-3"
-                style={{ borderBottom: '1px solid var(--color-border)' }}
-              >
-                <span className="text-[14px] font-medium" style={{ color: 'var(--color-text)' }}>{row.title}</span>
-                <span className="col-span-2 row-start-2 md:col-span-1 md:row-start-auto text-[13px]" style={{ color: 'var(--color-text-secondary)' }}>
-                  {row.desc}
-                </span>
-                <span className="tn-mono text-[12px] col-start-2 row-start-1 md:col-start-auto" style={{ color: 'var(--color-text-tertiary)' }}>v2</span>
-              </li>
-            ))}
-          </ul>
-        </section>
       </div>
     </div>
+  );
+}
+
+const DAYS_AHEAD = 14;
+
+/**
+ * The next two weeks as one line. Every open item with a due date is a
+ * station on its day; overdue items gather at a red stop before today.
+ * Neutral ink: the line is time, not an engine family.
+ */
+function DateLine({ items }: { items: FridayItem[] }) {
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  const days = Array.from({ length: DAYS_AHEAD }, (_, i) => {
+    const d = new Date(start);
+    d.setDate(start.getDate() + i);
+    return d;
+  });
+
+  const byDay = new Map<number, FridayItem[]>();
+  const overdue: FridayItem[] = [];
+  let later = 0;
+  for (const it of items) {
+    if (it.status !== 'open' || !it.dueDate) continue;
+    const target = new Date(it.dueDate + 'T00:00:00');
+    const diff = Math.round((target.getTime() - start.getTime()) / 86400000);
+    if (diff < 0) overdue.push(it);
+    else if (diff >= DAYS_AHEAD) later += 1;
+    else byDay.set(diff, [...(byDay.get(diff) ?? []), it]);
+  }
+  const total = overdue.length + [...byDay.values()].reduce((n, l) => n + l.length, 0);
+
+  const describe = (list: FridayItem[]) => list.map((it) => it.title).join(', ');
+
+  return (
+    <section aria-labelledby="today-line" className="mt-10">
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 id="today-line" className="text-[15px] font-semibold" style={{ color: 'var(--color-text)' }}>
+          Next two weeks
+        </h2>
+        <span className="tn-mono text-[12px]" style={{ color: 'var(--color-text-tertiary)' }}>
+          {total === 0 ? 'no deadlines' : `${total} due`}
+          {later > 0 ? ` · ${later} later` : ''}
+        </span>
+      </div>
+
+      <ol className="tn-dateline mt-4" aria-label="Deadlines by day">
+        {overdue.length > 0 && (
+          <li className="tn-dl-day" data-overdue="true">
+            <span className="tn-dl-stop" data-state="failed" title={describe(overdue)} />
+            <span className="tn-dl-count tn-mono">{overdue.length}</span>
+            <span className="tn-dl-date tn-mono" style={{ color: 'var(--fail)' }}>late</span>
+            <span className="sr-only">{overdue.length} overdue: {describe(overdue)}</span>
+          </li>
+        )}
+        {days.map((d, i) => {
+          const due = byDay.get(i) ?? [];
+          const weekend = d.getDay() === 0 || d.getDay() === 6;
+          const label = i === 0 ? 'Today' : d.toLocaleDateString(undefined, { weekday: 'narrow' });
+          return (
+            <li key={i} className="tn-dl-day" data-weekend={weekend || undefined} aria-hidden={due.length === 0 || undefined}>
+              {due.length > 0 ? (
+                <>
+                  <span className="tn-dl-stop" data-state={i === 0 ? 'current' : 'open'} title={describe(due)} />
+                  {due.length > 1 && <span className="tn-dl-count tn-mono">{due.length}</span>}
+                  <span className="sr-only">
+                    {d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}: {describe(due)}
+                  </span>
+                </>
+              ) : (
+                <span aria-hidden="true" className="tn-dl-tick" />
+              )}
+              <span aria-hidden="true" className="tn-dl-date">
+                <span className="tn-mono">{d.getDate()}</span>
+                <span className="tn-dl-wd">{label}</span>
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
   );
 }

@@ -91,7 +91,7 @@ RUN groupadd --system --gid 10001 openjarvis && \
 ENV HOME=/home/openjarvis
 USER openjarvis
 
-EXPOSE 8000
+EXPOSE 8005
 
 ENTRYPOINT ["jarvis"]
-CMD ["serve", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["serve", "--host", "0.0.0.0", "--port", "8005"]

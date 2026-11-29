@@ -6,8 +6,8 @@ import { StreamingDots } from './StreamingDots';
 import { useAppStore } from '../../lib/store';
 import { shouldAutoplayFinishedReply, useTtsStore } from '../../lib/tts';
 import { stripThinkTags } from '../../lib/message-text';
-import { ArrowRight, X } from 'lucide-react';
-import { LineBullet, Station } from '../transit';
+import { ArrowDown, X } from 'lucide-react';
+import { Station } from '../transit';
 import { listConnectors } from '../../lib/connectors-api';
 
 function getGreeting(): string {
@@ -130,29 +130,37 @@ export function ChatArea() {
 
   const isEmpty = messages.length === 0 && !isCurrentChatStreaming;
 
-  const destinations: Array<{ letter: string; label: string; onClick: () => void }> = [
-    { letter: 'T', label: 'Today & Morning Brief', onClick: () => navigate('/today') },
-    { letter: 'D', label: 'Connect Data Sources', onClick: () => navigate('/data-sources') },
-    {
-      letter: 'D',
-      label: 'Messaging Channels',
-      onClick: () => { navigate('/data-sources'); setTimeout(() => window.dispatchEvent(new CustomEvent('switch-tab', { detail: 'messaging' })), 100); },
-    },
-    { letter: 'W', label: 'Feature Walkthrough', onClick: () => navigate('/get-started') },
+  // Starters fill the composer; nothing is sent until the person presses Send.
+  const starters: Array<{ title: string; prompt: string }> = [
+    { title: 'Brief me on today', prompt: 'Give me my morning brief: deadlines, open items and anything I should update.' },
+    { title: 'What is due this week?', prompt: 'List everything due in the next 7 days, soonest first.' },
+    { title: 'Draft a project update', prompt: 'Draft a short status update for my project: ' },
+    { title: 'Log a win', prompt: 'Add this to my achievements so it lands on my resume: ' },
   ];
 
+  const places: Array<{ label: string; onClick: () => void }> = [
+    { label: 'Today', onClick: () => navigate('/today') },
+    { label: 'Data Sources', onClick: () => navigate('/data-sources') },
+    {
+      label: 'Messaging channels',
+      onClick: () => { navigate('/data-sources'); setTimeout(() => window.dispatchEvent(new CustomEvent('switch-tab', { detail: 'messaging' })), 100); },
+    },
+    { label: 'Walkthrough', onClick: () => navigate('/get-started') },
+  ];
+
+  const compose = (text: string) => window.dispatchEvent(new CustomEvent('friday:compose', { detail: text }));
   return (
     <div className="flex flex-col h-full">
       {/* Data sources banner */}
       {hasConnectedSources === false && !bannerDismissed && (
         <div className="px-4 sm:px-6 pt-4 shrink-0">
           <div
-            className="tn-panel tn-rule-top mx-auto flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-[14px]"
+            className="tn-panel mx-auto flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-[14px]"
             style={{ maxWidth: 'calc(var(--chat-max-width) - 48px)', '--station-fill': 'var(--color-surface)' } as CSSProperties}
           >
             <Station line="data" />
             <span className="flex-1 min-w-[200px]" style={{ color: 'var(--color-text-secondary)' }}>
-              Connect your data sources (Gmail, iMessage, Slack, etc.) to get personalized answers.
+              Connect Gmail, iMessage, Slack and other sources so answers can use your own data.
             </span>
             <div className="flex items-center gap-1">
               <button
@@ -181,31 +189,36 @@ export function ChatArea() {
         className="flex-1 overflow-y-auto"
       >
         {isEmpty ? (
-          <div className="flex flex-col justify-center min-h-full mx-auto w-full max-w-[var(--chat-max-width)] px-6 sm:px-10 py-10">
-            <h2 className="text-[32px] leading-[38px] font-bold mb-3" style={{ color: 'var(--color-text)' }}>
-              {getGreeting()}
-            </h2>
-            <p className="text-[15px] leading-[22px] max-w-[560px] mb-8" style={{ color: 'var(--color-text-secondary)' }}>
-              Ask Friday anything — track your hackathons and projects, draft updates, or run deep research across your workspace.
-            </p>
+          <div className="flex flex-col justify-end min-h-full mx-auto w-full max-w-[var(--chat-max-width)] px-4 sm:px-6 pt-12 pb-6">
+            <div className="px-0.5">
+              <h2 className="tn-greeting">{getGreeting()}.</h2>
+              <p className="text-[15px] leading-[22px] max-w-[52ch] mt-2" style={{ color: 'var(--color-text-secondary)' }}>
+                Friday runs on this computer and keeps track of your projects, deadlines and wins. Pick a starter or type below.
+              </p>
+            </div>
 
-            {/* Destinations */}
-            <ul className="max-w-[560px]" style={{ borderTop: '2px solid var(--color-text)' }}>
-              {destinations.map((d) => (
-                <li key={d.label} style={{ borderBottom: '1px solid var(--color-border)' }}>
-                  <button
-                    type="button"
-                    onClick={d.onClick}
-                    className="tn-dest group flex items-center gap-3 w-full h-12 px-2 text-left text-[15px] cursor-pointer"
-                    style={{ color: 'var(--color-text)' }}
-                  >
-                    <LineBullet letter={d.letter} size={24} />
-                    <span className="flex-1 font-medium">{d.label}</span>
-                    <ArrowRight size={16} className="tn-dest-arrow" style={{ color: 'var(--color-text-tertiary)' }} />
+            <ul className="tn-starters mt-8" aria-label="Starters">
+              {starters.map((s) => (
+                <li key={s.title}>
+                  <button type="button" onClick={() => compose(s.prompt)} className="tn-starter group">
+                    <span className="font-semibold text-[15px]" style={{ color: 'var(--color-text)' }}>{s.title}</span>
+                    <span className="text-[13px] leading-[18px] line-clamp-2" style={{ color: 'var(--color-text-tertiary)' }}>
+                      {s.prompt}
+                    </span>
+                    <ArrowDown size={14} aria-hidden="true" className="tn-starter-icon" />
                   </button>
                 </li>
               ))}
             </ul>
+
+            <nav aria-label="Go to" className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-5 px-0.5 text-[13px]">
+              <span style={{ color: 'var(--color-text-tertiary)' }}>Go to</span>
+              {places.map((p) => (
+                <button key={p.label} type="button" onClick={p.onClick} className="tn-link-quiet">
+                  {p.label}
+                </button>
+              ))}
+            </nav>
           </div>
         ) : (
           <div className="max-w-[var(--chat-max-width)] mx-auto px-4 sm:px-6 py-8">

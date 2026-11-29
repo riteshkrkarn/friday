@@ -148,7 +148,7 @@ export function TraceDebugger() {
       setTraces(data.traces || []);
       setError(null);
     } catch {
-      setError('Cannot load traces');
+      setError('Traces could not be loaded from the server.');
     }
   }, []);
 
@@ -161,10 +161,11 @@ export function TraceDebugger() {
   if (error) {
     return (
       <section aria-labelledby="overview-traces">
-        <SectionHeading as="h2" id="overview-traces">Trace Debugger</SectionHeading>
-        <div className="h-48 flex items-center gap-2" style={{ borderBottom: '1px solid var(--color-border)' }}>
+        <SectionHeading as="h2" id="overview-traces">Traces</SectionHeading>
+        <div className="py-6 flex items-center gap-2" style={{ borderBottom: '1px solid var(--color-border)' }}>
           <Station line="none" state="failed" size={12} />
-          <span className="tn-mono text-[13px]" style={{ color: 'var(--fail)' }}>{error}</span>
+          <span className="text-[14px]" style={{ color: 'var(--color-text-secondary)' }}>{error}</span>
+          <button type="button" onClick={fetchTraces} className="tn-link text-[14px] font-medium ml-1">Try again</button>
         </div>
       </section>
     );
@@ -172,11 +173,11 @@ export function TraceDebugger() {
 
   return (
     <section aria-labelledby="overview-traces">
-      <SectionHeading as="h2" id="overview-traces">Trace Debugger</SectionHeading>
+      <SectionHeading as="h2" id="overview-traces">Traces</SectionHeading>
 
       {traces.length === 0 ? (
-        <div className="h-48 flex items-center text-[14px]" style={{ color: 'var(--color-text-tertiary)', borderBottom: '1px solid var(--color-border)' }}>
-          No traces yet. Start making queries to see them here.
+        <div className="py-6 flex items-center text-[14px]" style={{ color: 'var(--color-text-tertiary)', borderBottom: '1px solid var(--color-border)' }}>
+          Each request you send appears here as a route of its steps.
         </div>
       ) : (
         <div className="flex flex-col lg:flex-row lg:h-[28rem]">

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode, type RefObject } from 'react';
 import { Check, Sun, Moon, Monitor, Download, Upload, Trash2, RefreshCw } from 'lucide-react';
 import { useAppStore, type ThemeMode } from '../lib/store';
 import { deviceTimeZone, listTimeZones, resolveTimeZone, utcOffsetLabel } from '../lib/timezone';
@@ -215,9 +215,68 @@ const CLOUD_PROVIDER_KEYS = [
   { label: 'Atlas Cloud', keyName: 'ATLASCLOUD_API_KEY' },
 ];
 
+const SECTIONS: Array<{ id: string; title: string }> = [
+  { id: 'settings-appearance', title: 'Appearance' },
+  { id: 'settings-connection', title: 'Connection' },
+  { id: 'settings-inference', title: 'Inference source' },
+  { id: 'settings-models', title: 'Models' },
+  { id: 'settings-keys', title: 'API keys' },
+  { id: 'settings-tools', title: 'Tools' },
+  { id: 'settings-memory', title: 'Memory' },
+  { id: 'settings-model-defaults', title: 'Model defaults' },
+  { id: 'settings-speech', title: 'Speech' },
+  { id: 'settings-data', title: 'Data' },
+  { id: 'settings-updates', title: 'Updates' },
+  { id: 'settings-about', title: 'About' },
+];
+
+/** Sticky index of the sections; marks the one in view. */
+function SectionIndex({ scrollRoot }: { scrollRoot: RefObject<HTMLDivElement | null> }) {
+  const [active, setActive] = useState(SECTIONS[0].id);
+  useEffect(() => {
+    const root = scrollRoot.current;
+    if (!root) return;
+    const onScroll = () => {
+      const top = root.getBoundingClientRect().top + 120;
+      let current = SECTIONS[0].id;
+      for (const s of SECTIONS) {
+        const el = document.getElementById(s.id);
+        if (el && el.getBoundingClientRect().top <= top) current = s.id;
+      }
+      if (root.scrollTop + root.clientHeight >= root.scrollHeight - 4) current = SECTIONS[SECTIONS.length - 1].id;
+      setActive(current);
+    };
+    onScroll();
+    root.addEventListener('scroll', onScroll, { passive: true });
+    return () => root.removeEventListener('scroll', onScroll);
+  }, [scrollRoot]);
+
+  return (
+    <nav aria-label="Settings sections" className="tn-settings-index">
+      <ul>
+        {SECTIONS.map((s) => (
+          <li key={s.id}>
+            <a
+              href={`#${s.id.replace('settings-', '')}`}
+              aria-current={active === s.id ? 'location' : undefined}
+              onClick={(e) => {
+                e.preventDefault();
+                document.getElementById(s.id)?.scrollIntoView({ block: 'start' });
+                history.replaceState(null, '', `#${s.id.replace('settings-', '')}`);
+              }}
+            >
+              {s.title}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
 function Section({ title, id, children }: { title: string; id: string; children: ReactNode }) {
   return (
-    <section aria-labelledby={id} className="mt-12 first:mt-8">
+    <section aria-labelledby={id} className="tn-settings-section">
       <SectionHeading as="h2" id={id}>{title}</SectionHeading>
       <div className="mt-1">{children}</div>
     </section>
@@ -616,27 +675,37 @@ export function SettingsPage() {
 
   const linkStyle = { color: 'var(--action)', textUnderlineOffset: 3 } as const;
 
+  // Deep links such as /settings#connection land on their section.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const hash = window.location.hash.slice(1);
+    if (!hash) return;
+    requestAnimationFrame(() => document.getElementById(`settings-${hash}`)?.scrollIntoView({ block: 'start' }));
+  }, []);
+
   return (
-    <div className="flex-1 overflow-y-auto px-4 md:px-8 py-8">
-      <div className="max-w-[880px] mx-auto pb-16">
+    <div ref={scrollRef} className="flex-1 overflow-y-auto">
+      <div className="tn-page">
+      <div className="tn-page-inner">
         <PageHeader
           title="Settings"
+          description="Appearance, the server Friday talks to, models, keys, memory and your data."
           actions={
             <span aria-live="polite" className="h-5">
               {saved && (
                 <span className="tn-mono inline-flex items-center gap-1 text-[12px]" style={{ color: 'var(--color-text-secondary)' }}>
-                  <Check size={12} aria-hidden="true" /> Saved
+                  <Check size={12} aria-hidden="true" /> saved
                 </span>
               )}
             </span>
           }
         />
-        <p className="text-[14px] mt-3 max-w-[65ch]" style={{ color: 'var(--color-text-secondary)' }}>
-          App preferences — appearance, model defaults, keyboard shortcuts, and data management.
-        </p>
 
+        <div className="grid grid-cols-1 lg:grid-cols-[168px_minmax(0,1fr)] gap-x-14">
+        <SectionIndex scrollRoot={scrollRef} />
+        <div className="min-w-0 max-w-[820px]">
         <Section title="Appearance" id="settings-appearance">
-          <SettingRow label="Theme" description="Choose how OpenJarvis looks">
+          <SettingRow label="Theme" description="Light, dark, or follow the system">
             <Segmented
               label="Theme"
               value={settings.theme}
@@ -1013,6 +1082,9 @@ export function SettingsPage() {
             </div>
           </div>
         </Section>
+        </div>
+        </div>
+      </div>
       </div>
     </div>
   );

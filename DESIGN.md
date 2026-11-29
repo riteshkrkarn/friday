@@ -144,7 +144,7 @@ components:
     height: "36px"
 ---
 
-# Design System: OpenJarvis
+# Design System: Friday
 
 ## Overview
 
@@ -157,7 +157,8 @@ The app is an operating tool used all day, so density and legibility lead. Surfa
 Confirmed rejections: no gradients, no emoji, no glass or blur, no glow, no shadows, no pill-shaped status badges, no rounded cards.
 
 **Key Characteristics:**
-- Black signage strip sidebar in both themes, 232px, with a white 4px rule under the wordmark.
+- Black signage strip sidebar in both themes, 232px. Text-only rows; the current page gets a 4px white platform marker on the strip edge.
+- The live route (This device, Friday server, engine, model) sits in the top bar on every page. It is the signature: when the server fails, the line breaks there and every later segment is dashed grey.
 - Colour is reserved: line colours for engine families, one blue for action and selection, red for failure only. Everything else is neutral.
 - Stations are open circles. A filled station means "current" (live or in progress).
 - Figures (ids, latencies, token counts, costs) are set in JetBrains Mono with tabular numerals.
@@ -200,17 +201,17 @@ These four colours identify where a thing runs. They appear on stations, route s
 
 ## Typography
 
-**Display and body font:** Archivo (variable, self-hosted through `@fontsource-variable/archivo`, so it works offline in Tauri), fallbacks Segoe UI, system sans, Helvetica Neue, Arial.
+**Display and body font:** Archivo (variable with the width axis, self-hosted through `@fontsource-variable/archivo/wdth.css`, so it works offline in Tauri), fallbacks Segoe UI, system sans, Helvetica Neue, Arial. Display text is set expanded like station signage: wordmark 125%, page titles 115%, the chat greeting 118%. Body and controls stay at normal width.
 **Figure and code font:** JetBrains Mono (variable, `@fontsource-variable/jetbrains-mono`), fallbacks ui-monospace, Cascadia Mono, Consolas. Always with tabular numerals.
 
 **Character:** One neo-grotesk does all the speaking, in two weights that matter (400 and 700, with 500/600 for controls). Mono marks data: if a value could be copied, compared or timed, it is mono.
 
 ### Hierarchy
-- **Page title** (700, 24px, 30px line): `PageHeader` title. One per page.
+- **Page title** (700, 28px, 34px line, 115% width): `PageHeader` title. One per page; the top bar never repeats it.
 - **Top-bar title** (700, 20px, 28px line): conversation or page name in the 64px top bar.
 - **Body** (400, 15px, 22px line): default text and chat messages. Prose in replies uses 24px line height; replies cap at 720px.
 - **Control** (500, 14px, 20px line): buttons, inputs, tabs (tabs use 600).
-- **Section heading** (700, 13px, 18px line, 0.06em, uppercase): `SectionHeading`, under a 4px rule bar.
+- **Section heading** (700, 12px, 16px line, 0.06em, uppercase, secondary ink): `SectionHeading`, under a 1px rule.
 - **Label** (700, 12px, 16px line, 0.06em, uppercase): table headers, strip group labels.
 - **Figure** (mono 400, 12px, 18px line): route popover figures, line-map status, `StatusText`, page meta lines (13px).
 - **Code** (mono, 13px, 20px line): code blocks and inline code (0.85em).
@@ -225,18 +226,18 @@ These four colours identify where a thing runs. They appear on stations, route s
 A three-column shell inside a full-height, non-scrolling root: strip, centre column, optional System panel.
 
 - **Strip:** 232px, collapsible to 0 (a small black toggle remains), fixed overlay with a scrim below `md`. Sections: wordmark row (60px) over a 4px white rule; two nav groups of four 36px rows; a 1px inner rule; the conversation list with search and "New chat".
-- **Top bar:** 64px, 1px bottom rule, `pl-5 md:pl-8`. Title, model pill, "Thinking" station while streaming; at right the agent name (mono), Quick Capture, approval bell and the System panel toggle (Chat only).
-- **Offline banner:** a full-width row under a 4px fail rule bar with a failed station, shown when the health check fails.
-- **System panel:** 320px, right of Chat only. Sections Network, Device, This session, Leaderboard, each under a `SectionHeading`.
+- **Top bar:** 64px, 1px bottom rule, `pl-5 md:pl-8`. The conversation title (Chat only), then the live route ending in the model button (opens the picker, `⌘K`); "Configure endpoint" when the server is offline. At right: Quick Capture, approval bell, System panel toggle (Chat only).
+- **Offline:** no banner. The live route shows the failed Friday station and dashed segments after it; pages that depend on the server show one empty state instead of failing panels.
+- **System panel:** 320px, right of Chat only. Sections Network, Device (with the server's agent name), This session, each under a `SectionHeading`.
 - **Chat column:** messages max 720px, composer at the bottom.
-- **Page content widths:** Dashboard and Today 1120px; Settings and Data Sources 880px; Get Started 960px; prose lines cap near 65ch.
+- **Page content widths:** one shared left edge; 1200px for Today, Overview, Agents, Logs and Settings; 960px for Data Sources and Walkthrough; prose lines cap near 65ch.
 - **Rhythm:** 8px base. 16px between a heading and its content, 24px between sections, 20px strip padding.
 
-Responsive: the strip becomes an overlay drawer below `md`; the Quick Capture button, agent label and engine label in the pill hide at narrower widths; the model id truncates (120px, 240px from `sm`).
+Responsive: the strip becomes an overlay drawer below `md`; Quick Capture hides below `xl`; the device and engine labels in the live route hide below `sm` (stations stay); the model id truncates at min(280px, 22vw).
 
 ## Elevation & Depth
 
-There are no shadows. Every shadow token resolves to `0 0 #0000`. Depth is expressed three ways: a 4px rule bar on top of a raised object (dialogs, popovers, route figures, toasts, headings, the offline banner), a 1px border, and a tonal step between ground, secondary and surface. Hover raises a border from rule to input-border or fills with the tertiary ground. Overlays use a flat `rgb(0 0 0 / 0.6)` scrim with no blur.
+There are no shadows. Every shadow token resolves to `0 0 #0000`. Depth is expressed three ways: a 4px rule bar on top of a raised object (dialogs, popovers, route figures, toasts), a 1px border, and a tonal step between ground, secondary and surface. Hover raises a border from rule to input-border or fills with the tertiary ground. Overlays use a flat `rgb(0 0 0 / 0.6)` scrim with no blur.
 
 ### Named Rules
 **The Rule Bar Rule.** "Raised" means a 4px bar on the top edge, in ink colour, or fail red for errors. It never means a shadow, glow or blur.
@@ -264,7 +265,7 @@ Station states: **open** (stroked, ground-filled), **current** (filled), **unava
 Row with a 1px bottom rule and 24px gaps. Tabs are 14px/600 secondary ink; selected is full ink with a 4px action-blue bottom bar.
 
 ### Navigation (signage strip)
-Rows are 36px, white 15px text on black, with a `LineBullet` letter (C, T, A, D, O, L, S, W). Hover fills strip-hover. The current page inverts: white row, black text, 700 weight, bullet swaps to black fill with white letter (`aria-current="page"`). Focus outline is white and inset. Conversations are rows with a transparent 4px top border that turns white when active; row actions use `tn-reveal` (hidden until hover or focus, always shown on touch).
+Wordmark "Friday" (800, 22px, 125% width). Two labelled groups, Work (Chat, Today, Agents, Data Sources) and System (Overview, Logs, Settings); Walkthrough sits in the strip footer. Rows are 34px, muted 15px text on black, white on hover. The current page is white, 700, with a 4px white bar on the strip edge (`aria-current="page"`). No letter bullets: a bullet names a line, and pages are not lines. Focus outline is white and inset. Conversations are rows with a transparent 4px top border that turns white when active; row actions use `tn-reveal` (hidden until hover or focus, always shown on touch).
 
 ### Model pill
 36px, 2px ink border, 2px corners: a 12px `Station` in the model's line colour, the model id in mono, the engine name in secondary ink, and a `Kbd` hint for Command-K. Station state reflects the app: failed (backend offline), unavailable (no model or loading), current (streaming), open otherwise. It opens the model picker.
@@ -276,8 +277,10 @@ Rows are 36px, white 15px text on black, with a `LineBullet` letter (C, T, A, D,
 `LineMap` is the vertical form: stations on a 5px rail with a label at the left and a mono right-aligned status (for example `running`, `ok · 0.6s`, an error code in red). Used for engines in the System panel and for providers and engines in Settings.
 
 ### Page chrome
-- **PageHeader:** title (24px/700), optional mono meta line (13px, secondary ink), actions at the right, 1px bottom rule.
-- **SectionHeading:** a 4px ink rule bar over a 13px uppercase label, with optional actions right-aligned in normal case.
+- **PageHeader:** title (28px/700, expanded), optional mono meta line for data, optional one-sentence description in body type, actions at the right. No bottom rule.
+- **Page frame** (`tn-page`, `tn-page-inner`): every page starts at the same left edge (20px, 40px from md). Measure by content: 1200px wide data, 960px forms (`data-measure="form"`), 800px reading.
+- **Empty state** (`tn-empty`): the unfinished route (device, server, dashed rest), one sentence on what fills the page, one action. Never a box of mono placeholder text.
+- **SectionHeading:** a 1px rule over a 12px uppercase label in secondary ink, with optional actions right-aligned in normal case. The 4px bar is kept for raised objects only.
 - **Tables** (`tn-table`): 14px, 2px ink rule under uppercase 12px headers, 1px rules between rows, no zebra, no side padding on the first column.
 - **Chips** (`tn-chip`): 22px high, 1px border, 12px secondary text. **Kbd:** 18px, 1px border, mono 11px.
 - **Panels** (`tn-panel`): surface fill, 1px border, 2px corners. The legacy `studio-card`, `hw-panel` and `hud-panel` aliases render the same flat panel.
@@ -294,13 +297,13 @@ User turns are solid blocks (`--user-block-bg`, white text, max 560px or 90%). A
 
 All eight pages sit in the same shell and reuse the same primitives.
 
-- **Chat:** messages, route strip per reply, composer with Deep Research, Mic and Send (primary blue, bottom right). System panel at the right.
-- **Today & Brief:** 1120px column of `SectionHeading` blocks, tabs, the same strip and rules.
+- **Chat:** messages, route strip per reply, composer with Deep Research, Mic and Send (primary blue, bottom right). Empty chat sits just above the composer: expanded greeting, four starter prompts that fill the composer (nothing sends until Send), a quiet "Go to" line. System panel at the right.
+- **Today:** the capture bar leads (60px, 17px input). Under it the date line: the next 14 days on one 5px ink rail, each open dated item a station on its day, today filled, overdue items gathered at a red stop before today. Tracked items (sorted soonest first, due date in a mono column) beside a 320px column of Learned rules, Reminders and Planned.
 - **Agents:** each agent is a line; scheduled and past runs are stations (`Station` and `RouteStrip`); `PageHeader`, section headings and a tabbed detail view.
 - **Data Sources:** connectors as stations on the data line with sync status text, in tabs, 880px column.
-- **Overview (Dashboard):** `PageHeader`, 1120px grid of cost and energy against the all-cloud comparison.
-- **Logs:** `PageHeader` and a table of traces rendered as routes.
-- **Settings:** `PageHeader`, `LineMap` lists for engines and providers, section headings for each group, 880px column.
+- **Overview:** cost as lines: one rail per route (this device in green, each cloud model in orange), length proportional to its price, figures in mono. Energy beside it, Traces below. Offline or no traffic shows one empty state.
+- **Logs:** `PageHeader` and a full-height log table whose header row is always visible; the empty state is a row in it.
+- **Settings:** a sticky section index at the left (from lg) marks the section in view with a 4px ink bar; `#connection`-style hashes land on their section. `LineMap` lists for engines and providers.
 - **Walkthrough (Get Started):** 960px column of numbered section headings and tables, using the same rules and bullets.
 - **Setup flows, model picker, command palette:** dialogs with a 4px top bar; the model picker groups models by line (Installed on green, Cloud on orange), each model a station with service state; the keyboard-selected row gets a 2px blue inset outline.
 

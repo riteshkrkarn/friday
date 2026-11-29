@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router';
 import {
   Terminal,
@@ -18,8 +18,8 @@ import {
   Bot,
   Settings,
 } from 'lucide-react';
-import { isTauri, checkHealth } from '../lib/api';
-import { Kbd, LineBullet, SectionHeading, Station } from '../components/transit';
+import { isTauri } from '../lib/api';
+import { Kbd, PageHeader, SectionHeading } from '../components/transit';
 
 interface WalkthroughStep {
   id: string;
@@ -189,7 +189,7 @@ function Section({
 /** Letters match the sidebar bullets (C T A D O L S W). */
 const WORKSPACE_MAP = [
   { letter: 'C', label: 'Chat', desc: 'Talk to Friday, run tools & Deep Research', path: '/' },
-  { letter: 'T', label: 'Today & Brief', desc: 'Morning brief, Item Store & learned rules', path: '/today' },
+  { letter: 'T', label: 'Today', desc: 'Morning brief, Item Store & learned rules', path: '/today' },
   { letter: 'D', label: 'Data Sources', desc: 'Local folders, Email & Telegram channels', path: '/data-sources' },
   { letter: 'O', label: 'Overview', desc: 'Energy, cost savings & execution traces', path: '/dashboard' },
 ];
@@ -206,43 +206,29 @@ const SECONDARY = 'var(--color-text-secondary)';
 export function GetStartedPage() {
   const navigate = useNavigate();
   const [stepIdx, setStepIdx] = useState(0);
-  const [healthy, setHealthy] = useState<boolean | null>(null);
   const isDesktop = useMemo(() => isTauri(), []);
 
-  useEffect(() => {
-    checkHealth().then(setHealthy);
-  }, []);
 
   const step = WALKTHROUGH_STEPS[stepIdx];
   const last = WALKTHROUGH_STEPS.length - 1;
 
   return (
     <div className="flex-1 overflow-y-auto">
-      <div className="max-w-[960px] mx-auto px-4 md:px-8 py-8 pb-16 flex flex-col">
-        <header className="tn-page-header">
-          <div className="min-w-0">
-            <h1 className="tn-page-title">Everything Friday can do</h1>
-            <p className="text-[14px] mt-1 max-w-[65ch]" style={{ color: SECONDARY }}>
-              Step through Friday&apos;s core workflows or jump straight to any workspace.
-            </p>
-          </div>
-          <div className="flex items-center gap-4 shrink-0">
-            {healthy === true && (
-              <span className="inline-flex items-center gap-2 text-[13px]" style={{ color: SECONDARY }}>
-                <Station line="local" size={12} />
-                Server online
-              </span>
-            )}
-            <button type="button" onClick={() => navigate('/')} className="tn-btn tn-btn-primary">
+      <div className="tn-page">
+      <div className="tn-page-inner flex flex-col" data-measure="form">
+        <PageHeader
+          title="Walkthrough"
+          description="Six stops through what Friday does, each with a button that takes you there."
+          actions={
+            <button type="button" onClick={() => navigate('/')} className="tn-btn">
               <MessageSquare size={16} aria-hidden="true" />
               Open Chat
             </button>
-          </div>
-        </header>
-
+          }
+        />
         {/* Walkthrough: six stations on one line */}
-        <section aria-labelledby="walkthrough-title" className="mt-10">
-          <SectionHeading as="h2" id="walkthrough-title">Friday Walkthrough</SectionHeading>
+        <section aria-labelledby="walkthrough-title">
+          <SectionHeading as="h2" id="walkthrough-title">Stops</SectionHeading>
 
           <ol className="mt-5 flex flex-col md:flex-row" aria-label="Walkthrough steps">
             {WALKTHROUGH_STEPS.map((s, idx) => {
@@ -280,7 +266,7 @@ export function GetStartedPage() {
                         className="block text-[13px] leading-[18px] group-hover:underline underline-offset-[3px]"
                         style={{ color: active ? 'var(--color-text)' : SECONDARY, fontWeight: active ? 700 : 500 }}
                       >
-                        {s.title.split('&')[0].trim()}
+                        {s.title.replace(/\s*\(.*\)\s*$/, '').split(' & ')[0].trim()}
                       </span>
                     </span>
                   </button>
@@ -290,7 +276,7 @@ export function GetStartedPage() {
           </ol>
 
           {/* Active step */}
-          <article className="tn-panel tn-rule-top mt-6 p-5 md:p-6 flex flex-col gap-4" aria-live="polite">
+          <article className="tn-panel mt-6 p-5 md:p-6 flex flex-col gap-4" aria-live="polite">
             <div>
               <div className="tn-mono text-[12px] mb-1" style={{ color: 'var(--color-text-tertiary)' }}>
                 Step {stepIdx + 1} of {WALKTHROUGH_STEPS.length}
@@ -352,7 +338,7 @@ export function GetStartedPage() {
 
         {/* Quick Workspace Map */}
         <section aria-labelledby="workspace-map" className="mt-12">
-          <SectionHeading as="h2" id="workspace-map">Workspace Map</SectionHeading>
+          <SectionHeading as="h2" id="workspace-map">Where things are</SectionHeading>
           <ul className="grid grid-cols-1 md:grid-cols-2 gap-x-8">
             {WORKSPACE_MAP.map((row) => (
               <li key={row.path} style={{ borderBottom: '1px solid var(--color-border)' }}>
@@ -361,7 +347,6 @@ export function GetStartedPage() {
                   onClick={() => navigate(row.path)}
                   className="group w-full flex items-start gap-3 px-1 py-3 text-left cursor-pointer transition-colors duration-[120ms] hover:bg-[var(--color-bg-tertiary)]"
                 >
-                  <LineBullet letter={row.letter} size={22} />
                   <span className="flex-1 min-w-0">
                     <span className="block text-[15px] font-medium" style={{ color: 'var(--color-text)' }}>{row.label}</span>
                     <span className="block text-[13px] mt-0.5" style={{ color: SECONDARY }}>{row.desc}</span>
@@ -380,7 +365,7 @@ export function GetStartedPage() {
 
         {/* Shortcuts & Setup Reference */}
         <section aria-labelledby="setup-reference" className="mt-12">
-          <SectionHeading as="h2" id="setup-reference">Shortcuts & Setup Reference</SectionHeading>
+          <SectionHeading as="h2" id="setup-reference">Shortcuts and setup</SectionHeading>
           <div className="flex flex-col">
             <Section icon={Cpu} title="Keyboard Shortcuts" defaultOpen>
               <table className="tn-table">
@@ -449,6 +434,7 @@ export function GetStartedPage() {
             )}
           </div>
         </section>
+      </div>
       </div>
     </div>
   );

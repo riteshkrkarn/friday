@@ -381,9 +381,19 @@
   .tn-btn:hover:not(:disabled) {
     border-color: var(--color-text);
   }
+  /* Disabled keeps its label readable: tertiary ink on the disabled fill
+     holds 4.7:1 in both themes, where 45% opacity fell below 2:1. */
   .tn-btn:disabled {
-    opacity: 0.45;
+    background: transparent;
+    border-color: var(--color-disabled-bg);
+    color: var(--color-text-tertiary);
     cursor: not-allowed;
+  }
+  .tn-btn-primary:disabled,
+  .tn-btn-invert:disabled {
+    background: var(--color-disabled-bg);
+    border-color: var(--color-disabled-bg);
+    color: var(--color-text-tertiary);
   }
   .tn-btn-sm {
     height: 28px;
@@ -507,13 +517,14 @@
     border-top: var(--rule-bar) solid var(--fail);
   }
 
+  /* Section label over a hairline. The 4px bar is kept for raised objects. */
   .tn-heading {
-    border-top: var(--rule-bar) solid var(--color-text);
-    padding-top: 8px;
-    font: 700 13px/18px var(--font-display);
+    border-top: 1px solid var(--color-border);
+    padding-top: 12px;
+    font: 700 12px/16px var(--font-display);
     letter-spacing: 0.06em;
     text-transform: uppercase;
-    color: var(--color-text);
+    color: var(--color-text-secondary);
   }
 
   .tn-table {
@@ -574,18 +585,44 @@
     color: var(--color-text);
   }
 
+  /* Page frame. Every page starts at the same left edge; only the measure
+     changes with the content: reading, form, or wide data. */
+  .tn-page {
+    width: 100%;
+    padding: 28px 20px 72px;
+  }
+  @media (min-width: 768px) {
+    .tn-page { padding: 36px 40px 80px; }
+  }
+  .tn-page-inner {
+    width: 100%;
+    max-width: 1200px;
+  }
+  .tn-page-inner[data-measure="form"] { max-width: 960px; }
+  .tn-page-inner[data-measure="reading"] { max-width: 800px; }
+
   .tn-page-header {
     display: flex;
-    align-items: flex-end;
+    align-items: flex-start;
     justify-content: space-between;
-    gap: 16px;
+    gap: 16px 24px;
     flex-wrap: wrap;
-    padding-bottom: 16px;
-    border-bottom: 1px solid var(--color-border);
+    padding-bottom: 28px;
   }
   .tn-page-title {
-    font: 700 24px/30px var(--font-display);
+    font: 700 28px/34px var(--font-display);
+    font-stretch: 115%;
+    letter-spacing: -0.015em;
     color: var(--color-text);
+    text-wrap: balance;
+  }
+  .tn-page-desc {
+    margin-top: 6px;
+    max-width: 62ch;
+    font-size: 15px;
+    line-height: 22px;
+    color: var(--color-text-secondary);
+    text-wrap: pretty;
   }
 
   /* Signage strip (sidebar). Black in both themes; focus marks go white. */
@@ -596,30 +633,130 @@
   .tn-strip :focus-visible {
     outline-color: var(--strip-text);
   }
+  .tn-wordmark {
+    font: 800 22px/28px var(--font-display);
+    font-stretch: 125%;
+    letter-spacing: -0.01em;
+    color: var(--strip-text);
+  }
   .tn-strip-row {
-    --bullet-fill: var(--strip-text);
-    --bullet-ink: var(--strip-bg);
+    position: relative;
     display: flex;
     align-items: center;
     gap: 12px;
     width: 100%;
-    height: 36px;
+    height: 34px;
     padding: 0 20px;
-    color: var(--strip-text);
-    font: 400 15px/22px var(--font-display);
+    color: var(--strip-muted);
+    font: 500 15px/22px var(--font-display);
     text-align: start;
     cursor: pointer;
     transition: background-color 120ms ease-out, color 120ms ease-out;
   }
   .tn-strip-row:hover {
     background: var(--strip-hover);
+    color: var(--strip-text);
   }
+  /* You are here: a white bar on the strip edge, like a platform marker. */
   .tn-strip-row[aria-current="page"] {
-    --bullet-fill: var(--strip-bg);
-    --bullet-ink: var(--strip-text);
-    background: var(--strip-text);
-    color: var(--strip-bg);
+    color: var(--strip-text);
     font-weight: 700;
+  }
+  .tn-strip-row[aria-current="page"]::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 6px;
+    bottom: 6px;
+    width: var(--rule-bar);
+    background: var(--strip-text);
+  }
+
+  /* Top bar: conversation title and the live route. */
+  .tn-topbar {
+    height: 64px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding-right: 12px;
+    border-bottom: 1px solid var(--color-border);
+    background: var(--color-bg);
+    user-select: none;
+    z-index: 10;
+    min-width: 0;
+  }
+  @media (min-width: 768px) {
+    .tn-topbar { padding-right: 20px; }
+  }
+  .tn-topbar-title {
+    font: 700 18px/26px var(--font-display);
+    color: var(--color-text);
+    min-width: 0;
+    max-width: 32ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tn-topbar-divider {
+    width: 1px;
+    height: 24px;
+    background: var(--color-border);
+    flex-shrink: 0;
+  }
+
+  /* Live route: inline stations joined by 5px segments. */
+  .tn-live {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    list-style: none;
+  }
+  /* Fixed stops keep their names; only the model id truncates. */
+  .tn-live-stop {
+    display: flex;
+    flex-shrink: 0;
+  }
+  .tn-live-stop:last-child .tn-live-label {
+    max-width: min(280px, 22vw);
+  }
+  .tn-live-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    height: 36px;
+    padding: 0 6px;
+    border-radius: 2px;
+    font: 500 13px/18px var(--font-display);
+    color: var(--color-text);
+    white-space: nowrap;
+  }
+  button.tn-live-btn {
+    padding: 0 10px 0 8px;
+    border: 2px solid var(--color-input-border);
+    cursor: pointer;
+    transition: border-color 120ms ease-out, background-color 120ms ease-out;
+  }
+  button.tn-live-btn:hover {
+    border-color: var(--color-text);
+  }
+  .tn-live-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tn-live-detail {
+    font-size: 12px;
+    color: var(--color-text-tertiary);
+  }
+  .tn-live-seg {
+    flex: 0 0 36px;
+    height: 5px;
+  }
+  .tn-live-seg-pending {
+    height: 0;
+    border-top: 3px dashed var(--line-none);
   }
   .tn-strip-row:focus-visible {
     outline-offset: -2px;
@@ -1133,6 +1270,252 @@
   }
   .tn-link:hover {
     color: var(--action-hover);
+  }
+  /* Neutral text link: secondary ink, underline on hover. */
+  .tn-link-quiet {
+    color: var(--color-text-secondary);
+    font-weight: 500;
+    border-radius: 2px;
+    cursor: pointer;
+    text-underline-offset: 3px;
+    transition: color 120ms ease-out;
+  }
+  .tn-link-quiet:hover {
+    color: var(--color-text);
+    text-decoration: underline;
+  }
+
+  /* Settings: a sticky section index beside the form. */
+  .tn-settings-section {
+    margin-top: 56px;
+    scroll-margin-top: 24px;
+  }
+  .tn-settings-section:first-child {
+    margin-top: 0;
+  }
+  .tn-settings-index {
+    display: none;
+  }
+  @media (min-width: 1024px) {
+    .tn-settings-index {
+      display: block;
+      position: sticky;
+      top: 24px;
+      align-self: start;
+    }
+  }
+  .tn-settings-index ul {
+    list-style: none;
+    border-left: 1px solid var(--color-border);
+  }
+  .tn-settings-index a {
+    display: block;
+    margin-left: -1px;
+    padding: 5px 0 5px 14px;
+    border-left: var(--rule-bar) solid transparent;
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--color-text-secondary);
+    text-decoration: none;
+    transition: color 120ms ease-out, border-color 120ms ease-out;
+  }
+  .tn-settings-index a:hover {
+    color: var(--color-text);
+  }
+  .tn-settings-index a[aria-current="location"] {
+    color: var(--color-text);
+    font-weight: 600;
+    border-left-color: var(--color-text);
+  }
+
+  /* Empty page state: the unfinished route, a sentence, one action. */
+  .tn-empty {
+    padding: 28px 0 32px;
+    border-top: 1px solid var(--color-border);
+    border-bottom: 1px solid var(--color-border);
+  }
+  .tn-empty-line {
+    display: flex;
+    align-items: center;
+    width: 220px;
+  }
+  .tn-empty-seg {
+    flex: 1 1 0;
+    height: 5px;
+    margin: 0 -1px;
+  }
+  .tn-empty-seg-pending {
+    height: 0;
+    background: none !important;
+    border-top: 3px dashed var(--line-none);
+  }
+
+  /* Cost lines: one rail per route, length proportional to its price. */
+  .tn-costlines {
+    list-style: none;
+  }
+  .tn-costline {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 16px;
+    row-gap: 8px;
+    align-items: baseline;
+    padding: 14px 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .tn-costline-rail {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    height: 14px;
+  }
+  .tn-costline-bar {
+    height: 5px;
+    min-width: 2px;
+    margin-left: -2px;
+  }
+
+  /* Today: the capture bar leads the page. */
+  .tn-capture {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    min-height: 60px;
+    border: 2px solid var(--color-input-border);
+    border-radius: 2px;
+    background: var(--color-input-bg);
+    transition: border-color 120ms ease-out;
+  }
+  .tn-capture:focus-within {
+    border-color: var(--action);
+  }
+  @media (min-width: 640px) {
+    .tn-capture { flex-direction: row; align-items: center; }
+  }
+
+  /* Today: two weeks as one line, deadlines as stations. */
+  .tn-dateline {
+    position: relative;
+    display: flex;
+    list-style: none;
+    padding-top: 22px;
+  }
+  .tn-dateline::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 28px;
+    height: 5px;
+    background: var(--color-text);
+  }
+  .tn-dl-day {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+  .tn-dl-day[data-overdue] {
+    flex: 0 0 48px;
+  }
+  .tn-dl-tick {
+    position: relative;
+    z-index: 1;
+    width: 18px;
+    height: 18px;
+    margin-top: -1px;
+  }
+  .tn-dl-stop {
+    position: relative;
+    z-index: 1;
+    width: 18px;
+    height: 18px;
+    margin-top: -1px;
+    border-radius: 9999px;
+    border: 4px solid var(--color-text);
+    background: var(--color-bg);
+  }
+  .tn-dl-stop[data-state="current"] {
+    background: var(--color-text);
+  }
+  .tn-dl-stop[data-state="failed"] {
+    border-color: var(--fail);
+  }
+  .tn-dl-count {
+    position: absolute;
+    top: -18px;
+    font-size: 11px;
+    line-height: 14px;
+    color: var(--color-text-secondary);
+  }
+  .tn-dl-date {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--color-text-secondary);
+  }
+  .tn-dl-wd {
+    font-size: 11px;
+    color: var(--color-text-tertiary);
+  }
+  .tn-dl-day[data-weekend] .tn-dl-date {
+    color: var(--color-text-tertiary);
+  }
+
+  /* Empty chat: greeting in expanded display type and starter prompts. */
+  .tn-greeting {
+    font: 700 40px/44px var(--font-display);
+    font-stretch: 118%;
+    letter-spacing: -0.02em;
+    color: var(--color-text);
+  }
+  @media (max-width: 640px) {
+    .tn-greeting { font-size: 32px; line-height: 36px; }
+  }
+  .tn-starters {
+    display: grid;
+    grid-template-columns: 1fr;
+    border-top: 1px solid var(--color-border);
+    list-style: none;
+  }
+  @media (min-width: 640px) {
+    .tn-starters { grid-template-columns: 1fr 1fr; column-gap: 24px; }
+  }
+  .tn-starters > li {
+    border-bottom: 1px solid var(--color-border);
+  }
+  .tn-starter {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+    padding: 12px 28px 12px 2px;
+    text-align: start;
+    border-radius: 2px;
+    cursor: pointer;
+    transition: background-color 120ms ease-out;
+  }
+  .tn-starter:hover {
+    background: var(--color-bg-secondary);
+  }
+  .tn-starter-icon {
+    position: absolute;
+    right: 6px;
+    top: 15px;
+    color: var(--color-text-tertiary);
+    transition: transform 160ms ease-out, color 120ms ease-out;
+  }
+  .tn-starter:hover .tn-starter-icon,
+  .tn-starter:focus-visible .tn-starter-icon {
+    transform: translateY(2px);
+    color: var(--color-text);
   }
 
   /* Model picker row marked by the keyboard. */

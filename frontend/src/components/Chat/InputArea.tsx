@@ -156,6 +156,24 @@ export function InputArea() {
     }
   }, [speechState, startRecording, stopRecording]);
 
+  // Starter prompts on the empty chat fill the composer instead of sending,
+  // so people can edit before anything leaves the device.
+  useEffect(() => {
+    const onCompose = (e: Event) => {
+      const text = (e as CustomEvent<string>).detail;
+      if (typeof text !== 'string') return;
+      setInput(text);
+      requestAnimationFrame(() => {
+        const el = textareaRef.current;
+        if (!el) return;
+        el.focus();
+        el.setSelectionRange(text.length, text.length);
+      });
+    };
+    window.addEventListener('friday:compose', onCompose);
+    return () => window.removeEventListener('friday:compose', onCompose);
+  }, []);
+
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;

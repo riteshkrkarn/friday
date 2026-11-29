@@ -108,8 +108,8 @@ export function EnergyDashboard() {
   if (error || !energy) {
     return (
       <section aria-labelledby="overview-energy">
-        <SectionHeading as="h2" id="overview-energy">Energy Monitoring</SectionHeading>
-        <div className="h-48 flex items-center" style={{ borderBottom: '1px solid var(--color-border)' }}>
+        <SectionHeading as="h2" id="overview-energy">Energy on this device</SectionHeading>
+        <div className="py-6 flex items-center" style={{ borderBottom: '1px solid var(--color-border)' }}>
           <span className="tn-mono text-[13px]" style={{ color: 'var(--color-text-tertiary)' }}>
             {error || 'awaiting telemetry stream…'}
           </span>
@@ -120,15 +120,15 @@ export function EnergyDashboard() {
 
   return (
     <section aria-labelledby="overview-energy">
-      <SectionHeading as="h2" id="overview-energy">Energy Monitoring</SectionHeading>
+      <SectionHeading as="h2" id="overview-energy">Energy on this device</SectionHeading>
 
       <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-8">
-        <Figure label="Total Energy" value={((energy.total_energy_j ?? 0) / 1000).toFixed(1)} unit="kJ" />
-        <Figure label="Energy / Token" value={(energy.energy_per_token_j ?? 0).toFixed(3)} unit="J" />
-        <Figure label="Avg Power" value={(energy.avg_power_w ?? 0).toFixed(1)} unit="W" />
-        <Figure label="Total Requests" value={String(savings?.total_calls ?? telemetry?.total_requests ?? 0)} />
+        <Figure label="Total energy" value={((energy.total_energy_j ?? 0) / 1000).toFixed(1)} unit="kJ" />
+        <Figure label="Energy per token" value={(energy.energy_per_token_j ?? 0).toFixed(3)} unit="J" />
+        <Figure label="Average power" value={(energy.avg_power_w ?? 0).toFixed(1)} unit="W" />
+        <Figure label="Requests" value={String(savings?.total_calls ?? telemetry?.total_requests ?? 0)} />
         <Figure label="Thermal" value={thermalStatus.label} />
-        <Figure label="Tokens Processed" value={formatNumber(savings?.total_tokens ?? telemetry?.total_tokens ?? 0)} />
+        <Figure label="Tokens" value={formatNumber(savings?.total_tokens ?? telemetry?.total_tokens ?? 0)} />
       </dl>
 
       {chartData.length > 1 && (

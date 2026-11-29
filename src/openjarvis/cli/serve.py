@@ -214,7 +214,7 @@ def serve(
     agent_name: str | None,
 ) -> None:
     """Start the OpenAI-compatible API server."""
-    print_banner(quiet=(ctx.obj or {}).get("quiet", False))
+    print_banner(quiet=(ctx.obj or {}).get("quiet", False), brand="friday")
     console = Console(stderr=True)
 
     # Configure openjarvis logging so engine/stream logs appear in console
@@ -812,7 +812,7 @@ def serve(
     )
 
     console.print(
-        f"[green]Starting OpenJarvis API server[/green]\n"
+        f"[green]Starting Friday API server[/green]\n"
         f"  Engine: [cyan]{engine_name}[/cyan]\n"
         f"  Model:  [cyan]{model_name}[/cyan]\n"
         f"  Agent:  [cyan]{agent_key or 'none'}[/cyan]\n"

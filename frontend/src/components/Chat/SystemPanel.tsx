@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, type CSSProperties } from 'react';
-import { X, ExternalLink } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useAppStore } from '../../lib/store';
 import { getBase, authHeaders } from '../../lib/api';
 import {
@@ -34,8 +34,6 @@ const CLOUD_PRICING = [
 export function SystemPanel({ className = '' }: { className?: string }) {
   const savings = useAppStore((s) => s.savings);
   const toggleSystemPanel = useAppStore((s) => s.toggleSystemPanel);
-  const optInEnabled = useAppStore((s) => s.optInEnabled);
-  const setOptInModalOpen = useAppStore((s) => s.setOptInModalOpen);
   const liveEnergy = useAppStore((s) => s.liveEnergy);
   const messages = useAppStore((s) => s.messages);
   const models = useAppStore((s) => s.models);
@@ -153,6 +151,7 @@ export function SystemPanel({ className = '' }: { className?: string }) {
               label="Energy"
               value={`${((liveEnergy?.energy_j ?? energy?.total_energy_j ?? 0) / 1000).toFixed(1)} kJ`}
             />
+            {serverInfo?.agent && <Figure label="Agent" value={serverInfo.agent} />}
           </dl>
         </section>
 
@@ -205,33 +204,6 @@ export function SystemPanel({ className = '' }: { className?: string }) {
           </dl>
         </section>
 
-        {/* Leaderboard / Share */}
-        <section aria-labelledby="sys-leaderboard">
-          <SectionHeading id="sys-leaderboard">Leaderboard</SectionHeading>
-          <button
-            type="button"
-            onClick={() => setOptInModalOpen(true)}
-            className="tn-btn w-full mt-3"
-            style={{ justifyContent: 'space-between' }}
-          >
-            <span>{optInEnabled ? 'Sharing Savings' : 'Share Your Savings'}</span>
-            <span
-              className="tn-mono text-[12px]"
-              style={{ color: optInEnabled ? 'var(--color-text)' : 'var(--color-text-secondary)', fontWeight: optInEnabled ? 700 : 400 }}
-            >
-              {optInEnabled ? 'ON' : 'OFF'}
-            </span>
-          </button>
-          <a
-            href="https://open-jarvis.github.io/OpenJarvis/leaderboard"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="tn-link inline-flex items-center gap-1.5 mt-3 text-[13px]"
-          >
-            View Leaderboard
-            <ExternalLink size={12} />
-          </a>
-        </section>
       </div>
     </aside>
   );
