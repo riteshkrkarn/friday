@@ -69,7 +69,7 @@ export default defineConfig({
     proxy: {
       // ws: true is required for the /v1/agents/events WebSocket. Without it
       // Vite proxies the HTTP request but not the upgrade, so the socket never
-      // opens — no error, no close event, just silence — and every live agent
+      // opens (no error, no close event, just silence) and every live agent
       // view sits empty in dev while working in a production build.
       '/v1': {
         target: apiTarget,

@@ -76,10 +76,10 @@ export function Sidebar() {
             </button>
           </div>
 
-          <nav aria-label="Primary" className="pt-2 pb-4 flex flex-col gap-5 shrink-0">
+          <nav aria-label="Primary" className="pt-3 pb-5 flex flex-col gap-7 shrink-0">
             {NAV_GROUPS.map((group) => (
               <div key={group.label} className="flex flex-col">
-                <h2 className="tn-strip-label px-5 pb-1.5">{group.label}</h2>
+                <h2 className="tn-strip-label tn-strip-label-ruled pl-5 pr-5 pb-2">{group.label}</h2>
                 {group.items.map((item) => (
                   <button
                     key={item.path}

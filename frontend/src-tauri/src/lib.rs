@@ -93,7 +93,7 @@ fn models_that_fit_in(ram_gb: f64) -> Vec<&'static str> {
 
 /// The default local model: the second-largest Qwen3.5 model that fits in
 /// `ram_gb`. Falls back to the only fitting model, or FALLBACK_MODEL if none
-/// fit. Deliberately NOT the largest — leaves RAM headroom for the OS/app.
+/// fit. Deliberately NOT the largest: leaves RAM headroom for the OS/app.
 fn default_local_model(ram_gb: f64) -> &'static str {
     let fitting = models_that_fit_in(ram_gb);
     match fitting.len() {
@@ -222,7 +222,7 @@ fn resolve_bin(name: &str) -> String {
         let programfiles = std::env::var("ProgramFiles").unwrap_or_default();
         let programfiles_x86 = std::env::var("ProgramFiles(x86)").unwrap_or_default();
         vec![
-            // Git for Windows — standard install paths
+            // Git for Windows: standard install paths
             format!("{programfiles}\\Git\\cmd\\{name}.exe"),
             format!("{programfiles_x86}\\Git\\cmd\\{name}.exe"),
             format!("{localappdata}\\Programs\\Git\\cmd\\{name}.exe"),
@@ -393,7 +393,7 @@ fn project_root_near_executable(exe: &std::path::Path) -> Option<std::path::Path
 }
 
 // ---------------------------------------------------------------------------
-// BackendManager — owns the Ollama + Jarvis server child processes
+// BackendManager: owns the Ollama + Jarvis server child processes
 // ---------------------------------------------------------------------------
 
 struct ChildHandle {
@@ -492,7 +492,7 @@ struct SetupStatus {
     server_ready: bool,
     model_ready: bool,
     error: Option<String>,
-    /// "unconfigured" | "ollama" | "custom" — lets the setup UI choose
+    /// "unconfigured" | "ollama" | "custom": lets the setup UI choose
     /// between the consent screen and source-aware progress labels.
     source: String,
     /// A fresh desktop install must collect an explicit source choice before
@@ -555,7 +555,7 @@ async fn wait_for_url(url: &str, timeout: Duration) -> bool {
 }
 
 /// True if a custom OpenAI-compatible endpoint answers at all (any HTTP
-/// status counts — even a 404 proves the server is up). `host` is the bare
+/// status counts: even a 404 proves the server is up). `host` is the bare
 /// base URL; we probe `<host>/v1/models`.
 async fn endpoint_reachable(host: &str, timeout: Duration) -> bool {
     let client = match reqwest::Client::builder()
@@ -579,7 +579,7 @@ async fn endpoint_reachable(host: &str, timeout: Duration) -> bool {
 /// Outcome of waiting for `jarvis serve` to become healthy.
 ///
 /// Unlike [`wait_for_url`] this differentiates "server is up but degraded"
-/// (HTTP 503 — usually inference engine failed to load) from "server never
+/// (HTTP 503: usually inference engine failed to load) from "server never
 /// came up" and from "child process died before serving anything", because
 /// each needs a different user-facing message.
 #[derive(Debug)]
@@ -598,12 +598,12 @@ enum JarvisStartResult {
 /// Spawn a detached task that continuously drains `jarvis serve`'s
 /// stderr into a rolling tail buffer.
 ///
-/// We MUST keep reading stderr for as long as the child runs — `jarvis
+/// We MUST keep reading stderr for as long as the child runs: `jarvis
 /// serve` is chatty (engine load progress, request logs), and the OS
 /// pipe buffer is small (4 KB on Windows, 64 KB on Linux). Once full,
 /// the child's next stderr write blocks indefinitely and the server
 /// hangs mid-operation. The drainer reads in chunks and keeps only the
-/// last `STDERR_TAIL_LIMIT` bytes — enough to surface a tail trace if
+/// last `STDERR_TAIL_LIMIT` bytes: enough to surface a tail trace if
 /// the child later dies, without unbounded memory growth.
 ///
 /// Returns immediately after spawning the task; the task ends naturally
@@ -614,8 +614,8 @@ fn spawn_jarvis_stderr_drainer(mut stderr: tokio::process::ChildStderr, tail: St
         let mut buf = vec![0u8; 4096];
         loop {
             match stderr.read(&mut buf).await {
-                Ok(0) => break,  // EOF — child closed stderr
-                Err(_) => break, // pipe broke — also done
+                Ok(0) => break,  // EOF: child closed stderr
+                Err(_) => break, // pipe broke: also done
                 Ok(n) => {
                     let mut t = tail.lock().await;
                     t.extend_from_slice(&buf[..n]);
@@ -683,16 +683,16 @@ async fn wait_for_jarvis_health(
                 }
                 if status == reqwest::StatusCode::SERVICE_UNAVAILABLE {
                     // Server is up but the inference engine is not. This
-                    // is a terminal-for-us state — polling won't change
+                    // is a terminal-for-us state: polling won't change
                     // anything; the user has to fix their engine config.
                     let body = resp.text().await.unwrap_or_default();
                     return JarvisStartResult::ServiceUnavailable(body);
                 }
                 // Other non-2xx (e.g. 404 during a brief routing-table
-                // warmup window) — fall through and keep polling.
+                // warmup window): fall through and keep polling.
             }
             Err(_) => {
-                // Connection refused / DNS / timeout — server still
+                // Connection refused / DNS / timeout: server still
                 // booting. Keep polling.
             }
         }
@@ -809,7 +809,7 @@ async fn pull_model(model: &str) -> Result<(), String> {
 }
 
 // ---------------------------------------------------------------------------
-// uv sync error formatting (pure helpers — unit-tested, see #331)
+// uv sync error formatting (pure helpers: unit-tested, see #331)
 // ---------------------------------------------------------------------------
 
 /// Last `max_chars` characters of a `uv sync` stderr stream, trimmed.
@@ -817,7 +817,7 @@ async fn pull_model(model: &str) -> Result<(), String> {
 /// uv's actionable diagnostic almost always lands at the tail of the
 /// stream, so when surfacing a failure to the user we show the end, not
 /// the (usually noisy progress-spinner) beginning. Operates on `char`
-/// boundaries so it never splits a multi-byte UTF-8 codepoint — important
+/// boundaries so it never splits a multi-byte UTF-8 codepoint: important
 /// because Windows consoles emit non-ASCII (cp9xx) bytes.
 fn uv_sync_stderr_tail(stderr: &str, max_chars: usize) -> String {
     let total = stderr.chars().count();
@@ -860,19 +860,19 @@ fn format_uv_sync_failure(root: &std::path::Path, exit_code: Option<i32>, stderr
 ///
 /// When the OpenJarvis desktop binary is shipped as an AppImage, the AppImage
 /// runtime sets `LD_LIBRARY_PATH` (and friends) to the extracted-to-/tmp
-/// bundled lib dir. Any child we spawn inherits that env by default — but the
+/// bundled lib dir. Any child we spawn inherits that env by default: but the
 /// children we spawn (`uv`, `ollama`, `git`) live outside the AppImage and
 /// must NOT load their shared libraries from the AppImage's bundle. The
 /// classic symptom: `uv` finds `python3`, `python3` tries to `import numpy`,
 /// numpy's `.so` files try to dlopen libstdc++/libssl/libcrypto, the linker
 /// picks the AppImage's versions which were built against a different glibc
-/// or libcrypto API, and python dies silently — before any startup log
-/// reaches us. The user sees "API Server — starting server..." forever.
+/// or libcrypto API, and python dies silently: before any startup log
+/// reaches us. The user sees "API Server: starting server..." forever.
 ///
 /// Fix: when we detect we're inside an AppImage (the AppImage runtime sets
 /// `$APPIMAGE` to the original image path), strip the leaked env vars before
 /// spawn. Conditional on `APPIMAGE` being set so regular Linux installs that
-/// legitimately use `LD_LIBRARY_PATH` are untouched. Linux-only — the
+/// legitimately use `LD_LIBRARY_PATH` are untouched. Linux-only: the
 /// `#[cfg]` makes this a no-op on macOS / Windows.
 #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
 fn prepare_subprocess_for_appimage(cmd: &mut tokio::process::Command) {
@@ -889,7 +889,7 @@ fn prepare_subprocess_for_appimage(cmd: &mut tokio::process::Command) {
     }
 }
 
-/// Error message shown when `uv sync` can't even be spawned (#331) —
+/// Error message shown when `uv sync` can't even be spawned (#331):
 /// e.g. the resolved `uv` binary doesn't exist or isn't executable.
 fn format_uv_sync_spawn_error(root: &std::path::Path, uv_bin: &str, err: &str) -> String {
     format!(
@@ -1249,7 +1249,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
 
     let uv_bin = resolve_bin("uv");
 
-    // Verify uv is actually installed. Concrete per-OS instructions —
+    // Verify uv is actually installed. Concrete per-OS instructions:
     // the generic "install it from astral.sh" was the #1 source of
     // confusion on the Discord support thread; users couldn't tell whether
     // to use winget, scoop, pip, or the official installer.
@@ -1368,24 +1368,24 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
     }
 
     // If something is already serving on our port, decide what to do based
-    // on what it actually responds with — don't blindly kill it (#455).
+    // on what it actually responds with: don't blindly kill it (#455).
     //
     // The OLD behaviour was: any HTTP response (even 404) → `fuser -k 8000/tcp`
     // / `taskkill /PID /F`. That broke the legitimate case where a user had
     // already started `jarvis serve` in a terminal and then launched the
-    // desktop app — the app killed their server, then raced to spawn its
+    // desktop app: the app killed their server, then raced to spawn its
     // own, sometimes losing the race and hanging.
     //
     // New behaviour, by response shape:
-    //   * 2xx /health        — healthy jarvis serve. Attach to it; skip the
+    //   * 2xx /health: healthy jarvis serve. Attach to it; skip the
     //                          uv-sync + spawn dance entirely. Done.
-    //   * 503                — server is up but engine isn't ready. Surface
+    //   * 503: server is up but engine isn't ready. Surface
     //                          an actionable message; don't kill (matches
     //                          our wait_for_jarvis_health 503 contract).
-    //   * any other status   — something else is listening on the port. Tell
+    //   * any other status: something else is listening on the port. Tell
     //                          the user via the error banner instead of
     //                          force-killing a foreign service.
-    //   * Err (conn refused) — nothing is listening. Proceed to spawn.
+    //   * Err (conn refused): nothing is listening. Proceed to spawn.
     //
     // TODO(#455 follow-up): validate /health response body before attaching
     // so a multi-user host can't trivially spoof us. Also accept a port
@@ -1401,7 +1401,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
             .await
         {
             Ok(resp) if resp.status().is_success() => {
-                // Confirm with a second probe — the first might have caught
+                // Confirm with a second probe: the first might have caught
                 // a flickering server (engine half-loaded, dying mid-stop,
                 // etc.) and we don't want to claim ready off a 2-second
                 // snapshot. Small sleep between to give the server room.
@@ -1413,10 +1413,10 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                     .map(|r| r.status().is_success())
                     .unwrap_or(false);
                 if !confirm {
-                    // First probe was 2xx but the second wasn't — fall
+                    // First probe was 2xx but the second wasn't: fall
                     // through to the spawn path. The server probably went
                     // away between probes.
-                    // (No early return — we want to spawn our own.)
+                    // (No early return: we want to spawn our own.)
                 } else {
                     // A newly staged key may only enter a child process that
                     // this desktop instance launched. A listener that merely
@@ -1473,7 +1473,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
             }
             Ok(resp) => {
                 // Something else (a different web server, a stale process,
-                // a 4xx-returning instance) is on our port. Don't kill it —
+                // a 4xx-returning instance) is on our port. Don't kill it:
                 // give the user actionable info instead.
                 let mut s = status.lock().await;
                 s.error = Some(format!(
@@ -1487,7 +1487,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                 return;
             }
             Err(_) => {
-                // Nothing listening — proceed to the normal spawn path.
+                // Nothing listening: proceed to the normal spawn path.
             }
         }
     }
@@ -1511,7 +1511,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
     //
     // Previously we ran `uv sync` with both stdout AND stderr piped to
     // /dev/null and discarded the exit code (`let _ = …`). When `uv sync`
-    // failed — Windows path issues, network problems, lockfile conflicts —
+    // failed (Windows path issues, network problems, lockfile conflicts) 
     // the user saw no error, the boot continued, `uv run jarvis serve`
     // then ran in an under-provisioned venv, and the user waited the full
     // 600s health-check window before getting "Jarvis server did not
@@ -1523,7 +1523,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
     // boot so users don't restart the app thinking it's stuck.
     {
         let mut s = status.lock().await;
-        s.detail = "Installing dependencies (uv sync — may take 1-2 min on first boot)...".into();
+        s.detail = "Installing dependencies (uv sync, may take 1-2 min on first boot)...".into();
     }
     let mut sync_cmd = tokio::process::Command::new(&uv_bin);
     sync_cmd
@@ -1561,7 +1561,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
             s.error = Some(format_uv_sync_spawn_error(root, &uv_bin, &e.to_string()));
             return;
         }
-        Ok(_) => {} // success — fall through
+        Ok(_) => {} // success: fall through
     }
 
     {
@@ -1605,7 +1605,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
         .current_dir(root);
-    // Avoid LD_LIBRARY_PATH leak when running inside an AppImage (#455) —
+    // Avoid LD_LIBRARY_PATH leak when running inside an AppImage (#455):
     // do this BEFORE cmd.env() calls below so our explicit cloud-key env
     // additions aren't accidentally stripped.
     prepare_subprocess_for_appimage(&mut cmd);
@@ -1622,7 +1622,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
             // Start draining stderr immediately. If we wait until the
             // health check returns we risk filling the 4 KB Windows pipe
             // buffer during startup logging and hanging the child before
-            // it can bind its HTTP port — exactly the symptom in #309.
+            // it can bind its HTTP port: exactly the symptom in #309.
             let stderr_handle = child.stderr.take();
             let mut mgr = backend.lock().await;
             let tail = mgr.jarvis_stderr_tail.clone();
@@ -1668,7 +1668,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
             return;
         }
         JarvisStartResult::EarlyExit { code, stderr } => {
-            // `None` here means the OS didn't expose an exit code — on
+            // `None` here means the OS didn't expose an exit code: on
             // Unix that's a signal kill (SIGKILL/SIGSEGV/...), on Windows
             // it means the process was terminated externally (Task
             // Manager, parent-of-parent, AV). "unknown" covers both.
@@ -1733,7 +1733,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
     // Phase 4: done. We intentionally do NOT auto-pull the rest of the
     // Qwen3.5 ladder here. The previous behavior walked every model that
     // "fit" in RAM (up to qwen3.5:122b ≈ 81 GB) and pulled each one in an
-    // un-cancellable background task — so the app silently consumed tens of
+    // un-cancellable background task: so the app silently consumed tens of
     // gigabytes with no way to stop short of deleting it. The startup model
     // pulled in Phase 2 is enough to make the app fully usable; additional
     // models are now opt-in (Settings → "ollama pull <model>", or the
@@ -1980,7 +1980,7 @@ async fn run_jarvis_command(args: Vec<String>) -> Result<String, String> {
     // Run from the project root so `uv run jarvis` resolves the OpenJarvis
     // project regardless of the app's launch cwd. In a packaged install the
     // cwd isn't the checkout, so without this `jarvis` isn't found and the
-    // backend never starts — the UI then shows "Failed to get response"
+    // backend never starts: the UI then shows "Failed to get response"
     // (see #531).
     if let Some(ref root) = find_project_root() {
         cmd.current_dir(root);
@@ -2004,7 +2004,7 @@ async fn run_jarvis_command(args: Vec<String>) -> Result<String, String> {
 
     // `jarvis serve` is a long-running server that never exits. The old code
     // used `.output()`, which waits for the process to exit and so hung this
-    // command forever — the "Start" button never resolved (#531). Spawn it
+    // command forever: the "Start" button never resolved (#531). Spawn it
     // detached instead, drain stderr (a full 4 KB Windows pipe can otherwise
     // stall the child mid-startup, #309), and poll /health for readiness.
     cmd.stdout(std::process::Stdio::null())
@@ -2038,7 +2038,7 @@ async fn run_jarvis_command(args: Vec<String>) -> Result<String, String> {
         }
         if let Ok(resp) = client.get(&url).send().await {
             if resp.status().is_success() {
-                // Leave the server running (the Child is detached on drop —
+                // Leave the server running (the Child is detached on drop:
                 // kill_on_drop defaults to false); `stop` tears it down.
                 return Ok(format!(
                     "jarvis serve is ready on http://127.0.0.1:{}",
@@ -2893,8 +2893,8 @@ fn upsert_engine_host(existing: &str, engine: &str, host: &str) -> Result<String
 
 /// Write the custom-endpoint host into ~/.openjarvis/config.toml so
 /// `jarvis serve` (which reads that file via load_config) points at it.
-/// The `<ENGINE>_HOST` env var is unreliable — it is shadowed by the engine's
-/// non-empty default host in the Python layer — so config.toml is the override.
+/// The `<ENGINE>_HOST` env var is unreliable: it is shadowed by the engine's
+/// non-empty default host in the Python layer: so config.toml is the override.
 fn set_engine_host_in_config(engine: &str, host: &str) -> Result<(), String> {
     let path = std::path::PathBuf::from(home_dir())
         .join(".openjarvis")
@@ -2931,7 +2931,7 @@ async fn speech_health(api_url: String) -> Result<serde_json::Value, String> {
 }
 
 // ---------------------------------------------------------------------------
-// Native macOS overlay — NSPanel + WKWebView, entirely bypassing Tauri's
+// Native macOS overlay: NSPanel + WKWebView, entirely bypassing Tauri's
 // window management so we get proper always-on-top, transparency, non-
 // activating panel behaviour and cross-Space support.
 // ---------------------------------------------------------------------------
@@ -3062,7 +3062,7 @@ mod native_overlay {
             decl.register();
         }
 
-        // --- WKNavigationDelegate — re-apply transparency after load --
+        // --- WKNavigationDelegate: re-apply transparency after load --
         if Class::get("JarvisOverlayNavDelegate").is_none() {
             let sup = Class::get("NSObject").unwrap();
             let mut decl = ClassDecl::new("JarvisOverlayNavDelegate", sup).unwrap();
@@ -3130,7 +3130,7 @@ mod native_overlay {
             defer: NO
         ];
 
-        // Window level — NSFloatingWindowLevel (3).
+        // Window level: NSFloatingWindowLevel (3).
         let _: () = msg_send![panel, setLevel: 3_i64];
         // canJoinAllSpaces (1) | fullScreenAuxiliary (1<<8)
         let _: () = msg_send![panel, setCollectionBehavior: 257_u64];
@@ -3178,7 +3178,7 @@ mod native_overlay {
         // Inject saved conversation into the HTML template, then load it.
         // Use the API server as the base URL so fetch() is same-origin.
         // Escape "</" so the JSON can't prematurely close the <script> tag.
-        // ("\/" is valid JSON — resolves back to "/" when parsed.)
+        // ("\/" is valid JSON: resolves back to "/" when parsed.)
         let saved = load_conversation().replace("</", "<\\/");
         let cloud = cloud_models_json();
         let filled = html
@@ -4397,12 +4397,12 @@ mod tests {
     }
 
     // -----------------------------------------------------------------
-    // #455 — AppImage subprocess env-strip helper
+    // #455: AppImage subprocess env-strip helper
     // -----------------------------------------------------------------
     //
     // `prepare_subprocess_for_appimage` strips LD_LIBRARY_PATH (and the
     // related AppImage runtime variables) from a child `Command` ONLY
-    // when the parent process is itself running inside an AppImage —
+    // when the parent process is itself running inside an AppImage:
     // detected by the presence of the `APPIMAGE` env variable that the
     // AppImage runtime sets to the original .AppImage path. We can't
     // observe the env_remove calls directly through tokio's Command

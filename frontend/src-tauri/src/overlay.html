@@ -71,7 +71,7 @@ html,body,:root{
 .msg.assistant em{font-style:italic}
 .msg.assistant del{opacity:0.6;text-decoration:line-through}
 
-/* Streaming caret — pulses at the end of the in-progress bubble */
+/* Streaming caret: pulses at the end of the in-progress bubble */
 .caret{
   display:inline-block;width:6px;height:13px;
   vertical-align:text-bottom;margin-left:2px;
@@ -80,7 +80,7 @@ html,body,:root{
 }
 @keyframes caret-blink{50%{opacity:0}}
 
-/* Thinking dots — shown while waiting for the first token */
+/* Thinking dots: shown while waiting for the first token */
 .thinking{
   display:inline-flex;gap:4px;align-items:center;padding:2px 0;
 }
@@ -268,7 +268,7 @@ function md(src){
          .replace(/(^|[^*\w])\*([^*\n]+)\*(?!\*)/g,'$1<em>$2</em>')
          .replace(/(^|[^_\w])_([^_\n]+)_(?!_)/g,'$1<em>$2</em>')
          .replace(/~~([^~\n]+)~~/g,'<del>$1</del>');
-  // 6. Links — url is escaped above, so quotes are safe.
+  // 6. Links: url is escaped above, so quotes are safe.
   src=src.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g,'<a href="$2" target="_blank" rel="noopener">$1</a>');
   // 7. Unordered + ordered lists.
   src=src.replace(/(?:^[-*]\s+.+(?:\n|$))+/gm,block=>{
@@ -424,7 +424,7 @@ window.addEventListener('focus',()=>input.focus());
     if(e.target.closest('select'))return;
     down=true;dragging=false;sx=e.screenX;sy=e.screenY;
   });
-  // macOS native select menus swallow the mouseup — reset on change too
+  // macOS native select menus swallow the mouseup: reset on change too
   document.getElementById('model-select').addEventListener('mousedown',()=>{down=false;dragging=false});
   document.getElementById('model-select').addEventListener('change',()=>{down=false;dragging=false});
   document.addEventListener('mousemove',e=>{
