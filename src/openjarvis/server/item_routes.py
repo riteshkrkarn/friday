@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from openjarvis.tools.item_store import ItemStore
@@ -133,13 +133,18 @@ async def delete_item(item_id: str):
 
 
 @router.post("/capture", status_code=201)
-async def capture_item_text(body: CaptureTextRequest):
+async def capture_item_text(body: CaptureTextRequest, request: Request):
     """Extract structured fields from natural-language text and save to ItemStore."""
     from openjarvis.capture.quick_capture import capture_text
 
     try:
         with _open_store() as store:
-            res = capture_text(body.text, store=store)
+            res = capture_text(
+                body.text,
+                store=store,
+                engine=getattr(request.app.state, "engine", None),
+                model=getattr(request.app.state, "model", None),
+            )
             return {
                 "item": res.item.to_dict(),
                 "raw_text": res.raw_text,

@@ -208,3 +208,25 @@ def test_capture_text_route(tmp_path, monkeypatch):
     data = resp.json()
     assert data["item"]["item_type"] == "project"
     assert data["item"]["due_date"] == "2026-12-01"
+
+
+def test_capture_route_uses_server_model_for_natural_language(tmp_path, monkeypatch):
+    db_file = str(tmp_path / "route_model_capture.db")
+    monkeypatch.setattr(item_routes, "_open_store", lambda: ItemStore(db_file))
+    app = FastAPI()
+    app.include_router(item_routes.router)
+    app.state.model = "test-model"
+    app.state.engine = MagicMock()
+    app.state.engine.generate.return_value = {
+        "content": '{"title":"Demo","item_type":"project",'
+        '"due_date":"2026-12-15","notes":""}'
+    }
+
+    response = TestClient(app).post(
+        "/v1/items/capture", json={"text": "Finish my demo by December 15"}
+    )
+
+    assert response.status_code == 201
+    assert response.json()["extractor_used"] == "llm"
+    assert response.json()["item"]["due_date"] == "2026-12-15"
+    assert app.state.engine.generate.call_args.kwargs["model"] == "test-model"
