@@ -1,6 +1,6 @@
 ---
-name: OpenJarvis
-description: A transit-network interface for a local-first AI assistant. Every reply rides a drawn route from device to engine to model.
+name: Friday
+description: A transit-network interface for a cloud-first AI assistant. Every reply rides a drawn route from device to engine to model.
 colors:
   signage-black: "#111111"
   signage-black-deep: "#000000"

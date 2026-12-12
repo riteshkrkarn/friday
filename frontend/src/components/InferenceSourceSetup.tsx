@@ -61,7 +61,7 @@ function SetupFrame({ children }: { children: React.ReactNode }) {
             className="pb-2 text-[20px] leading-7 font-bold"
             style={{ color: 'var(--color-text)', borderBottom: 'var(--rule-bar) solid var(--color-text)' }}
           >
-            OpenJarvis
+            Friday
           </div>
           <h1 className="tn-page-title mt-5">
             Choose your inference source
@@ -194,7 +194,7 @@ export function OllamaConsent({
             Allow local model setup?
           </h2>
           <p className="text-[14px] leading-[22px]" style={{ color: 'var(--color-text-secondary)' }}>
-            OpenJarvis will start Ollama and may download one model selected for this computer. Model downloads can use several gigabytes of disk space and network data.
+            Friday will start Ollama and may download one model selected for this computer. Model downloads can use several gigabytes of disk space and network data.
           </p>
         </div>
       </div>
@@ -272,7 +272,7 @@ export function CustomEndpointSetup({
               Connect your server
             </h2>
             <p className="text-[13px] leading-5" style={{ color: 'var(--color-text-secondary)' }}>
-              OpenJarvis will connect only after you submit this form. Ollama will not start or download models.
+              Friday will connect only after you submit this form. Ollama will not start or download models.
             </p>
           </div>
         </div>

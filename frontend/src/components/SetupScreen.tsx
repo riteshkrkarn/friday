@@ -202,7 +202,7 @@ export function SetupScreen({ onReady }: { onReady: () => void }) {
             className="pb-3 text-[28px] leading-8 font-bold"
             style={{ color: 'var(--color-text)', borderBottom: 'var(--rule-bar) solid var(--color-text)' }}
           >
-            OpenJarvis
+            Friday
           </h1>
           <p className="mt-3 text-[15px] leading-[22px]" style={{ color: 'var(--color-text-secondary)' }}>
             {!statusChecked

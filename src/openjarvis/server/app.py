@@ -249,8 +249,8 @@ def create_app(
     )
 
     app = FastAPI(
-        title="OpenJarvis API",
-        description="OpenAI-compatible API server for OpenJarvis",
+        title="Friday API",
+        description="OpenAI-compatible API server for Friday",
         version="0.1.0",
     )
 

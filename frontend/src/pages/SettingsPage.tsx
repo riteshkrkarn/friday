@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode, type RefObject } from 'react';
-import { Check, Sun, Moon, Monitor, Download, Upload, Trash2, RefreshCw } from 'lucide-react';
+import { Check, Sun, Moon, Monitor, Download, Upload, Trash2 } from 'lucide-react';
 import { useAppStore, type ThemeMode } from '../lib/store';
 import { deviceTimeZone, listTimeZones, resolveTimeZone, utcOffsetLabel } from '../lib/timezone';
 import {
@@ -18,7 +18,6 @@ import {
   type InferenceSource,
   type MemoryStats,
 } from '../lib/api';
-import { isAutoUpdateDisabled, setAutoUpdateDisabled } from '../components/Desktop/UpdateChecker';
 import { LineMap, PageHeader, SectionHeading, Station, StatusText } from '../components/transit';
 import { lineColor, type Line, type StationState } from '../lib/transit-lines';
 
@@ -515,27 +514,6 @@ export function SettingsPage() {
   const [ttsBackend, setTtsBackend] = useState<{ available: boolean; backend?: string; voice_id?: string } | null>(null);
   const [saved, setSaved] = useState(false);
 
-  const [autoUpdateEnabled, setAutoUpdateEnabled] = useState(() => !isAutoUpdateDisabled());
-  const [updateCheckState, setUpdateCheckState] = useState<'idle' | 'checking' | 'available' | 'latest'>('idle');
-
-  const handleAutoUpdateToggle = useCallback((enabled: boolean) => {
-    setAutoUpdateEnabled(enabled);
-    setAutoUpdateDisabled(!enabled);
-  }, []);
-
-  const handleCheckNow = useCallback(async () => {
-    if (!(window as any).__TAURI_INTERNALS__) return;
-    setUpdateCheckState('checking');
-    try {
-      const { check } = await import('@tauri-apps/plugin-updater');
-      const update = await check();
-      setUpdateCheckState(update ? 'available' : 'latest');
-      setTimeout(() => setUpdateCheckState('idle'), 4000);
-    } catch {
-      setUpdateCheckState('idle');
-    }
-  }, []);
-
   const [memoryStatus, setMemoryStatus] = useState<MemoryStatus>({ kind: 'loading' });
   const memoryRequestId = useRef(0);
   const [memoryEnabled, setMemoryEnabled] = useState(() => {
@@ -632,7 +610,7 @@ export function SettingsPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `openjarvis-export-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `friday-export-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -1041,27 +1019,9 @@ export function SettingsPage() {
         </Section>
 
         <Section title="Updates" id="settings-updates">
-          <SettingRow label="Auto-update" description="Check for new desktop builds automatically every 30 minutes">
-            <Switch
-              label="Auto-update"
-              checked={autoUpdateEnabled}
-              onChange={() => handleAutoUpdateToggle(!autoUpdateEnabled)}
-            />
-          </SettingRow>
-          <SettingRow label="Check for updates" description="Manually check for a new version right now">
-            <button
-              type="button"
-              onClick={handleCheckNow}
-              className="tn-btn tn-btn-sm"
-              disabled={updateCheckState === 'checking'}
-            >
-              <RefreshCw size={14} aria-hidden="true" className={updateCheckState === 'checking' ? 'animate-spin' : ''} />
-              {updateCheckState === 'checking' && 'Checking...'}
-              {updateCheckState === 'available' && 'Update available. See the banner above.'}
-              {updateCheckState === 'latest' && 'Already up to date'}
-              {updateCheckState === 'idle' && 'Check now'}
-            </button>
-          </SettingRow>
+          <p className="py-4 text-[14px]" style={{ color: 'var(--color-text-secondary)' }}>
+            Automatic desktop updates are unavailable until Friday publishes its own signed releases.
+          </p>
         </Section>
 
         <Section title="About" id="settings-about">

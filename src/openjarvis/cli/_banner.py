@@ -17,7 +17,7 @@ _WORDMARK = (
     "      |_|                                            ",
 )
 
-_TAGLINE = "Personal AI, On Personal Devices"
+_TAGLINE = "Your personal AI assistant"
 
 # "FRIDAY" in the same figlet "standard" font, used by `jarvis serve`.
 _FRIDAY_WORDMARK = (
@@ -29,7 +29,7 @@ _FRIDAY_WORDMARK = (
 )
 
 
-def print_banner(quiet: bool = False, brand: str = "openjarvis") -> None:
+def print_banner(quiet: bool = False, brand: str = "friday") -> None:
     """Print the startup banner. No-op when quiet.
 
     ``brand="friday"`` prints the Friday wordmark instead of OpenJarvis.
