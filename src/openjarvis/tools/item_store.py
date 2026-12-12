@@ -40,6 +40,23 @@ def _validate_choice(value: str, allowed: tuple[str, ...], label: str) -> str:
     return normalized
 
 
+def _normalize_due_date(value: Optional[str]) -> Optional[str]:
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str):
+        raise ValueError("Due date must be a date in YYYY-MM-DD format")
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    try:
+        parsed = date.fromisoformat(cleaned)
+    except ValueError as exc:
+        raise ValueError("Due date must be a valid date in YYYY-MM-DD format") from exc
+    if parsed.isoformat() != cleaned:
+        raise ValueError("Due date must be a date in YYYY-MM-DD format")
+    return cleaned
+
+
 @dataclass
 class Item:
     """A tracked Friday item (hackathon, project, task, or achievement)."""
@@ -157,7 +174,7 @@ class ItemStore:
             id=uuid.uuid4().hex[:12],
             title=clean_title,
             item_type=norm_type,
-            due_date=due_date.strip() if isinstance(due_date, str) and due_date.strip() else None,
+            due_date=_normalize_due_date(due_date),
             status=norm_status,
             needs_update=bool(needs_update),
             notes=notes.strip() if notes else "",
@@ -249,11 +266,8 @@ class ItemStore:
         )
         if due_date is _UNSET:
             new_due = existing.due_date
-        elif due_date is None:
-            new_due = None
         else:
-            stripped = str(due_date).strip()
-            new_due = stripped if stripped else None
+            new_due = _normalize_due_date(due_date)
 
         if needs_update is _UNSET:
             # Automatically flag projects newly marked done unless already cleared.

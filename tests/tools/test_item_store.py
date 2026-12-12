@@ -89,6 +89,17 @@ def test_achievement_and_completed_project_flag_needs_update(store):
     assert [p.id for p in store.pending_updates()] == [proj.id]
 
 
+def test_invalid_due_dates_are_rejected_without_changing_items(store):
+    for bad_date in ("2026-02-30", "20261212", "tomorrow"):
+        with pytest.raises(ValueError, match="YYYY-MM-DD"):
+            store.add_item("Invalid deadline", "task", due_date=bad_date)
+    item = store.add_item("Valid deadline", "task", due_date="2026-12-12")
+    with pytest.raises(ValueError, match="YYYY-MM-DD"):
+        store.update_item(item.id, due_date="2026-13-01")
+    assert store.get_item(item.id).due_date == "2026-12-12"
+    assert store.update_item(item.id, due_date=None).due_date is None
+
+
 def test_list_filters_search_and_upcoming_deadlines(store):
     today = date(2026, 11, 25)
     store.add_item("Due Soon Hack", "hackathon", due_date=(today + timedelta(days=2)).isoformat())
