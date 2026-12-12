@@ -6,6 +6,8 @@ status, notes, and resume/portfolio update flags.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import sqlite3
 import uuid
@@ -25,6 +27,15 @@ if "_UNSET" not in globals():
     _UNSET: Any = object()
 
 logger = logging.getLogger(__name__)
+
+
+if "IdempotencyConflict" not in globals():
+    class IdempotencyConflict(ValueError):
+        """A request key was reused for different item data."""
+
+if "IdempotencyResultGone" not in globals():
+    class IdempotencyResultGone(ValueError):
+        """The item created by an earlier request has since been deleted."""
 
 
 def _utc_now_iso() -> str:
@@ -148,6 +159,13 @@ class ItemStore:
         self._conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_items_due_date ON items(due_date)"
         )
+        self._conn.execute(
+            """CREATE TABLE IF NOT EXISTS item_create_requests (
+                request_key TEXT PRIMARY KEY,
+                fingerprint TEXT NOT NULL,
+                result_json TEXT NOT NULL
+            )"""
+        )
 
     def add_item(
         self,
@@ -158,6 +176,7 @@ class ItemStore:
         status: str = "open",
         needs_update: Optional[bool] = None,
         notes: str = "",
+        idempotency_key: Optional[str] = None,
     ) -> Item:
         clean_title = title.strip()
         if not clean_title:
@@ -181,25 +200,69 @@ class ItemStore:
             created_at=now,
             updated_at=now,
         )
-        self._conn.execute(
-            """
-            INSERT INTO items
-                (id, title, item_type, due_date, status, needs_update, notes, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                item.id,
-                item.title,
-                item.item_type,
-                item.due_date,
-                item.status,
-                int(item.needs_update),
-                item.notes,
-                item.created_at,
-                item.updated_at,
-            ),
-        )
-        self._conn.commit()
+        key = (idempotency_key or "").strip()
+        if idempotency_key is not None and (not key or len(key) > 256):
+            raise ValueError("Idempotency key must contain 1 to 256 characters")
+        fingerprint = hashlib.sha256(
+            json.dumps(
+                {
+                    "title": item.title,
+                    "item_type": item.item_type,
+                    "due_date": item.due_date,
+                    "status": item.status,
+                    "needs_update": item.needs_update,
+                    "notes": item.notes,
+                },
+                sort_keys=True,
+                ensure_ascii=False,
+            ).encode("utf-8")
+        ).hexdigest()
+        try:
+            if key:
+                self._conn.execute("BEGIN IMMEDIATE")
+                previous = self._conn.execute(
+                    "SELECT fingerprint, result_json FROM item_create_requests WHERE request_key = ?",
+                    (key,),
+                ).fetchone()
+                if previous:
+                    if previous[0] != fingerprint:
+                        raise IdempotencyConflict(
+                            "Idempotency key has already been used for different item data"
+                        )
+                    original = Item(**json.loads(previous[1]))
+                    if self.get_item(original.id) is None:
+                        raise IdempotencyResultGone(
+                            "The item created by this request was subsequently deleted"
+                        )
+                    self._conn.commit()
+                    return original
+            self._conn.execute(
+                """
+                INSERT INTO items
+                    (id, title, item_type, due_date, status, needs_update, notes, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    item.id,
+                    item.title,
+                    item.item_type,
+                    item.due_date,
+                    item.status,
+                    int(item.needs_update),
+                    item.notes,
+                    item.created_at,
+                    item.updated_at,
+                ),
+            )
+            if key:
+                self._conn.execute(
+                    "INSERT INTO item_create_requests (request_key, fingerprint, result_json) VALUES (?, ?, ?)",
+                    (key, fingerprint, json.dumps(item.to_dict())),
+                )
+            self._conn.commit()
+        except Exception:
+            self._conn.rollback()
+            raise
         # Track a successful creation regardless of whether it came from the
         # UI, capture, Telegram, or the agent tool. Learning must never make
         # the already-committed item save fail.

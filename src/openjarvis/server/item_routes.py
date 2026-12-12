@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from openjarvis.tools.item_store import ItemStore
+from openjarvis.tools.item_store import IdempotencyConflict, IdempotencyResultGone, ItemStore
 
 router = APIRouter(prefix="/v1/items", tags=["items"])
 
@@ -66,7 +66,9 @@ async def list_items(
 
 
 @router.post("", status_code=201)
-async def create_item(body: CreateItemRequest):
+async def create_item(
+    body: CreateItemRequest, idempotency_key: Optional[str] = Header(default=None)
+):
     """Create a new personal item."""
     try:
         with _open_store() as store:
@@ -77,8 +79,13 @@ async def create_item(body: CreateItemRequest):
                 status=body.status,
                 needs_update=body.needs_update,
                 notes=body.notes,
+                idempotency_key=idempotency_key,
             )
             return item.to_dict()
+    except IdempotencyConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except IdempotencyResultGone as exc:
+        raise HTTPException(status_code=410, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
