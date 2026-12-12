@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import sqlite3
 import threading
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Optional
@@ -18,6 +19,7 @@ from openjarvis.reminders.service import (
 )
 
 logger = logging.getLogger(__name__)
+_CLAIM_LEASE_SECONDS = 600
 
 
 class DailyReminderScheduler:
@@ -49,29 +51,80 @@ class DailyReminderScheduler:
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
 
+    def _claim(self, job: str, day: str, now: datetime) -> Optional[str]:
+        """Claim a run atomically, recovering claims abandoned by a crash."""
+        Path(self._db_path).parent.mkdir(parents=True, exist_ok=True)
+        owner = uuid.uuid4().hex
+        timestamp = now.timestamp()
+        with sqlite3.connect(self._db_path, timeout=10) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS reminder_claims "
+                "(job TEXT NOT NULL, day TEXT NOT NULL, status TEXT NOT NULL, "
+                "owner TEXT NOT NULL, claimed_at REAL NOT NULL, PRIMARY KEY(job, day))"
+            )
+            tables = {
+                row[0]
+                for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type = 'table'"
+                )
+            }
+            # Previous versions stored completed claims without a status.
+            if "reminder_runs" in tables:
+                conn.execute(
+                    "INSERT OR IGNORE INTO reminder_claims "
+                    "SELECT 'daily', day, 'done', '', 0 FROM reminder_runs"
+                )
+            if "rule_reminder_runs" in tables:
+                conn.execute(
+                    "INSERT OR IGNORE INTO reminder_claims "
+                    "SELECT 'rule:' || rule_id, day, 'done', '', 0 "
+                    "FROM rule_reminder_runs"
+                )
+            claimed = conn.execute(
+                "INSERT OR IGNORE INTO reminder_claims VALUES (?, ?, 'running', ?, ?)",
+                (job, day, owner, timestamp),
+            ).rowcount
+            if not claimed:
+                claimed = conn.execute(
+                    "UPDATE reminder_claims SET owner = ?, claimed_at = ? "
+                    "WHERE job = ? AND day = ? AND status = 'running' "
+                    "AND claimed_at < ?",
+                    (owner, timestamp, job, day, timestamp - _CLAIM_LEASE_SECONDS),
+                ).rowcount
+        return owner if claimed else None
+
+    def _finish_claim(self, job: str, day: str, owner: str, *, success: bool) -> None:
+        with sqlite3.connect(self._db_path, timeout=10) as conn:
+            if success:
+                conn.execute(
+                    "UPDATE reminder_claims SET status = 'done' "
+                    "WHERE job = ? AND day = ? AND owner = ?",
+                    (job, day, owner),
+                )
+            else:
+                conn.execute(
+                    "DELETE FROM reminder_claims "
+                    "WHERE job = ? AND day = ? AND owner = ?",
+                    (job, day, owner),
+                )
+
     def check(self) -> bool:
         """Run today's check once after its scheduled time; return whether run."""
         now = self._clock()
         if (now.hour, now.minute) < (self._hour, self._minute):
             return False
         day = now.date().isoformat()
-        Path(self._db_path).parent.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(self._db_path, timeout=10) as conn:
-            conn.execute(
-                "CREATE TABLE IF NOT EXISTS reminder_runs (day TEXT PRIMARY KEY)"
-            )
-            claimed = conn.execute(
-                "INSERT OR IGNORE INTO reminder_runs(day) VALUES (?)", (day,)
-            ).rowcount
-        if not claimed:
+        owner = self._claim("daily", day, now)
+        if owner is None:
             return False
         try:
             self._run(within_days=self._within_days, today=now.date())
         except Exception:
             # A failed check can be retried on the next poll.
-            with sqlite3.connect(self._db_path, timeout=10) as conn:
-                conn.execute("DELETE FROM reminder_runs WHERE day = ?", (day,))
+            self._finish_claim("daily", day, owner, success=False)
             raise
+        self._finish_claim("daily", day, owner, success=True)
         return True
 
     def check_accepted_rules(self) -> int:
@@ -98,17 +151,9 @@ class DailyReminderScheduler:
             if decided > scheduled:
                 continue
             day = now.date().isoformat()
-            with sqlite3.connect(self._db_path, timeout=10) as conn:
-                conn.execute(
-                    "CREATE TABLE IF NOT EXISTS rule_reminder_runs "
-                    "(rule_id TEXT NOT NULL, day TEXT NOT NULL, "
-                    "PRIMARY KEY (rule_id, day))"
-                )
-                claimed = conn.execute(
-                    "INSERT OR IGNORE INTO rule_reminder_runs VALUES (?, ?)",
-                    (rule.id, day),
-                ).rowcount
-            if not claimed:
+            job = f"rule:{rule.id}"
+            owner = self._claim(job, day, now)
+            if owner is None:
                 continue
             item_type = rule.action_key.removeprefix("item:create:")
             digest = ReminderDigest(
@@ -122,13 +167,10 @@ class DailyReminderScheduler:
                 with WebNotificationStore(self._db_path) as web_store:
                     self._deliver(digest, web_store=web_store, force=True)
             except Exception:
-                with sqlite3.connect(self._db_path, timeout=10) as conn:
-                    conn.execute(
-                        "DELETE FROM rule_reminder_runs WHERE rule_id = ? AND day = ?",
-                        (rule.id, day),
-                    )
+                self._finish_claim(job, day, owner, success=False)
                 logger.exception("Friday learned reminder failed")
                 continue
+            self._finish_claim(job, day, owner, success=True)
             delivered += 1
         return delivered
 

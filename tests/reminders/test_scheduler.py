@@ -41,6 +41,38 @@ def test_failed_check_is_retried(tmp_path):
     assert run.call_count == 2
 
 
+def test_abandoned_claim_is_recovered_without_repeating_completed_run(tmp_path):
+    now = [datetime(2026, 12, 12, 8, 0)]
+    run = Mock()
+    scheduler = DailyReminderScheduler(
+        db_path=str(tmp_path / "items.db"), clock=lambda: now[0], run=run
+    )
+    old_owner = scheduler._claim("daily", "2026-12-12", now[0])
+    assert old_owner is not None
+    now[0] = datetime(2026, 12, 12, 8, 9)
+    assert scheduler.check() is False
+    now[0] = datetime(2026, 12, 12, 8, 11)
+    assert scheduler.check() is True
+    scheduler._finish_claim("daily", "2026-12-12", old_owner, success=False)
+    assert scheduler.check() is False
+    run.assert_called_once()
+
+
+def test_existing_completed_reminder_is_not_repeated_after_upgrade(tmp_path):
+    import sqlite3
+
+    path = str(tmp_path / "items.db")
+    with sqlite3.connect(path) as conn:
+        conn.execute("CREATE TABLE reminder_runs (day TEXT PRIMARY KEY)")
+        conn.execute("INSERT INTO reminder_runs VALUES ('2026-12-12')")
+    run = Mock()
+    scheduler = DailyReminderScheduler(
+        db_path=path, clock=lambda: datetime(2026, 12, 12, 12), run=run
+    )
+    assert scheduler.check() is False
+    run.assert_not_called()
+
+
 def test_accepted_item_reminder_runs_once_and_can_be_stopped(tmp_path):
     from datetime import timezone
 
