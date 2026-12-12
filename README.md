@@ -45,7 +45,7 @@ GROQ_API_KEY=gsk_...
 
 ### 2. Start the Backend
 ```powershell
-uv run jarvis serve
+uv run --extra server jarvis serve
 ```
 By default, the API server starts on `http://127.0.0.1:8005` with live request and engine telemetry logs. The active configuration or `--port` can override this.
 
@@ -57,7 +57,9 @@ npm run dev
 ```
 Open `http://localhost:5173` in your browser (or run `npm run build` to bundle into `src/openjarvis/server/static/`).
 
-For Windows voice capture with Deepgram, run `uv sync --extra server --extra speech-cloud`, configure `DEEPGRAM_API_KEY`, and restart the backend. The hotkey defaults to double-tapping Right Ctrl. To use local Whisper instead, install `--extra speech`. The Today page shows whether the hotkey listener started.
+For Windows voice capture with Deepgram, configure `DEEPGRAM_API_KEY` and start the backend with `uv run --extra server --extra speech-cloud jarvis serve`. The hotkey defaults to double-tapping Right Ctrl. To use local Whisper instead, start it with `uv run --extra server --extra speech jarvis serve`. The Today page shows whether the hotkey listener started.
+
+Daily reminders run at 8:00 AM in the computer's local time while the backend is running. If Friday starts later that day, it checks for missed reminders on startup. The time and deadline window can be changed in the active `[reminders]` configuration.
 
 ### 4. Run Tests
 ```powershell
