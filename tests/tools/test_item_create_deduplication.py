@@ -84,3 +84,25 @@ def test_timed_out_create_is_not_repeated_while_outcome_is_unknown():
         assert tool.calls == 1
     finally:
         release.set()
+
+
+def test_cancelled_queued_tool_does_not_start(tmp_path, monkeypatch):
+    from openjarvis.tools import _stubs
+
+    cancelled = threading.Event()
+    path = str(tmp_path / "items.db")
+    executor = ToolExecutor([ItemStoreTool(path)])
+    executor._cancel_event = cancelled
+
+    def submit_after_cancel(func):
+        cancelled.set()
+        future = concurrent.futures.Future()
+        future.set_result(func())
+        return future
+
+    monkeypatch.setattr(_stubs._TOOL_RUNNER, "submit", submit_after_cancel)
+    result = executor.execute(_call({"action": "add", "title": "Demo"}))
+    assert not result.success
+    assert result.metadata["cancelled"]
+    with ItemStore(path) as store:
+        assert store.list_items() == []

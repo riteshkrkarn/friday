@@ -1,5 +1,6 @@
 """Agent chat must not report unverified success when tools fail."""
 
+import asyncio
 import json
 import threading
 from unittest.mock import MagicMock
@@ -123,18 +124,34 @@ def test_repeated_agent_creates_make_one_item(tmp_path, agent_cls, stream):
     assert sorted(outcome["reused"] for outcome in outcomes) == [False, True]
 
 
-def test_stream_timeout_warns_that_actions_may_still_finish(monkeypatch):
+def test_stream_timeout_prevents_later_tool_calls(tmp_path, monkeypatch):
     from openjarvis.server import routes
 
     monkeypatch.setattr(routes, "_AGENT_STREAM_TIMEOUT_SECONDS", 0.1)
     started = threading.Event()
     release = threading.Event()
+    finished = threading.Event()
     engine = MagicMock()
     engine.engine_id = "mock"
+    db_path = str(tmp_path / "items.db")
+    calls = 0
 
     def delayed_response(*args, **kwargs):
-        started.set()
-        release.wait(timeout=5)
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            started.set()
+            release.wait(timeout=5)
+            return {
+                "content": "",
+                "tool_calls": [{
+                    "id": "late",
+                    "name": "item_store",
+                    "arguments": json.dumps({"action": "add", "title": "Late"}),
+                }],
+                "usage": {},
+            }
+        finished.set()
         return {"content": "Done", "tool_calls": [], "usage": {}}
 
     engine.generate.side_effect = delayed_response
@@ -142,7 +159,7 @@ def test_stream_timeout_warns_that_actions_may_still_finish(monkeypatch):
     config.capture.enabled = False
     config.reminders.enabled = False
     config.agent.context_from_memory = False
-    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool()])
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(db_path)])
     app = create_app(engine, "test-model", agent=agent, config=config)
     try:
         with TestClient(app) as client:
@@ -157,5 +174,64 @@ def test_stream_timeout_warns_that_actions_may_still_finish(monkeypatch):
             assert started.is_set()
             assert "Some actions may still be running" in response.text
             assert "Check your results before retrying" in response.text
+            release.set()
+            assert finished.wait(timeout=5)
     finally:
         release.set()
+    with ItemStore(db_path) as store:
+        assert store.list_items() == []
+
+
+@pytest.mark.asyncio
+async def test_stream_disconnect_prevents_later_tool_calls(tmp_path):
+    from openjarvis.server.models import ChatCompletionRequest
+    from openjarvis.server.routes import _handle_agent_stream
+
+    started = threading.Event()
+    release = threading.Event()
+    finished = threading.Event()
+    path = str(tmp_path / "items.db")
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    calls = 0
+
+    def delayed_response(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            started.set()
+            release.wait(timeout=5)
+            return {
+                "content": "",
+                "tool_calls": [{
+                    "id": "late",
+                    "name": "item_store",
+                    "arguments": json.dumps({"action": "add", "title": "Late"}),
+                }],
+                "usage": {},
+            }
+        finished.set()
+        return {"content": "Stopped", "tool_calls": [], "usage": {}}
+
+    engine.generate.side_effect = delayed_response
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(path)])
+    request = ChatCompletionRequest(
+        model="test-model",
+        messages=[{"role": "user", "content": "Save my task"}],
+        stream=True,
+    )
+    response = await _handle_agent_stream(agent, "test-model", request)
+    iterator = response.body_iterator
+    await anext(iterator)
+    task = asyncio.create_task(anext(iterator))
+    try:
+        assert await asyncio.to_thread(started.wait, 5)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        release.set()
+        assert await asyncio.to_thread(finished.wait, 5)
+    finally:
+        release.set()
+    with ItemStore(path) as store:
+        assert store.list_items() == []

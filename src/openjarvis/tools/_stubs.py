@@ -216,6 +216,7 @@ class ToolExecutor:
         # simultaneous tool calls and calls whose outcome timed out.
         self._item_create_lock = threading.RLock()
         self._item_create_results: Dict[str, ToolResult] = {}
+        self._cancel_event: Optional[threading.Event] = None
         # Running taint accumulated across this executor's tool calls. Data
         # detected as PII/secret in one tool's output taints every later call,
         # so a sink-policy violation (e.g. secret -> http_request) is caught
@@ -293,6 +294,14 @@ class ToolExecutor:
 
     def _execute(self, tool_call: ToolCall) -> ToolResult:
         """Execute one uncached tool call."""
+        cancel_event = self._cancel_event
+        if cancel_event is not None and cancel_event.is_set():
+            return ToolResult(
+                tool_name=tool_call.name,
+                content="Request stopped before this tool ran.",
+                success=False,
+                metadata={"cancelled": True},
+            )
         tool = self._tools.get(tool_call.name)
         if tool is None:
             return ToolResult(
@@ -478,7 +487,18 @@ class ToolExecutor:
         timeout = tool.spec.timeout_seconds or self._default_timeout
         # perf_counter: time.time() is ~16 ms on Windows; fast tools read as 0 s.
         t0 = time.perf_counter()
-        future = _TOOL_RUNNER.submit(tool.execute, **params)
+        def invoke_tool() -> ToolResult:
+            # A queued tool may reach a worker after the client disconnected.
+            if cancel_event is not None and cancel_event.is_set():
+                return ToolResult(
+                    tool_name=tool_call.name,
+                    content="Request stopped before this tool ran.",
+                    success=False,
+                    metadata={"cancelled": True},
+                )
+            return tool.execute(**params)
+
+        future = _TOOL_RUNNER.submit(invoke_tool)
         try:
             if future is None:
                 result = ToolResult(

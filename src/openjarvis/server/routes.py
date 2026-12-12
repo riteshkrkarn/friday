@@ -749,6 +749,7 @@ def _handle_agent(
     *,
     trace_store=None,
     bus=None,
+    cancel_event=None,
 ) -> ChatCompletionResponse:
     """Run through agent.
 
@@ -776,8 +777,14 @@ def _handle_agent(
     logger.info("[AGENT] _handle_agent: waiting for lock (model=%s, input=%r)", model, input_text[:60])
     with _get_agent_model_lock(agent):
         t_lock = time.time()
+        if cancel_event is not None and cancel_event.is_set():
+            raise RuntimeError("Request stopped before the agent started")
         logger.info("[AGENT] Acquired model lock in %.3fs (model=%s). Executing agent...", t_lock - t0, model)
         original_model = agent._model
+        executor = getattr(agent, "_executor", None)
+        previous_cancel_event = getattr(executor, "_cancel_event", None)
+        if executor is not None and hasattr(executor, "_cancel_event"):
+            executor._cancel_event = cancel_event
         has_max_tokens = hasattr(agent, "_max_tokens")
         has_temperature = hasattr(agent, "_temperature")
         original_max_tokens = getattr(agent, "_max_tokens", None)
@@ -807,6 +814,8 @@ def _handle_agent(
             logger.error("[AGENT] Execution failed after %.2fs (model=%s): %s", elapsed, model, exc, exc_info=True)
             raise
         finally:
+            if executor is not None and hasattr(executor, "_cancel_event"):
+                executor._cancel_event = previous_cancel_event
             agent._model = original_model
             if has_max_tokens:
                 agent._max_tokens = original_max_tokens
@@ -880,6 +889,7 @@ async def _handle_agent_stream(
     ``_handle_stream_tools`` so their raw tool-call deltas are preserved.
     """
     chunk_id = f"chatcmpl-{uuid.uuid4().hex[:12]}"
+    cancel_event = threading.Event()
     query_text = ""
     for message in reversed(req.messages):
         if message.role == "user" and message.content:
@@ -908,11 +918,13 @@ async def _handle_agent_stream(
                     complexity_info,
                     trace_store=trace_store,
                     bus=bus,
+                    cancel_event=cancel_event,
                 ),
                 timeout=_AGENT_STREAM_TIMEOUT_SECONDS,
             )
             logger.info("[AGENT-STREAM] Completed for model=%s in %.2fs", model, time.time() - t_stream_start)
         except asyncio.TimeoutError:
+            cancel_event.set()
             logger.error("[AGENT-STREAM] Timed out after 120s waiting for agent (model=%s)", model)
             error_chunk = ChatCompletionChunk(
                 id=chunk_id,
@@ -933,6 +945,9 @@ async def _handle_agent_stream(
             yield f"data: {error_chunk.model_dump_json()}\n\n"
             yield "data: [DONE]\n\n"
             return
+        except asyncio.CancelledError:
+            cancel_event.set()
+            raise
         except Exception as exc:
             logger.error(
                 "[AGENT-STREAM] Error for model=%s after %.2fs: %s",
