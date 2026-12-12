@@ -171,6 +171,7 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
         and not request_body.tools
         and (not request_body.stream or bool(getattr(agent, "_tools", None)))
     )
+    caller_supplied_system = any(m.role == "system" for m in request_body.messages)
 
     if request_body.messages and request_body.messages[-1].role == "user":
         try:
@@ -255,6 +256,22 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                 "Memory context injection failed",
                 exc_info=True,
             )
+
+    # Tell Friday about the actual running setup. Preserve caller-controlled
+    # system prompts and the raw client-supplied tool-calling API.
+    if config is not None and not caller_supplied_system and not request_body.tools:
+        from openjarvis.server.capabilities import capability_instructions, capability_snapshot
+        from openjarvis.server.models import ChatMessage
+
+        capability_text = capability_instructions(
+            capability_snapshot(request.app, use_agent=use_server_agent)
+        )
+        if not use_server_agent and not any(m.role == "system" for m in request_body.messages):
+            # Direct engine paths lack an agent to supply the identity.
+            identity = _ensure_identity_prompt([], config)
+            if identity:
+                capability_text = f"{identity[0].text}\n\n{capability_text}"
+        request_body.messages.insert(0, ChatMessage(role="system", content=capability_text))
 
     # Run complexity analysis on the last user message
     complexity_info = None
@@ -1602,6 +1619,17 @@ async def server_info(request: Request):
         "agent": agent_id,
         "engine": getattr(request.app.state, "engine_name", ""),
     }
+
+
+@router.get("/v1/capabilities")
+async def server_capabilities(request: Request):
+    """Return the running assistant's exposed tools and product features."""
+    from openjarvis.server.capabilities import capability_snapshot
+
+    agent = getattr(request.app.state, "agent", None)
+    return capability_snapshot(
+        request.app, use_agent=bool(agent is not None and getattr(agent, "_tools", None))
+    )
 
 
 @router.get("/health")
