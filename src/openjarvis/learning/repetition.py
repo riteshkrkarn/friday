@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import uuid
 from dataclasses import dataclass
@@ -22,6 +23,13 @@ def item_reminder_proposal(item_type: str) -> str:
     return (
         f"You've saved three {item_type} items. Would you like a "
         f"daily 9:00 AM reminder to review your {item_type} items?"
+    )
+
+
+def brief_reminder_proposal() -> str:
+    return (
+        "You've asked for a morning brief three times. Would you like a "
+        "daily 9:00 AM reminder to check your morning brief?"
     )
 
 
@@ -54,6 +62,16 @@ class ProposedRule:
             and self.proposal_text == item_reminder_proposal(item_type)
         )
 
+    def supports_brief_reminder(self) -> bool:
+        return (
+            self.action_key == "chat:morning_brief"
+            and self.suggested_schedule == "0 9 * * *"
+            and self.proposal_text == brief_reminder_proposal()
+        )
+
+    def supports_reminder(self) -> bool:
+        return self.supports_item_reminder() or self.supports_brief_reminder()
+
     def to_dict(self) -> Dict[str, Any]:
         return {
             "id": self.id,
@@ -66,7 +84,7 @@ class ProposedRule:
             "confirmed": self.confirmed,
             "created_at": self.created_at,
             "decided_at": self.decided_at,
-            "supported": self.supports_item_reminder(),
+            "supported": self.supports_reminder(),
         }
 
     @classmethod
@@ -349,3 +367,16 @@ class RepetitionStore:
 
     def __exit__(self, *args: Any) -> None:
         self.close()
+
+
+def track_chat_request(text: str, *, db_path: str = "") -> Optional[ProposedRule]:
+    """Track explicit brief requests without storing arbitrary chat contents."""
+    if not re.search(r"\b(?:morning|daily)\s+brief(?:ing)?s?\b", text, re.I):
+        return None
+    with RepetitionStore(db_path) as store:
+        return store.record_event(
+            "chat:morning_brief",
+            "check your morning brief",
+            suggested_schedule="0 9 * * *",
+            proposal_text=brief_reminder_proposal(),
+        )

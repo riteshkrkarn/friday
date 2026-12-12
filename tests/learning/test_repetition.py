@@ -58,6 +58,39 @@ def test_item_creation_records_repetitions_in_same_store(tmp_path):
     assert rules[0].confirmed is False
 
 
+def test_chat_brief_requests_create_a_supported_proposal_without_storing_other_chat(
+    tmp_path, monkeypatch
+):
+    from unittest.mock import MagicMock
+
+    from openjarvis.learning import repetition
+    from openjarvis.server.app import create_app
+
+    path = str(tmp_path / "items.db")
+    assert repetition.track_chat_request("A private unrelated request", db_path=path) is None
+    assert not (tmp_path / "items.db").exists()
+    original = repetition.track_chat_request
+    monkeypatch.setattr(
+        repetition, "track_chat_request", lambda text: original(text, db_path=path)
+    )
+    engine = MagicMock()
+    engine.generate.return_value = {"content": "Here is your brief", "usage": {}}
+    app = create_app(engine, "test-model")
+    client = TestClient(app)
+    for text in ("Show my morning brief", "Daily briefing please", "My morning brief"):
+        response = client.post(
+            "/v1/chat/completions",
+            json={"model": "test-model", "messages": [{"role": "user", "content": text}]},
+        )
+        assert response.status_code == 200
+    with RepetitionStore(path) as store:
+        rule = store.list_rules(status="proposed")[0]
+        assert rule.action_key == "chat:morning_brief"
+        assert rule.count == 3
+        assert rule.supports_brief_reminder()
+        assert rule.confirmed is False
+
+
 def test_accept_change_and_reject_rule_decisions(store):
     for _ in range(3):
         r1 = store.record_event("ask:brief", "ask for morning brief")

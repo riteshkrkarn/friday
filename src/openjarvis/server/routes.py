@@ -172,6 +172,16 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
         and (not request_body.stream or bool(getattr(agent, "_tools", None)))
     )
 
+    if request_body.messages and request_body.messages[-1].role == "user":
+        try:
+            from openjarvis.learning.repetition import track_chat_request
+
+            await asyncio.to_thread(
+                track_chat_request, request_body.messages[-1].content or ""
+            )
+        except Exception:
+            logger.exception("Could not record repeated chat request")
+
     # Inject memory context into messages before dispatching
     config = getattr(request.app.state, "config", None)
     memory_backend = getattr(request.app.state, "memory_backend", None)

@@ -142,7 +142,7 @@ class DailyReminderScheduler:
         delivered = 0
         for rule in rules:
             if not (
-                rule.confirmed and rule.supports_item_reminder() and rule.decided_at
+                rule.confirmed and rule.supports_reminder() and rule.decided_at
             ):
                 continue
             decided = datetime.fromisoformat(rule.decided_at)
@@ -155,14 +155,20 @@ class DailyReminderScheduler:
             owner = self._claim(job, day, now)
             if owner is None:
                 continue
-            item_type = rule.action_key.removeprefix("item:create:")
-            digest = ReminderDigest(
-                subject=f"Friday: Review your {item_type} items",
-                body=(
-                    "You asked for a daily reminder to review your "
-                    f"{item_type} items."
-                ),
-            )
+            if rule.supports_brief_reminder():
+                digest = ReminderDigest(
+                    subject="Friday: Your morning brief",
+                    body="You asked for a daily reminder to check your morning brief.",
+                )
+            else:
+                item_type = rule.action_key.removeprefix("item:create:")
+                digest = ReminderDigest(
+                    subject=f"Friday: Review your {item_type} items",
+                    body=(
+                        "You asked for a daily reminder to review your "
+                        f"{item_type} items."
+                    ),
+                )
             try:
                 with WebNotificationStore(self._db_path) as web_store:
                     self._deliver(digest, web_store=web_store, force=True)

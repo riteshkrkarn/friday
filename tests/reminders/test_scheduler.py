@@ -136,6 +136,31 @@ def test_rule_accepted_after_due_time_waits_until_next_day(tmp_path):
     assert scheduler.check_accepted_rules() == 1
 
 
+def test_accepted_morning_brief_rule_runs_only_after_confirmation(tmp_path):
+    from datetime import timezone
+
+    from openjarvis.learning.repetition import RepetitionStore, track_chat_request
+
+    path = str(tmp_path / "items.db")
+    for _ in range(3):
+        track_chat_request("Show my morning brief", db_path=path)
+    now = datetime(2026, 12, 12, 9, tzinfo=timezone.utc)
+    deliver = Mock()
+    scheduler = DailyReminderScheduler(db_path=path, clock=lambda: now, deliver=deliver)
+    assert scheduler.check_accepted_rules() == 0
+    with RepetitionStore(path) as store:
+        rule = store.list_rules(status="proposed")[0]
+        store.decide_rule(rule.id, "accept")
+        store._conn.execute(
+            "UPDATE learned_rules SET decided_at = ? WHERE id = ?",
+            ("2026-12-12T08:00:00+00:00", rule.id),
+        )
+        store._conn.commit()
+    assert scheduler.check_accepted_rules() == 1
+    assert scheduler.check_accepted_rules() == 0
+    assert "morning brief" in deliver.call_args.args[0].body
+
+
 def test_changed_rule_does_not_run_as_a_different_reminder(tmp_path):
     from datetime import timezone
 
