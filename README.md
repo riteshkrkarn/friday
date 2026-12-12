@@ -47,7 +47,7 @@ GROQ_API_KEY=gsk_...
 ```powershell
 uv run jarvis serve
 ```
-The API server starts on `http://127.0.0.1:8000` with live request and engine telemetry logs.
+By default, the API server starts on `http://127.0.0.1:8005` with live request and engine telemetry logs. The active configuration or `--port` can override this.
 
 ### 3. Start the Frontend (Dev Mode)
 ```powershell

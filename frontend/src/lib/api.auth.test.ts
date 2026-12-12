@@ -37,8 +37,16 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   (globalThis as unknown as { localStorage?: MemoryStorage }).localStorage =
     undefined;
+});
+
+it('uses the desktop server port if its API base is not initialized', async () => {
+  vi.stubEnv('VITE_API_URL', '');
+  vi.stubGlobal('window', { __TAURI_INTERNALS__: {} });
+  const { getBase } = await freshApi();
+  expect(getBase()).toBe('http://127.0.0.1:8005');
 });
 
 async function freshApi() {
