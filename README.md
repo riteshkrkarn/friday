@@ -63,6 +63,17 @@ For Windows voice capture with Deepgram, configure `DEEPGRAM_API_KEY` and start 
 
 Daily reminders run at 8:00 AM in the computer's local time while the backend is running. If Friday starts later that day, it checks for missed reminders on startup. The time and deadline window can be changed in the active `[reminders]` configuration.
 
+Web reminders need no additional credentials. To also send reminders by email, set `SMTP_HOST`, `SMTP_PORT`, `EMAIL_USERNAME`, and `EMAIL_PASSWORD` in `.env`. For Telegram delivery, set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`. To receive `/capture` messages as well, enable the Telegram channel in the active config and restrict it to your chat:
+
+```toml
+[channel]
+enabled = true
+default_channel = "telegram"
+
+[channel.telegram]
+allowed_chat_ids = "YOUR_TELEGRAM_CHAT_ID"
+```
+
 ### 4. Run Tests
 ```powershell
 # Friday backend unit tests (offline, mocked)
