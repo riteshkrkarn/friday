@@ -1,0 +1,134 @@
+// @vitest-environment happy-dom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('react-router', () => ({ useNavigate: () => vi.fn() }));
+vi.mock('../lib/api', () => ({ apiFetch: vi.fn() }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
+import { apiFetch } from '../lib/api';
+import { toast } from 'sonner';
+import { TodayPage } from './TodayPage';
+
+const fetchMock = vi.mocked(apiFetch);
+const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), {
+  status, headers: { 'Content-Type': 'application/json' },
+});
+const savedItem = {
+  id: 'server-1', title: 'Submit demo', item_type: 'task', status: 'open',
+  due_date: null, needs_update: false, notes: '', created_at: '2026-12-12T00:00:00Z',
+};
+
+let container: HTMLDivElement;
+let root: Root;
+
+function mockRequests(items: unknown[] = []) {
+  fetchMock.mockImplementation(async (path, init) => {
+    if (path.startsWith('/v1/items?')) return json({ items });
+    if (path === '/v1/repetitions/rules') return json({ rules: [] });
+    if (path === '/v1/capture/status') return json({ active: false, reason: 'Disabled' });
+    if (path === '/v1/brief') return json({ text: 'All clear' });
+    if (path.startsWith('/v1/reminders/notifications')) return json({ notifications: [] });
+    throw new Error(`Unexpected request: ${path} ${init?.method ?? 'GET'}`);
+  });
+}
+
+async function mount() {
+  await act(async () => { root.render(<TodayPage />); });
+}
+
+async function enterTitle(title: string) {
+  const input = container.querySelector<HTMLInputElement>('input[aria-label="Quick capture"]')!;
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+  await act(async () => {
+    setter.call(input, title);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  return input;
+}
+
+async function submit() {
+  const form = container.querySelector('form[aria-label="Quick capture"]')!;
+  await act(async () => { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+}
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  localStorage.clear();
+  fetchMock.mockReset();
+  vi.mocked(toast.success).mockReset();
+  vi.mocked(toast.error).mockReset();
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+
+afterEach(async () => {
+  await act(async () => { root.unmount(); });
+  container.remove();
+  vi.unstubAllGlobals();
+});
+
+describe('Today item persistence', () => {
+  it('does not report a save until the server confirms it', async () => {
+    mockRequests();
+    let finish!: (response: Response) => void;
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((path, init) => path === '/v1/items' && init?.method === 'POST'
+      ? new Promise<Response>((resolve) => { finish = resolve; })
+      : base(path, init));
+    await mount();
+    const input = await enterTitle('Submit demo');
+    await submit();
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(input.value).toBe('Submit demo');
+    expect(container.textContent).not.toContain('Submit demo');
+    await act(async () => { finish(json(savedItem, 201)); });
+    expect(container.textContent).toContain('Submit demo');
+    expect(toast.success).toHaveBeenCalledOnce();
+    expect(input.value).toBe('');
+  });
+
+  it('keeps the input and reports an error when the server rejects a save', async () => {
+    mockRequests();
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((path, init) => path === '/v1/items' && init?.method === 'POST'
+      ? Promise.resolve(json({ detail: 'failed' }, 500)) : base(path, init));
+    await mount();
+    const input = await enterTitle('Submit demo');
+    await submit();
+    expect(input.value).toBe('Submit demo');
+    expect(container.textContent).not.toContain('Submit demo');
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledOnce();
+  });
+
+  it('preserves and recovers an item saved only by an older browser version', async () => {
+    localStorage.setItem('friday-items-v1', JSON.stringify([{
+      id: 'item-123', title: 'Submit demo', type: 'task', status: 'open', createdAt: '2026-12-12',
+    }]));
+    mockRequests();
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((path, init) => path === '/v1/items' && init?.method === 'POST'
+      ? Promise.resolve(json(savedItem, 201)) : base(path, init));
+    await mount();
+    expect(container.textContent).toContain('only saved in this browser');
+    const button = [...container.querySelectorAll('button')].find((el) => el.textContent?.includes('Save to Friday'))!;
+    await act(async () => { button.click(); });
+    expect(container.textContent).not.toContain('only saved in this browser');
+    expect(JSON.parse(localStorage.getItem('friday-items-v1')!)[0].id).toBe('server-1');
+  });
+
+  it('does not change item status when the server rejects an update', async () => {
+    mockRequests([savedItem]);
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((path, init) => init?.method === 'PATCH'
+      ? Promise.resolve(json({ detail: 'failed' }, 500)) : base(path, init));
+    await mount();
+    const button = container.querySelector<HTMLButtonElement>('button[aria-label="Mark Submit demo done"]')!;
+    await act(async () => { button.click(); });
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+    expect(toast.error).toHaveBeenCalledOnce();
+  });
+});
