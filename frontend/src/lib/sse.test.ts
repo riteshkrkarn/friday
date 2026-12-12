@@ -45,10 +45,24 @@ describe('chat event stream', () => {
       },
     });
     vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status: 200 })));
-    const events = [];
-    for await (const event of streamChat({ model: 'test', messages: [], stream: true })) {
-      events.push(event);
-    }
-    expect(events).toEqual([{ event: 'tool_result', data: 'done' }]);
+    const events = streamChat({ model: 'test', messages: [], stream: true });
+    expect(await events.next()).toEqual({
+      done: false,
+      value: { event: 'tool_result', data: 'done' },
+    });
+    await expect(events.next()).rejects.toThrow('Chat stream ended before completion');
+  });
+
+  it('reports a silently truncated stream after delivering partial content', async () => {
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"Working"}}]}\n\n'));
+        controller.close();
+      },
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status: 200 })));
+    const events = streamChat({ model: 'test', messages: [], stream: true });
+    expect((await events.next()).value?.data).toContain('Working');
+    await expect(events.next()).rejects.toThrow('Chat stream ended before completion');
   });
 });

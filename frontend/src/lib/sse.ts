@@ -60,7 +60,9 @@ export async function* streamChat(
           dataLines.push(line.slice(5).replace(/^ /, ''));
         }
       }
-      if (done) break;
+      if (done) {
+        throw new Error('Chat stream ended before completion');
+      }
     }
   } finally {
     reader.releaseLock();
