@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
 import { Mic, Plus, Check, X, MessageSquare, ArrowUpRight, Search, Bell } from 'lucide-react';
 import { toast } from 'sonner';
@@ -82,6 +82,20 @@ function loadRules(): LearnedRule[] {
   }
 }
 
+function mapItem(it: Record<string, unknown>): FridayItem {
+  return {
+    id: String(it.id ?? ''),
+    title: String(it.title ?? ''),
+    type: (['hackathon', 'project', 'task', 'achievement'].includes(String(it.item_type))
+      ? String(it.item_type) : 'task') as ItemType,
+    dueDate: typeof it.due_date === 'string' && it.due_date ? it.due_date : undefined,
+    status: it.status === 'done' ? 'done' : 'open',
+    portfolioUpdated: typeof it.needs_update === 'boolean' ? !it.needs_update : undefined,
+    notes: typeof it.notes === 'string' && it.notes ? it.notes : undefined,
+    createdAt: typeof it.created_at === 'string' ? it.created_at.slice(0, 10) : new Date().toISOString().slice(0, 10),
+  };
+}
+
 function formatDueBadge(dueDate?: string): { text: string; urgent: boolean } | null {
   if (!dueDate) return null;
   const today = new Date();
@@ -101,6 +115,10 @@ export function TodayPage() {
   const [rules, setRules] = useState<LearnedRule[]>(loadRules);
   const [filterType, setFilterType] = useState<'all' | ItemType>('all');
   const [search, setSearch] = useState('');
+  const [itemsReady, setItemsReady] = useState(false);
+  const [itemsError, setItemsError] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
 
   // Quick capture state
   const [newTitle, setNewTitle] = useState('');
@@ -126,27 +144,22 @@ export function TodayPage() {
     let cancelled = false;
     (async () => {
       try {
-        const res = await apiFetch('/v1/items');
-        if (res.ok) {
+        const res = await apiFetch('/v1/items?limit=1000');
+        if (!res.ok) throw new Error('Unable to load items');
+        {
           const data = await res.json();
+          if (!Array.isArray(data.items)) throw new Error('Invalid items response');
           if (!cancelled && Array.isArray(data.items)) {
-            const mapped: FridayItem[] = data.items.map((it: Record<string, unknown>) => ({
-              id: String(it.id ?? ''),
-              title: String(it.title ?? ''),
-              type: (['hackathon', 'project', 'task', 'achievement'].includes(String(it.item_type))
-                ? String(it.item_type)
-                : 'task') as ItemType,
-              dueDate: typeof it.due_date === 'string' && it.due_date ? it.due_date : undefined,
-              status: it.status === 'done' ? 'done' : 'open',
-              portfolioUpdated: typeof it.needs_update === 'boolean' ? !it.needs_update : undefined,
-              notes: typeof it.notes === 'string' && it.notes ? it.notes : undefined,
-              createdAt: typeof it.created_at === 'string' ? it.created_at.slice(0, 10) : new Date().toISOString().slice(0, 10),
-            }));
-            persistItems(mapped);
+            const mapped: FridayItem[] = data.items.map(mapItem);
+            // Older versions created temporary local-only items. Keep them
+            // visible until the user explicitly saves them to the server.
+            const unsaved = loadItems().filter((it) => it.id.startsWith('item-'));
+            persistItems([...unsaved, ...mapped]);
+            setItemsReady(true);
           }
         }
       } catch {
-        // Offline / server unavailable: keep local items
+        if (!cancelled) setItemsError(true);
       }
 
       try {
@@ -178,26 +191,25 @@ export function TodayPage() {
     };
   }, []);
 
+  const runChange = async (change: () => Promise<void>) => {
+    if (busyRef.current || !itemsReady) return;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      await change();
+    } catch {
+      toast.error('Could not save the change. Please check the connection and try again.');
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  };
+
   const handleAddItem = async (e: React.FormEvent) => {
     e.preventDefault();
     const title = newTitle.trim();
     if (!title) return;
-    const tempId = `item-${Date.now()}`;
-    const item: FridayItem = {
-      id: tempId,
-      title,
-      type: newType,
-      dueDate: newDue || undefined,
-      status: newType === 'achievement' ? 'done' : 'open',
-      portfolioUpdated: newType === 'achievement' ? false : undefined,
-      createdAt: new Date().toISOString().slice(0, 10),
-    };
-    persistItems([item, ...items]);
-    setNewTitle('');
-    setNewDue('');
-    toast.success(`Saved ${TYPE_META[newType].label.toLowerCase()}: "${title}"`);
-
-    try {
+    await runChange(async () => {
       const res = await apiFetch('/v1/items', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -205,87 +217,94 @@ export function TodayPage() {
           title,
           item_type: newType,
           due_date: newDue || null,
-          status: item.status,
+          status: newType === 'achievement' ? 'done' : 'open',
           needs_update: newType === 'achievement' ? true : undefined,
         }),
       });
-      if (res.ok) {
-        const created = await res.json();
-        if (created?.id) {
-          persistItems([
-            { ...item, id: String(created.id) },
-            ...items,
-          ]);
-        }
-      }
-    } catch {
-      // Keep local item if backend is unreachable
-    }
+      if (!res.ok) throw new Error('Save failed');
+      const created = await res.json();
+      if (!created?.id) throw new Error('Invalid save response');
+      persistItems([mapItem(created), ...items]);
+      setNewTitle('');
+      setNewDue('');
+      toast.success(`Saved ${TYPE_META[newType].label.toLowerCase()}: "${title}"`);
+    });
+  };
+
+  const saveLegacyItem = async (item: FridayItem) => {
+    await runChange(async () => {
+      const res = await apiFetch('/v1/items', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: item.title, item_type: item.type, due_date: item.dueDate || null,
+          status: item.status, needs_update: item.portfolioUpdated === undefined ? undefined : !item.portfolioUpdated,
+          notes: item.notes || '' }),
+      });
+      if (!res.ok) throw new Error('Save failed');
+      const created = await res.json();
+      if (!created?.id) throw new Error('Invalid save response');
+      persistItems(items.map((it) => it.id === item.id ? mapItem(created) : it));
+      toast.success('Saved to Friday');
+    });
   };
 
   const toggleItemStatus = async (id: string) => {
     const current = items.find((it) => it.id === id);
     if (!current) return;
     const nextStatus: ItemStatus = current.status === 'open' ? 'done' : 'open';
-    persistItems(
-      items.map((it) => {
-        if (it.id !== id) return it;
-        return {
-          ...it,
-          status: nextStatus,
-          portfolioUpdated:
-            nextStatus === 'done' && (it.type === 'project' || it.type === 'achievement' || it.type === 'hackathon')
-              ? it.portfolioUpdated ?? false
-              : it.portfolioUpdated,
-        };
-      }),
-    );
-    try {
-      await apiFetch(`/v1/items/${encodeURIComponent(id)}`, {
+    await runChange(async () => {
+      const res = await apiFetch(`/v1/items/${encodeURIComponent(id)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           status: nextStatus,
           needs_update:
             nextStatus === 'done' && (current.type === 'project' || current.type === 'achievement' || current.type === 'hackathon')
-              ? current.portfolioUpdated === false
+              ? current.portfolioUpdated !== true
               : undefined,
         }),
       });
-    } catch {}
+      if (!res.ok) throw new Error('Update failed');
+      const updated = await res.json();
+      persistItems(items.map((it) => it.id === id ? mapItem(updated) : it));
+    });
   };
 
   const markPortfolioUpdated = async (id: string) => {
-    persistItems(
-      items.map((it) => (it.id === id ? { ...it, portfolioUpdated: true } : it)),
-    );
-    toast.success('Marked resume & portfolio as updated');
-    try {
-      await apiFetch(`/v1/items/${encodeURIComponent(id)}`, {
+    await runChange(async () => {
+      const res = await apiFetch(`/v1/items/${encodeURIComponent(id)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ needs_update: false }),
       });
-    } catch {}
+      if (!res.ok) throw new Error('Update failed');
+      const updated = await res.json();
+      persistItems(items.map((it) => it.id === id ? mapItem(updated) : it));
+      toast.success('Marked resume & portfolio as updated');
+    });
   };
 
   const deleteItem = async (id: string) => {
-    persistItems(items.filter((it) => it.id !== id));
-    try {
-      await apiFetch(`/v1/items/${encodeURIComponent(id)}`, { method: 'DELETE' });
-    } catch {}
+    await runChange(async () => {
+      const res = await apiFetch(`/v1/items/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('Delete failed');
+      persistItems(items.filter((it) => it.id !== id));
+    });
   };
 
   const updateRule = async (id: string, state: 'accepted' | 'dismissed') => {
-    persistRules(rules.map((r) => (r.id === id ? { ...r, state } : r)));
-    toast.success(state === 'accepted' ? 'Rule enabled' : 'Rule dismissed');
     try {
-      await apiFetch(`/v1/repetitions/rules/${encodeURIComponent(id)}/decide`, {
+      const res = await apiFetch(`/v1/repetitions/rules/${encodeURIComponent(id)}/decide`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ decision: state === 'accepted' ? 'accept' : 'reject' }),
       });
-    } catch {}
+      if (!res.ok) throw new Error('Decision failed');
+      persistRules(rules.map((r) => (r.id === id ? { ...r, state } : r)));
+      toast.success(state === 'accepted' ? 'Rule accepted' : 'Rule dismissed');
+    } catch {
+      toast.error('Could not save your decision. Please try again.');
+    }
   };
 
   const filteredItems = useMemo(() => {
@@ -340,6 +359,12 @@ export function TodayPage() {
             }
           />
 
+          {itemsError && (
+            <p role="alert" className="mt-4 text-sm" style={{ color: 'var(--fail)' }}>
+              Friday could not load your items. Showing the last saved copy; changes are unavailable. Reload to retry.
+            </p>
+          )}
+
           {/* Quick Capture */}
           <form
             onSubmit={handleAddItem}
@@ -351,6 +376,7 @@ export function TodayPage() {
               <input
                 type="text"
                 value={newTitle}
+                disabled={busy}
                 onChange={(e) => setNewTitle(e.target.value)}
                 aria-label="Quick capture"
                 placeholder="Capture a hackathon, project, task or win"
@@ -363,6 +389,7 @@ export function TodayPage() {
             <div className="flex items-center gap-2 p-1.5 sm:p-0 sm:pr-1.5">
               <select
                 value={newType}
+                disabled={busy}
                 onChange={(e) => setNewType(e.target.value as ItemType)}
                 aria-label="Item type"
                 className="tn-select w-auto flex-1 sm:flex-none cursor-pointer"
@@ -376,12 +403,13 @@ export function TodayPage() {
               <input
                 type="date"
                 value={newDue}
+                disabled={busy}
                 onChange={(e) => setNewDue(e.target.value)}
                 aria-label="Due date"
                 className="tn-input tn-mono w-auto flex-1 sm:flex-none"
               />
 
-              <button type="submit" disabled={!newTitle.trim()} className="tn-btn tn-btn-primary">
+              <button type="submit" disabled={!newTitle.trim() || !itemsReady || busy} className="tn-btn tn-btn-primary">
                 <Plus size={16} aria-hidden="true" />
                 Save
               </button>
@@ -456,6 +484,7 @@ export function TodayPage() {
                         <button
                           type="button"
                           onClick={() => toggleItemStatus(item.id)}
+                          disabled={!itemsReady || busy || item.id.startsWith('item-')}
                           aria-label={done ? `Mark ${item.title} open` : `Mark ${item.title} done`}
                           aria-pressed={done}
                           className="mt-px w-5 h-5 flex items-center justify-center shrink-0 cursor-pointer transition-colors duration-[120ms]"
@@ -486,13 +515,22 @@ export function TodayPage() {
                             </p>
                           )}
 
+                          {item.id.startsWith('item-') && (
+                            <div className="mt-2 text-[13px]" role="status">
+                              This item was only saved in this browser.{' '}
+                              <button type="button" disabled={!itemsReady || busy} onClick={() => saveLegacyItem(item)} className="tn-link font-medium">
+                                Save to Friday
+                              </button>
+                            </div>
+                          )}
+
                           {done && item.portfolioUpdated === false && (
                             <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
                               <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold" style={{ color: 'var(--color-text)' }}>
                                 <Bell size={14} aria-hidden="true" />
                                 Add this to your resume or portfolio
                               </span>
-                              <button type="button" onClick={() => markPortfolioUpdated(item.id)} className="tn-link text-[13px] font-medium">
+                              <button type="button" disabled={!itemsReady || busy || item.id.startsWith('item-')} onClick={() => markPortfolioUpdated(item.id)} className="tn-link text-[13px] font-medium">
                                 Mark updated
                               </button>
                             </div>
@@ -512,6 +550,7 @@ export function TodayPage() {
                         <button
                           type="button"
                           onClick={() => deleteItem(item.id)}
+                          disabled={!itemsReady || busy || item.id.startsWith('item-')}
                           aria-label={`Remove ${item.title}`}
                           className="tn-icon-btn tn-reveal shrink-0 -my-1"
                         >
