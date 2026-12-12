@@ -132,6 +132,7 @@ export function TodayPage() {
   const [itemsError, setItemsError] = useState(false);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
+  const itemsVersion = useRef(0);
 
   // Quick capture state
   const [newTitle, setNewTitle] = useState('');
@@ -139,6 +140,7 @@ export function TodayPage() {
   const [newDue, setNewDue] = useState('');
 
   const persistItems = (next: FridayItem[]) => {
+    itemsVersion.current += 1;
     setItems(next);
     try {
       localStorage.setItem(STORAGE_ITEMS_KEY, JSON.stringify(next));
@@ -152,30 +154,41 @@ export function TodayPage() {
     } catch {}
   };
 
-  // Sync with the backend ItemStore on mount.
+  // Refresh changes made by chat, voice, Telegram, and other clients.
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+    const refresh = async () => {
+      if (busyRef.current) return;
+      const version = itemsVersion.current;
       try {
         const res = await apiFetch('/v1/items?limit=1000');
         if (!res.ok) throw new Error('Unable to load items');
-        {
-          const data = await res.json();
-          if (!Array.isArray(data.items)) throw new Error('Invalid items response');
-          if (!cancelled && Array.isArray(data.items)) {
-            const mapped: FridayItem[] = data.items.map(mapItem);
-            // Older versions created temporary local-only items. Keep them
-            // visible until the user explicitly saves them to the server.
-            const unsaved = loadItems().filter((it) => it.id.startsWith('item-'));
-            persistItems([...unsaved, ...mapped]);
-            setItemsReady(true);
-          }
+        const data = await res.json();
+        if (!Array.isArray(data.items)) throw new Error('Invalid items response');
+        if (!cancelled && !busyRef.current && version === itemsVersion.current) {
+          const mapped: FridayItem[] = data.items.map(mapItem);
+          // Preserve browser-only items created by older versions.
+          const cached = loadItems();
+          const next = [...cached.filter((it) => it.id.startsWith('item-')), ...mapped];
+          if (JSON.stringify(next) !== JSON.stringify(cached)) persistItems(next);
+          setItemsReady(true);
+          setItemsError(false);
         }
       } catch {
-        if (!cancelled) setItemsError(true);
+        if (!cancelled && !busyRef.current && version === itemsVersion.current) {
+          setItemsReady(false);
+          setItemsError(true);
+        }
       }
-    })();
-    return () => { cancelled = true; };
+    };
+    void refresh();
+    const timer = setInterval(refresh, 30000);
+    window.addEventListener('focus', refresh);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+    };
   }, []);
 
   useEffect(() => {
@@ -447,7 +460,7 @@ export function TodayPage() {
 
           {itemsError && (
             <p role="alert" className="mt-4 text-sm" style={{ color: 'var(--fail)' }}>
-              Friday could not load your items. Showing the last saved copy; changes are unavailable. Reload to retry.
+              Friday could not load your items. Showing the last saved copy; changes are unavailable. Friday will retry shortly.
             </p>
           )}
 

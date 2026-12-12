@@ -131,4 +131,32 @@ describe('Today item persistence', () => {
     expect(button.getAttribute('aria-pressed')).toBe('false');
     expect(toast.error).toHaveBeenCalledOnce();
   });
+
+  it('refreshes items captured outside the page when the window regains focus', async () => {
+    mockRequests();
+    await mount();
+    mockRequests([savedItem]);
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    expect(container.textContent).toContain('Submit demo');
+  });
+
+  it('does not replace a new save with an older refresh response', async () => {
+    mockRequests();
+    await mount();
+    const base = fetchMock.getMockImplementation()!;
+    let finishRefresh!: (response: Response) => void;
+    fetchMock.mockImplementation((path, init) => {
+      if (path.startsWith('/v1/items?')) {
+        return new Promise<Response>((resolve) => { finishRefresh = resolve; });
+      }
+      if (path === '/v1/items' && init?.method === 'POST') return Promise.resolve(json(savedItem, 201));
+      return base(path, init);
+    });
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    await enterTitle('Submit demo');
+    await submit();
+    expect(container.textContent).toContain('Submit demo');
+    await act(async () => { finishRefresh(json({ items: [] })); });
+    expect(container.textContent).toContain('Submit demo');
+  });
 });
