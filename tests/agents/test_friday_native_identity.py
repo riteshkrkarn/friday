@@ -39,3 +39,14 @@ def test_native_agent_receives_identity_persona_and_history(tmp_path, contains_u
     assert any(m.text == "Previous conversation" for m in messages)
     if not contains_url:
         assert "Action Input:" in messages[0].text
+
+
+def test_native_agent_does_not_promise_unavailable_tools():
+    engine = MagicMock()
+    engine.generate.return_value = {"content": "Hello", "usage": {}}
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[])
+    agent.run("What can you do?")
+    prompt = engine.generate.call_args.args[0][0].text
+    assert "only the tools listed above" in prompt
+    assert "Do NOT say you cannot browse" not in prompt
+    assert "only when code_interpreter is available" in prompt
