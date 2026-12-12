@@ -338,15 +338,13 @@ def create_app(
         try:
             if importlib.util.find_spec("sounddevice") is None:
                 raise RuntimeError(
-                    "Install voice dependencies with: uv sync --extra speech"
+                    "Install voice dependencies with: uv sync --extra speech-cloud"
                 )
             has_whisper = importlib.util.find_spec("faster_whisper") is not None
-            has_deepgram = bool(os.environ.get("DEEPGRAM_API_KEY")) and (
-                importlib.util.find_spec("deepgram") is not None
-            )
+            has_deepgram = bool(os.environ.get("DEEPGRAM_API_KEY"))
             if settings.preferred_backend == "deepgram" and not has_deepgram:
                 raise RuntimeError(
-                    "Deepgram requires its API key and speech-deepgram extra"
+                    "Deepgram requires its API key"
                 )
             if settings.preferred_backend != "deepgram" and not (
                 has_whisper or has_deepgram

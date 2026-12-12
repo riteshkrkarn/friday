@@ -192,6 +192,10 @@ speech = [
     "soundfile>=0.12",
 ]
 speech-deepgram = ["deepgram-sdk>=3.0"]
+speech-cloud = [
+    "pynput>=1.7; sys_platform == 'win32'",
+    "sounddevice>=0.5",
+]
 eval-wandb = ["wandb>=0.17"]
 eval-sheets = ["gspread>=6.0", "google-auth>=2.0"]
 mining-pearl-cpu = [

@@ -1,7 +1,8 @@
-"""Tests for Deepgram speech backend."""
+"""Tests for Deepgram's HTTP speech backend."""
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
+import httpx
 import pytest
 
 from openjarvis.core.registry import SpeechRegistry
@@ -11,7 +12,6 @@ from openjarvis.speech.deepgram import DeepgramSpeechBackend
 
 @pytest.fixture(autouse=True)
 def _register_deepgram():
-    """Re-register after any registry clear."""
     if not SpeechRegistry.contains("deepgram"):
         SpeechRegistry.register_value("deepgram", DeepgramSpeechBackend)
 
@@ -20,42 +20,51 @@ def test_deepgram_registers():
     assert SpeechRegistry.contains("deepgram")
 
 
-def test_deepgram_transcribe():
-    mock_client = MagicMock()
-    mock_result = MagicMock()
-    mock_channel = MagicMock()
-    mock_alternative = MagicMock()
-    mock_alternative.transcript = "Hello from Deepgram"
-    mock_alternative.confidence = 0.92
-    mock_channel.alternatives = [mock_alternative]
-    mock_channel.detected_language = "en"
-    mock_result.results.channels = [mock_channel]
-    mock_result.metadata.duration = 1.8
-    mock_client.listen.rest.v.return_value.transcribe_file.return_value = mock_result
-
-    with patch("openjarvis.speech.deepgram.DeepgramClient", return_value=mock_client):
-        from openjarvis.speech.deepgram import DeepgramSpeechBackend
-
+def test_deepgram_transcribes_audio_through_http():
+    payload = {
+        "results": {
+            "channels": [
+                {
+                    "alternatives": [
+                        {"transcript": "Hello from Deepgram", "confidence": 0.92}
+                    ],
+                    "detected_language": "en",
+                }
+            ]
+        },
+        "metadata": {"duration": 1.8},
+    }
+    response = httpx.Response(
+        200, json=payload, request=httpx.Request("POST", "https://example.test")
+    )
+    with patch("openjarvis.speech.deepgram.httpx.post", return_value=response) as post:
         backend = DeepgramSpeechBackend(api_key="test-key")
         result = backend.transcribe(b"fake audio", format="wav")
-
-        assert isinstance(result, TranscriptionResult)
-        assert result.text == "Hello from Deepgram"
-
-
-def test_deepgram_health():
-    with patch("openjarvis.speech.deepgram.DeepgramClient"):
-        from openjarvis.speech.deepgram import DeepgramSpeechBackend
-
-        backend = DeepgramSpeechBackend(api_key="test-key")
-        assert backend.health() is True
+    assert isinstance(result, TranscriptionResult)
+    assert result.text == "Hello from Deepgram"
+    assert result.language == "en"
+    assert result.confidence == 0.92
+    assert result.duration_seconds == 1.8
+    assert post.call_args.kwargs["headers"]["Authorization"] == "Token test-key"
+    assert post.call_args.kwargs["headers"]["Content-Type"] == "audio/wav"
+    assert post.call_args.kwargs["content"] == b"fake audio"
+    assert post.call_args.kwargs["params"]["detect_language"] == "true"
 
 
-def test_deepgram_health_no_key():
-    with patch("openjarvis.speech.deepgram.DeepgramClient"):
-        from openjarvis.speech.deepgram import DeepgramSpeechBackend
+def test_deepgram_explicit_language_and_http_errors():
+    response = httpx.Response(
+        401, request=httpx.Request("POST", "https://example.test")
+    )
+    with patch("openjarvis.speech.deepgram.httpx.post", return_value=response) as post:
+        with pytest.raises(httpx.HTTPStatusError):
+            DeepgramSpeechBackend(api_key="bad").transcribe(b"audio", language="en")
+    assert post.call_args.kwargs["params"]["language"] == "en"
+    assert "detect_language" not in post.call_args.kwargs["params"]
 
-        backend = DeepgramSpeechBackend.__new__(DeepgramSpeechBackend)
-        backend._client = None
-        backend._api_key = ""
-        assert backend.health() is False
+
+def test_deepgram_health(monkeypatch):
+    monkeypatch.delenv("DEEPGRAM_API_KEY", raising=False)
+    assert DeepgramSpeechBackend(api_key="test-key").health()
+    assert not DeepgramSpeechBackend().health()
+    with pytest.raises(RuntimeError, match="API key"):
+        DeepgramSpeechBackend().transcribe(b"audio")
