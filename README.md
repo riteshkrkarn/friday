@@ -19,6 +19,8 @@
 
 **Friday** is a personal assistant designed to sit beside you throughout your daily workflow on Windows. Built on the OpenJarvis agentic runtime and trace/memory primitives, it is tailored to remember your **projects, hackathons, deadlines, and achievements**, surface timely reminders, generate personalized briefings, and learn from your repeated habits.
 
+Friday is a prototype under active development. Its model inference is cloud-first: using a cloud provider does not require running a language model on your computer. Features such as voice capture, reminders, memory, and connected services depend on the active configuration, credentials, and a running backend. See [JOURNEY.md](JOURNEY.md) for the project's history and current direction.
+
 ---
 
 ## Current Architecture
@@ -28,7 +30,7 @@
   - **Groq** (`groq/openai/gpt-oss-120b`, `groq/qwen/qwen3.8-27b`, `groq/openai/gpt-oss-20b`, `groq/allam-2-7b`)
   - Swappable multi-engine router (`multi`) with automatic `.env` credential loading (`NIM_API_KEY`, `GROQ_API_KEY`).
 - **Backend Server (`src/openjarvis/server`):**
-  - FastAPI OpenAI-compatible API server (`jarvis serve`) with tool-calling agent loop (`orchestrator` / `native_openhands`), SSE streaming, SQLite persistence, and real-time console request/latency logging.
+  - FastAPI OpenAI-compatible API server (`jarvis serve`) with tool-calling agent loop (`orchestrator` / `native_openhands`), SSE streaming, SQLite persistence, and console request/latency logging. The `/v1/capabilities` endpoint reports capabilities and service status for the active configuration.
 - **Frontend (`frontend/`):**
   - React 19 + TypeScript + Vite + Tailwind CSS UI featuring a **Nordic Hardware** dark-first theme (with light mode toggle), top hardware telemetry strip, `⌘K` model & cloud key palette, Deep Research mode, Agents, Data Sources, Logs, and Dashboard.
 
@@ -89,15 +91,26 @@ cd frontend; npm test
 
 ---
 
-## Implementation Status & Roadmap (`PLAN.md`)
+## Implementation Status & Roadmap
+
+The features below have implementations and tests, but the full product still needs end-to-end validation with live cloud providers and the packaged desktop application. Availability depends on configuration; see [PLAN.md](PLAN.md) for the original scope and [JOURNEY.md](JOURNEY.md) for progress and changes in direction.
+
+### Agent reliability
+
+- Agent-backed chat reports tool failures conservatively and shows reported outcomes once the agent run finishes.
+- Repeated identical item creations in a single agent run are deduplicated. The Today form and item API also support retry-safe item creation with an idempotency key.
+- When multiple saved items have the same title, agent-backed chat asks for an item ID before updating or deleting one.
+- Chat warns when an interrupted or failed request may have already started an action. Cancellation prevents queued tools from starting, but an action already running can still finish.
+
+These protections have limits: separate chat requests can still repeat an action, and the model can still claim an action without calling a tool. Tool outcomes are not live progress. Check the result before retrying an uncertain action.
 
 ### v1 Status
-1. **Cloud Model Setup & Tests — Done:** Swappable NIM/Groq inference backed by [test_cloud_key_setup.py](tests/server/test_cloud_key_setup.py) and [test_cloud_endpoints.py](tests/engine/test_cloud_endpoints.py).
-2. **Item Store (SQLite + Tool + API) — Done:** Tracks `hackathon`, `project`, `task`, and `achievement` items with title, type, due date, status, `needs_update` flag, and notes via [item_store.py](src/openjarvis/tools/item_store.py), `item_store` agent tool, and `/v1/items` routes.
-3. **Quick Capture Flow — Done:** Windows `Right Ctrl` double-tap hotkey listener ([hotkey_listener.py](src/openjarvis/capture/hotkey_listener.py)), Whisper-first / Deepgram-fallback STT ([quick_capture.py](src/openjarvis/capture/quick_capture.py)), Telegram `/capture` fallback ([telegram_fallback.py](src/openjarvis/capture/telegram_fallback.py)), and `POST /v1/items/capture`.
-4. **Smart Reminders — Done:** Daily overdue/upcoming deadline checks and resume/portfolio update reminders ([service.py](src/openjarvis/reminders/service.py)) with ordered delivery (Email → Telegram → Jarvis Web UI) and `/v1/reminders` routes.
-5. **Personalized Reports — Done:** Morning brief and custom reports ([morning_brief.py](src/openjarvis/reports/morning_brief.py)) built from your saved items and remembered include/exclude preferences via `/v1/brief`.
-6. **Repetition Learning — Done:** Tracks repeated requests/patterns ([repetition.py](src/openjarvis/learning/repetition.py)) and proposes confirmation-gated rules after 3 repeats via `/v1/repetitions`, never acting without user confirmation.
+1. **Cloud Model Setup & Tests:** Swappable NIM/Groq inference backed by [test_cloud_key_setup.py](tests/server/test_cloud_key_setup.py) and [test_cloud_endpoints.py](tests/engine/test_cloud_endpoints.py).
+2. **Item Store (SQLite + Tool + API):** Tracks `hackathon`, `project`, `task`, and `achievement` items with title, type, due date, status, `needs_update` flag, and notes via [item_store.py](src/openjarvis/tools/item_store.py), `item_store` agent tool, and `/v1/items` routes.
+3. **Quick Capture Flow:** Windows `Right Ctrl` double-tap hotkey listener ([hotkey_listener.py](src/openjarvis/capture/hotkey_listener.py)), configurable Whisper or Deepgram STT ([quick_capture.py](src/openjarvis/capture/quick_capture.py)), Telegram `/capture` fallback ([telegram_fallback.py](src/openjarvis/capture/telegram_fallback.py)), and `POST /v1/items/capture`.
+4. **Smart Reminders:** Daily overdue/upcoming deadline checks and resume/portfolio update reminders ([service.py](src/openjarvis/reminders/service.py)) with configured delivery and `/v1/reminders` routes.
+5. **Personalized Reports:** Morning brief and custom reports ([morning_brief.py](src/openjarvis/reports/morning_brief.py)) built from your saved items and remembered include/exclude preferences via `/v1/brief`.
+6. **Repetition Learning:** Tracks repeated requests/patterns ([repetition.py](src/openjarvis/learning/repetition.py)) and proposes confirmation-gated rules after 3 repeats via `/v1/repetitions`.
 
 ### Later / v2
 - **Finance (Bills & Income):** Manual voice/text tracking of recurring or one-time bills and expected income (deferred to v2).
