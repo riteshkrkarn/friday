@@ -5,12 +5,17 @@ from __future__ import annotations
 import logging
 import sqlite3
 import threading
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Optional
 
 from openjarvis.core.paths import get_config_dir
-from openjarvis.reminders.service import run_daily_reminders
+from openjarvis.reminders.service import (
+    ReminderDigest,
+    WebNotificationStore,
+    deliver_reminder,
+    run_daily_reminders,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +33,7 @@ class DailyReminderScheduler:
         poll_interval: int = 60,
         clock: Optional[Callable[[], datetime]] = None,
         run: Optional[Callable[..., object]] = None,
+        deliver: Optional[Callable[..., object]] = None,
     ) -> None:
         if not 0 <= hour <= 23 or not 0 <= minute <= 59:
             raise ValueError("Reminder time must be a valid hour and minute")
@@ -39,6 +45,7 @@ class DailyReminderScheduler:
         self._poll_interval = poll_interval
         self._clock = clock or (lambda: datetime.now().astimezone())
         self._run = run or run_daily_reminders
+        self._deliver = deliver or deliver_reminder
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
 
@@ -67,12 +74,74 @@ class DailyReminderScheduler:
             raise
         return True
 
+    def check_accepted_rules(self) -> int:
+        """Run supported daily rules only after the user has accepted them."""
+        from openjarvis.learning.repetition import RepetitionStore
+
+        now = self._clock()
+        if now.tzinfo is None:
+            now = now.astimezone()
+        scheduled = now.replace(hour=9, minute=0, second=0, microsecond=0)
+        if now < scheduled:
+            return 0
+        with RepetitionStore(self._db_path) as store:
+            rules = store.list_rules(status="accepted")
+        delivered = 0
+        for rule in rules:
+            if not (
+                rule.confirmed and rule.supports_item_reminder() and rule.decided_at
+            ):
+                continue
+            decided = datetime.fromisoformat(rule.decided_at)
+            if decided.tzinfo is None:
+                decided = decided.replace(tzinfo=timezone.utc)
+            if decided > scheduled:
+                continue
+            day = now.date().isoformat()
+            with sqlite3.connect(self._db_path, timeout=10) as conn:
+                conn.execute(
+                    "CREATE TABLE IF NOT EXISTS rule_reminder_runs "
+                    "(rule_id TEXT NOT NULL, day TEXT NOT NULL, "
+                    "PRIMARY KEY (rule_id, day))"
+                )
+                claimed = conn.execute(
+                    "INSERT OR IGNORE INTO rule_reminder_runs VALUES (?, ?)",
+                    (rule.id, day),
+                ).rowcount
+            if not claimed:
+                continue
+            item_type = rule.action_key.removeprefix("item:create:")
+            digest = ReminderDigest(
+                subject=f"Friday: Review your {item_type} items",
+                body=(
+                    "You asked for a daily reminder to review your "
+                    f"{item_type} items."
+                ),
+            )
+            try:
+                with WebNotificationStore(self._db_path) as web_store:
+                    self._deliver(digest, web_store=web_store, force=True)
+            except Exception:
+                with sqlite3.connect(self._db_path, timeout=10) as conn:
+                    conn.execute(
+                        "DELETE FROM rule_reminder_runs WHERE rule_id = ? AND day = ?",
+                        (rule.id, day),
+                    )
+                logger.exception("Friday learned reminder failed")
+                continue
+            delivered += 1
+        return delivered
+
     def _loop(self) -> None:
         while not self._stop.is_set():
             try:
                 self.check()
             except Exception:
                 logger.exception("Friday reminder check failed")
+            try:
+                self.check_accepted_rules()
+            except Exception:
+                logger.exception("Friday learned reminder check failed")
             self._stop.wait(self._poll_interval)
 
     def start(self) -> None:

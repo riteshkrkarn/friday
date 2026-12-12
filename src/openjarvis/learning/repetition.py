@@ -15,6 +15,14 @@ from openjarvis.core.paths import get_config_dir
 
 DEFAULT_REPEAT_THRESHOLD = 3
 RULE_STATUSES = ("proposed", "accepted", "rejected")
+ITEM_REMINDER_TYPES = ("hackathon", "project", "task", "achievement")
+
+
+def item_reminder_proposal(item_type: str) -> str:
+    return (
+        f"You've saved three {item_type} items. Would you like a "
+        f"daily 9:00 AM reminder to review your {item_type} items?"
+    )
 
 
 def _utc_now_iso() -> str:
@@ -36,6 +44,16 @@ class ProposedRule:
     created_at: str = ""
     decided_at: Optional[str] = None
 
+    def supports_item_reminder(self) -> bool:
+        prefix = "item:create:"
+        item_type = self.action_key.removeprefix(prefix)
+        return (
+            self.action_key.startswith(prefix)
+            and item_type in ITEM_REMINDER_TYPES
+            and self.suggested_schedule == "0 9 * * *"
+            and self.proposal_text == item_reminder_proposal(item_type)
+        )
+
     def to_dict(self) -> Dict[str, Any]:
         return {
             "id": self.id,
@@ -48,6 +66,7 @@ class ProposedRule:
             "confirmed": self.confirmed,
             "created_at": self.created_at,
             "decided_at": self.decided_at,
+            "supported": self.supports_item_reminder(),
         }
 
     @classmethod
@@ -133,6 +152,7 @@ class RepetitionStore:
         *,
         weekday: Optional[str] = None,
         suggested_schedule: str = "",
+        proposal_text: str = "",
         metadata: Optional[Dict[str, Any]] = None,
         threshold: int = DEFAULT_REPEAT_THRESHOLD,
     ) -> Optional[ProposedRule]:
@@ -179,7 +199,7 @@ class RepetitionStore:
             return None
 
         when = f" on {weekday}" if weekday else ""
-        proposal = load_prompt(
+        proposal = proposal_text.strip() or load_prompt(
             "repetition_proposal",
             fallback=(
                 "You often {label}{when} ({count} times). "

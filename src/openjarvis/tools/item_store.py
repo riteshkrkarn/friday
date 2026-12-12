@@ -187,11 +187,17 @@ class ItemStore:
         # UI, capture, Telegram, or the agent tool. Learning must never make
         # the already-committed item save fail.
         try:
-            from openjarvis.learning.repetition import RepetitionStore
+            from openjarvis.learning.repetition import (
+                RepetitionStore,
+                item_reminder_proposal,
+            )
 
             with RepetitionStore(self._db_path) as repetitions:
                 repetitions.record_event(
-                    f"item:create:{norm_type}", f"save {norm_type} items"
+                    f"item:create:{norm_type}",
+                    f"save {norm_type} items",
+                    suggested_schedule="0 9 * * *",
+                    proposal_text=item_reminder_proposal(norm_type),
                 )
         except Exception:
             logger.exception("Could not record Friday item creation for learning")

@@ -25,6 +25,7 @@ interface LearnedRule {
   proposal: string;
   repeats: number;
   state: 'pending' | 'accepted' | 'dismissed';
+  supported?: boolean;
 }
 
 interface ReminderNotification {
@@ -190,6 +191,7 @@ export function TodayPage() {
               pattern: String(r.label ?? r.action_key ?? ''),
               proposal: String(r.proposal_text ?? ''),
               repeats: Number(r.count ?? 0),
+              supported: r.supported === true,
               state:
                 r.status === 'accepted'
                   ? 'accepted'
@@ -384,7 +386,7 @@ export function TodayPage() {
       });
       if (!res.ok) throw new Error('Decision failed');
       persistRules(rules.map((r) => (r.id === id ? { ...r, state } : r)));
-      toast.success(state === 'accepted' ? 'Rule accepted' : 'Rule dismissed');
+      toast.success(state === 'accepted' ? 'Daily reminder accepted' : 'Rule dismissed');
     } catch {
       toast.error('Could not save your decision. Please try again.');
     }
@@ -408,6 +410,7 @@ export function TodayPage() {
   const openCount = items.filter((i) => i.status === 'open').length;
 
   const pendingRules = rules.filter((r) => r.state === 'pending');
+  const activeRules = rules.filter((r) => r.state === 'accepted' && r.supported);
 
   const todayLabel = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
   const figure = (n: number) => <span className="tn-mono font-bold" style={{ color: 'var(--color-text)' }}>{n}</span>;
@@ -664,7 +667,7 @@ export function TodayPage() {
               <section aria-labelledby="today-rules">
                 <SectionHeading as="h2" id="today-rules">Learned rules</SectionHeading>
                 <p className="text-[13px] leading-[19px] mt-2" style={{ color: 'var(--color-text-secondary)' }}>
-                  Friday suggests ideas after repeated actions. Accepting records your choice; automatic shortcuts are not active yet.
+                  Friday suggests reminders after repeated actions. Accepted reminders run while Friday is open.
                 </p>
 
                 <ul className="mt-3" style={{ borderTop: '1px solid var(--color-border)' }}>
@@ -682,7 +685,7 @@ export function TodayPage() {
                           {rule.proposal}
                         </div>
                         <div className="flex items-center gap-2 pt-1">
-                          <button type="button" onClick={() => updateRule(rule.id, 'accepted')} className="tn-btn tn-btn-sm tn-btn-primary">
+                          <button type="button" disabled={!rule.supported} onClick={() => updateRule(rule.id, 'accepted')} className="tn-btn tn-btn-sm tn-btn-primary">
                             <Check size={14} aria-hidden="true" />
                             Accept
                           </button>
@@ -690,10 +693,27 @@ export function TodayPage() {
                             Dismiss
                           </button>
                         </div>
+                        {!rule.supported && (
+                          <p className="text-[13px]" style={{ color: 'var(--color-text-secondary)' }}>
+                            This older suggestion cannot be scheduled. You can dismiss it.
+                          </p>
+                        )}
                       </li>
                     ))
                   )}
                 </ul>
+                {activeRules.length > 0 && (
+                  <ul className="mt-3" aria-label="Accepted reminders">
+                    {activeRules.map((rule) => (
+                      <li key={rule.id} className="py-3" style={{ borderBottom: '1px solid var(--color-border)' }}>
+                        <p className="text-[14px]">Daily at 9:00 AM: {rule.pattern}</p>
+                        <button type="button" onClick={() => updateRule(rule.id, 'dismissed')} className="tn-link text-[13px] mt-2">
+                          Stop reminder
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </section>
 
               <section aria-labelledby="today-channels">
