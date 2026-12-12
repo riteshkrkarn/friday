@@ -1,0 +1,90 @@
+"""Duplicate item names must not cause an arbitrary mutation."""
+
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+from unittest.mock import MagicMock
+
+from openjarvis.agents.native_openhands import NativeOpenHandsAgent
+from openjarvis.agents.orchestrator import OrchestratorAgent
+from openjarvis.core.config import JarvisConfig
+from openjarvis.core.types import ToolCall
+from openjarvis.server.app import create_app
+from openjarvis.tools._stubs import ToolExecutor
+from openjarvis.tools.item_store import ItemStore
+from openjarvis.tools.item_tools import ItemStoreTool
+
+
+@pytest.mark.parametrize("action", ["update", "delete"])
+def test_same_title_requires_an_id_from_the_user(tmp_path, action):
+    path = str(tmp_path / "items.db")
+    with ItemStore(path) as store:
+        first = store.add_item("Demo", "task")
+        second = store.add_item("demo", "project")
+    executor = ToolExecutor([ItemStoreTool(path)])
+    args = {"action": action, "id": first.id, "status": "done"}
+    executor.begin_session(["Please change my demo"])
+    result = executor.execute(ToolCall("a", "item_store", json.dumps(args)))
+    assert not result.success
+    assert {item["id"] for item in result.metadata["ambiguous_items"]} == {first.id, second.id}
+    with ItemStore(path) as store:
+        assert store.get_item(first.id).status == "open"
+
+    executor.begin_session([f"Use {first.id}"])
+    result = executor.execute(ToolCall("b", "item_store", json.dumps(args)))
+    assert result.success
+    with ItemStore(path) as store:
+        item = store.get_item(first.id)
+        assert item is None if action == "delete" else item.status == "done"
+
+
+def test_model_cannot_supply_its_own_selection_context(tmp_path):
+    path = str(tmp_path / "items.db")
+    with ItemStore(path) as store:
+        first = store.add_item("Demo", "task")
+        store.add_item("Demo", "task")
+    executor = ToolExecutor([ItemStoreTool(path)])
+    executor.begin_session(["Delete Demo"])
+    result = executor.execute(ToolCall("a", "item_store", json.dumps({
+        "action": "delete", "id": first.id, "_selection_text": first.id,
+    })))
+    assert not result.success
+    with ItemStore(path) as store:
+        assert store.get_item(first.id) is not None
+
+
+@pytest.mark.parametrize("agent_cls", [NativeOpenHandsAgent, OrchestratorAgent])
+@pytest.mark.parametrize("stream", [False, True])
+def test_chat_asks_which_duplicate_item_without_mutation(tmp_path, agent_cls, stream):
+    path = str(tmp_path / "items.db")
+    with ItemStore(path) as store:
+        first = store.add_item("Demo", "task")
+        second = store.add_item("Demo", "project")
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.side_effect = [
+        {"content": "", "tool_calls": [{
+            "id": "a", "name": "item_store",
+            "arguments": json.dumps({"action": "delete", "id": first.id}),
+        }], "usage": {}},
+        {"content": "Deleted.", "tool_calls": [], "usage": {}},
+    ]
+    config = JarvisConfig()
+    config.capture.enabled = False
+    config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    agent = agent_cls(engine, "test-model", tools=[ItemStoreTool(path)])
+    app = create_app(engine, "test-model", agent=agent, config=config)
+    with TestClient(app) as client:
+        response = client.post("/v1/chat/completions", json={
+            "model": "test-model",
+            "messages": [{"role": "user", "content": "Delete Demo"}],
+            "stream": stream,
+        })
+    assert response.status_code == 200
+    assert "Which ID do you mean?" in response.text
+    assert first.id in response.text and second.id in response.text
+    assert "Deleted." not in response.text
+    with ItemStore(path) as store:
+        assert len(store.list_items()) == 2

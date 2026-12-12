@@ -295,6 +295,21 @@ class ItemStore:
         row = cur.fetchone()
         return Item.from_row(row) if row else None
 
+    def find_items_with_title(self, title: str, *, limit: int = 21) -> List[Item]:
+        """Find same-title items without treating SQL wildcard characters specially."""
+        rows = self._conn.execute(
+            """SELECT id, title, item_type, due_date, status, needs_update,
+                      notes, created_at, updated_at
+               FROM items WHERE title = ? COLLATE NOCASE
+               ORDER BY created_at, id LIMIT ?""",
+            (title, limit),
+        ).fetchall()
+        return [Item.from_row(row) for row in rows]
+
+    def lock_for_selection(self) -> None:
+        """Keep selection and the subsequent mutation in one write transaction."""
+        self._conn.execute("BEGIN IMMEDIATE")
+
     def update_item(
         self,
         item_id: str,

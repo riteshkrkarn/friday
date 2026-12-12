@@ -217,6 +217,7 @@ class ToolExecutor:
         self._item_create_lock = threading.RLock()
         self._item_create_results: Dict[str, ToolResult] = {}
         self._cancel_event: Optional[threading.Event] = None
+        self._session_user_text: Optional[str] = None
         # Running taint accumulated across this executor's tool calls. Data
         # detected as PII/secret in one tool's output taints every later call,
         # so a sink-policy violation (e.g. secret -> http_request) is caught
@@ -242,6 +243,7 @@ class ToolExecutor:
         """Reset taint for one conversation and seed it from its history."""
         with self._item_create_lock:
             self._item_create_results.clear()
+        self._session_user_text = str(content[-1]) if content else None
         try:
             from openjarvis.security.taint import TaintSet, auto_detect_taint
 
@@ -449,6 +451,9 @@ class ToolExecutor:
         if isinstance(params, dict):
             params.pop("_taint", None)
 
+        # Internal selection context cannot be supplied by the model.
+        params.pop("_selection_text", None)
+
         # Confirmation check for sensitive tools
         if tool.spec.requires_confirmation:
             if not self._interactive or self._confirm_callback is None:
@@ -487,6 +492,8 @@ class ToolExecutor:
         timeout = tool.spec.timeout_seconds or self._default_timeout
         # perf_counter: time.time() is ~16 ms on Windows; fast tools read as 0 s.
         t0 = time.perf_counter()
+        selection_text = self._session_user_text
+
         def invoke_tool() -> ToolResult:
             # A queued tool may reach a worker after the client disconnected.
             if cancel_event is not None and cancel_event.is_set():
@@ -496,7 +503,13 @@ class ToolExecutor:
                     success=False,
                     metadata={"cancelled": True},
                 )
-            return tool.execute(**params)
+            call_params = dict(params)
+            if tool_call.name == "item_store" and selection_text is not None:
+                from openjarvis.tools.item_tools import ItemStoreTool
+
+                if isinstance(tool, ItemStoreTool):
+                    call_params["_selection_text"] = selection_text
+            return tool.execute(**call_params)
 
         future = _TOOL_RUNNER.submit(invoke_tool)
         try:

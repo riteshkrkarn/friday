@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Dict
 
 from openjarvis.core.registry import ToolRegistry
@@ -104,6 +105,31 @@ class ItemStoreTool(BaseTool):
         action = str(kwargs.get("action", "")).strip().lower()
         try:
             with ItemStore(self._db_path) as store:
+                selection_text = kwargs.get("_selection_text")
+                if action in ("update", "delete") and isinstance(selection_text, str):
+                    store.lock_for_selection()
+                    item_id = str(kwargs.get("id", "")).strip()
+                    item = store.get_item(item_id)
+                    matches = store.find_items_with_title(item.title) if item else []
+                    id_mentioned = bool(re.search(
+                        rf"(?<![a-zA-Z0-9]){re.escape(item_id)}(?![a-zA-Z0-9])",
+                        selection_text,
+                        re.IGNORECASE,
+                    )) if item_id else False
+                    if len(matches) > 1 and not id_mentioned:
+                        return ToolResult(
+                            tool_name=self.tool_id,
+                            content="Multiple items share this title. Ask the user to select an ID.",
+                            success=False,
+                            metadata={
+                                "ambiguous_items": [
+                                    {"id": match.id, "item_type": match.item_type,
+                                     "status": match.status, "due_date": match.due_date}
+                                    for match in matches[:20]
+                                ],
+                                "more_matches": len(matches) > 20,
+                            },
+                        )
                 if action == "add":
                     item = store.add_item(
                         title=str(kwargs.get("title", "")),

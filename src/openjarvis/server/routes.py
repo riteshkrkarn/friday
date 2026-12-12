@@ -88,6 +88,20 @@ def _verified_agent_content(result) -> str:
     })
     if reasons:
         message += " " + " ".join(f"{reason}." for reason in reasons)
+    ambiguous = next(
+        (item.metadata.get("ambiguous_items") for item in failures
+         if item.metadata.get("ambiguous_items")),
+        None,
+    )
+    if ambiguous:
+        message += "\n\nMore than one item has that title. Which ID do you mean?\n"
+        message += "\n".join(
+            f"- `{item['id']}` — {item['item_type']}, {item['status']}"
+            + (f", due {item['due_date']}" if item.get("due_date") else "")
+            for item in ambiguous
+        )
+        if any(item.metadata.get("more_matches") for item in failures):
+            message += "\nMore matches exist; please refine your request."
     if successful:
         message += (
             " Other tool calls succeeded, but I cannot confirm whether they "
