@@ -151,7 +151,7 @@ export function TodayPage() {
     } catch {}
   };
 
-  // Sync with backend ItemStore and RepetitionStore on mount
+  // Sync with the backend ItemStore on mount.
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -173,7 +173,13 @@ export function TodayPage() {
       } catch {
         if (!cancelled) setItemsError(true);
       }
+    })();
+    return () => { cancelled = true; };
+  }, []);
 
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
       try {
         const res = await apiFetch('/v1/repetitions/rules');
         if (res.ok) {
@@ -201,7 +207,7 @@ export function TodayPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [items]);
 
   useEffect(() => {
     let cancelled = false;
@@ -658,7 +664,7 @@ export function TodayPage() {
               <section aria-labelledby="today-rules">
                 <SectionHeading as="h2" id="today-rules">Learned rules</SectionHeading>
                 <p className="text-[13px] leading-[19px] mt-2" style={{ color: 'var(--color-text-secondary)' }}>
-                  When you repeat something three times, Friday suggests a shortcut. Nothing runs until you accept it.
+                  Friday suggests ideas after repeated actions. Accepting records your choice; automatic shortcuts are not active yet.
                 </p>
 
                 <ul className="mt-3" style={{ borderTop: '1px solid var(--color-border)' }}>

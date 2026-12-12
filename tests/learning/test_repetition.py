@@ -41,6 +41,23 @@ def test_proposes_rule_at_threshold_and_never_acts_without_confirmation(store):
     assert len(store.list_rules()) == 1
 
 
+def test_item_creation_records_repetitions_in_same_store(tmp_path):
+    from openjarvis.tools.item_store import ItemStore
+
+    path = str(tmp_path / "items.db")
+    with ItemStore(path) as items:
+        items.add_item("One", "project")
+        items.add_item("Two", "project")
+        items.add_item("Three", "project")
+    with RepetitionStore(path) as repetitions:
+        rules = repetitions.list_rules(status="proposed")
+
+    assert len(rules) == 1
+    assert rules[0].action_key == "item:create:project"
+    assert rules[0].count == 3
+    assert rules[0].confirmed is False
+
+
 def test_accept_change_and_reject_rule_decisions(store):
     for _ in range(3):
         r1 = store.record_event("ask:brief", "ask for morning brief")

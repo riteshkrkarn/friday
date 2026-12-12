@@ -6,6 +6,7 @@ status, notes, and resume/portfolio update flags.
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 import uuid
 from dataclasses import dataclass
@@ -22,6 +23,8 @@ ITEM_STATUSES = ("open", "in_progress", "done", "archived")
 # ItemStore classes held by routes or plugins.
 if "_UNSET" not in globals():
     _UNSET: Any = object()
+
+logger = logging.getLogger(__name__)
 
 
 def _utc_now_iso() -> str:
@@ -180,6 +183,18 @@ class ItemStore:
             ),
         )
         self._conn.commit()
+        # Track a successful creation regardless of whether it came from the
+        # UI, capture, Telegram, or the agent tool. Learning must never make
+        # the already-committed item save fail.
+        try:
+            from openjarvis.learning.repetition import RepetitionStore
+
+            with RepetitionStore(self._db_path) as repetitions:
+                repetitions.record_event(
+                    f"item:create:{norm_type}", f"save {norm_type} items"
+                )
+        except Exception:
+            logger.exception("Could not record Friday item creation for learning")
         return item
 
     def get_item(self, item_id: str) -> Optional[Item]:
