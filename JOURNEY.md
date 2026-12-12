@@ -1,0 +1,67 @@
+# Friday's journey
+
+This is a living record of why Friday exists, how its direction has changed, and what we have learned while building it. It describes the state at the start of the identity and capability-awareness work. [PLAN.md](PLAN.md) records the initial product scope, while [README.md](README.md) explains how to run the project.
+
+## Where we started
+
+Friday began with [OpenJarvis](https://github.com/open-jarvis/OpenJarvis), an open-source framework for personal AI. It provided a substantial foundation, including model engines, agents, tools, memory primitives, integrations, and a desktop application. Friday builds on that work and retains its upstream attribution.
+
+The goal for this project became a personal assistant that stays useful alongside its owner during everyday work and learning. The early product plan, initially described as a “Second Me” assistant, focused on remembering projects, hackathons, tasks, deadlines, and achievements, and making that information useful through capture, reminders, and briefings.
+
+The owner does not have the hardware to run capable local models and wants a cloud-first assistant that can use accessible cloud providers. The initial plan selected NVIDIA NIM and left room for other providers. Running the assistant's application and storing its data can still happen locally without requiring a local language model.
+
+## The initial plan
+
+The first version was organized around a few practical workflows:
+
+- Capture an idea, project, deadline, or achievement through voice or text, with Telegram as an alternative channel.
+- Store and search personal items with dates, status, and notes.
+- Check upcoming deadlines and items needing a resume or portfolio update, then deliver reminders through configured channels.
+- Generate a personalized morning brief and remember which sections the user wants.
+- Notice repeated actions and propose routines that the user can accept or reject.
+- Use swappable cloud inference and test the backend.
+
+The plan deferred finance tracking, achievement prompts, grounded career and workload discussions, and schedule generation. Portfolio and resume export were outside the first version. Those boundaries remain recorded in [PLAN.md](PLAN.md), though future product discussions can revisit them.
+
+## How the work developed
+
+Friday's early work added an item store, quick capture, reminders, reports, repetition tracking, prompt templates, server routes, and a frontend. The interface later developed into the current transit-inspired design, with Chat, Today, Agents, Data Sources, Settings, Dashboard, and Logs.
+
+A subsequent prototype review found that several components existed without being consistently connected to the running system. The work shifted toward making the existing workflows function together:
+
+- Item changes were synchronized with the server, the item tool was enabled in the sample configuration, and date validation and persistence coverage were added.
+- Daily reminder checks were attached to the server lifecycle, with recovery after interruptions and delivery through configured adapters.
+- Morning briefs, their preferences, and reminder notifications were connected to Today.
+- Text capture was connected to the configured model, Windows voice capture was started with the server, and Telegram capture was routed through the connected channel.
+- Repetition tracking and accepted daily reminder rules were connected to actual activity.
+- Groq discovery, tool calls, configured cloud fallbacks, and desktop server startup were repaired.
+
+Each fix was tested and committed separately so that it could be reviewed or reverted independently. Git history is the detailed record of the changes.
+
+## How the direction changed
+
+The first plan mentioned trying local Whisper before a Deepgram fallback for speech. The owner's cloud-first requirement led to support for cloud-only Deepgram capture as an option. Local model inference remains outside the first-version goal, while inherited optional local capabilities remain in the framework.
+
+The product was renamed Friday throughout the main user-facing application, with updated icons and a desktop setup that clones the Friday repository. OpenJarvis package and storage identifiers were retained where changing them could disrupt existing installations or data.
+
+The first implementation emphasized getting the planned features in place. As we used and reviewed the system, the priority became whether Friday knows those features exist, has the right context, and reliably follows through. The original discussion and schedule-generation ideas remain product choices to revisit, not completed features.
+
+## Where we are now
+
+Friday is a prototype with useful building blocks and several working personal workflows. The owner can configure cloud models, track items, view a brief, and use supported capture and reminder paths. Some features require credentials, operating-system support, a running backend, or explicit configuration. The available experience varies with the startup path and active agent.
+
+An architecture review found that the default agent in the documented setup receives a generic prompt instead of Friday's existing identity and personal-feature instructions. Memory capture and retrieval are disabled in that checked-in configuration. The review also demonstrated gaps in preserving context across a link lookup and in verifying or deduplicating writes. Registered tools and agents should not be confused with capabilities available to a particular chat session.
+
+Phase 1 addressed a cloud reliability issue where NIM streaming errors masked HTTP status codes. The targeted architecture baseline subsequently passed 377 tests with mocked providers. This is useful evidence for the covered paths, but it is not an end-to-end assessment of live cloud providers or all desktop integrations.
+
+## What we are thinking about next
+
+The current direction is to make Friday a coherent personal assistant that understands its identity, knows its available capabilities, retains relevant context, uses tools deliberately, and reports what actually happened. The next phase focuses on identity and capability awareness. Later work will address verified actions, context, personal memory, connected services, and carefully controlled proactive behavior.
+
+The intended model is cloud-first. Cost, availability, provider limits, and the information sent to a provider matter when choosing models and designing memory. Friday should describe what is usable now, what needs setup, and what belongs to a separate workflow.
+
+The owner's fuller vision for Friday's personality, independence, memory, and role in daily life is still to be discussed. The architecture is a working direction rather than a final product specification.
+
+## Maintaining this record
+
+Add short dated updates when the product direction changes or a meaningful milestone is completed. Distinguish implemented behavior, tested behavior, limitations, and proposals. Link to commits, plans, or tests where they help explain a decision.
