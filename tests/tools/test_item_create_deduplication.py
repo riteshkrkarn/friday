@@ -79,7 +79,8 @@ def test_timed_out_create_is_not_repeated_while_outcome_is_unknown():
         assert started.wait(timeout=1)
         second = executor.execute(_call(args, "b"))
         assert not first.success and first.metadata["outcome_unknown"]
-        assert second is first
+        assert second.metadata["deduplicated"]
+        assert second.metadata["outcome_unknown"]
         assert tool.calls == 1
     finally:
         release.set()

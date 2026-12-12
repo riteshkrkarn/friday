@@ -15,7 +15,7 @@ import queue
 import threading
 import time
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Dict, List, Optional
 
 from openjarvis.core.events import EventBus, EventType
@@ -280,7 +280,11 @@ class ToolExecutor:
                 )
                 with self._item_create_lock:
                     if key in self._item_create_results:
-                        return self._item_create_results[key]
+                        cached = self._item_create_results[key]
+                        return replace(
+                            cached,
+                            metadata={**cached.metadata, "deduplicated": True},
+                        )
                     result = self._execute(tool_call)
                     if result.success or result.metadata.get("outcome_unknown"):
                         self._item_create_results[key] = result
