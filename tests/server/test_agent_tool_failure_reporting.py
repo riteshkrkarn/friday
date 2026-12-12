@@ -124,6 +124,40 @@ def test_repeated_agent_creates_make_one_item(tmp_path, agent_cls, stream):
     assert sorted(outcome["reused"] for outcome in outcomes) == [False, True]
 
 
+@pytest.mark.parametrize("stream", [False, True])
+def test_error_after_action_warns_before_retry(tmp_path, monkeypatch, stream):
+    from openjarvis.server import routes
+
+    db_path = str(tmp_path / "items.db")
+
+    def action_then_error(*args, **kwargs):
+        with ItemStore(db_path) as store:
+            store.add_item("Already saved", "task")
+        raise RuntimeError("private failure details")
+
+    monkeypatch.setattr(routes, "_handle_agent", action_then_error)
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    config = JarvisConfig()
+    config.capture.enabled = False
+    config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(db_path)])
+    app = create_app(engine, "test-model", agent=agent, config=config)
+    with TestClient(app) as client:
+        response = client.post("/v1/chat/completions", json={
+            "model": "test-model",
+            "messages": [{"role": "user", "content": "Save my task"}],
+            "stream": stream,
+        })
+    assert response.status_code == (200 if stream else 500)
+    assert "action may already have completed" in response.text
+    assert "Check your results before retrying" in response.text
+    assert "private failure details" not in response.text
+    with ItemStore(db_path) as store:
+        assert len(store.list_items()) == 1
+
+
 def test_stream_timeout_prevents_later_tool_calls(tmp_path, monkeypatch):
     from openjarvis.server import routes
 

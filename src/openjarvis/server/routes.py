@@ -36,6 +36,10 @@ from openjarvis.server.models import (
 
 router = APIRouter()
 _AGENT_STREAM_TIMEOUT_SECONDS = 120.0
+_AGENT_ERROR_MESSAGE = (
+    "The request failed. An action may already have completed or may still "
+    "finish. Check your results before retrying to avoid duplicates."
+)
 
 
 def _to_messages(chat_messages) -> list[Message]:
@@ -421,15 +425,18 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
     # worker thread so a slow/wedged non-streaming request can't stall the
     # event loop and every other concurrent request with it.
     if use_server_agent:
-        response = await asyncio.to_thread(
-            _handle_agent,
-            agent,
-            model,
-            request_body,
-            complexity_info,
-            trace_store=getattr(request.app.state, "trace_store", None),
-            bus=getattr(request.app.state, "bus", None),
-        )
+        try:
+            response = await asyncio.to_thread(
+                _handle_agent,
+                agent,
+                model,
+                request_body,
+                complexity_info,
+                trace_store=getattr(request.app.state, "trace_store", None),
+                bus=getattr(request.app.state, "bus", None),
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=_AGENT_ERROR_MESSAGE) from exc
     else:
         bus = getattr(request.app.state, "bus", None)
         response = await asyncio.to_thread(
@@ -976,7 +983,7 @@ async def _handle_agent_stream(
                 choices=[
                     StreamChoice(
                         delta=DeltaMessage(
-                            content=f"Sorry, an error occurred: {exc}",
+                            content=_AGENT_ERROR_MESSAGE,
                         ),
                         finish_reason="stop",
                     )
