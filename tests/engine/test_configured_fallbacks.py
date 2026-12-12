@@ -1,0 +1,144 @@
+"""Configured failover must preserve output and respect provider boundaries."""
+
+from collections.abc import AsyncIterator
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from openjarvis.engine._base import EngineConnectionError
+from openjarvis.engine._stubs import InferenceEngine, StreamChunk
+from openjarvis.engine.multi import MultiEngine
+from openjarvis.server.app import create_app
+
+
+class FakeEngine(InferenceEngine):
+    def __init__(self, model, *, error=None, partial=False):
+        self.model = model
+        self.error = error
+        self.partial = partial
+        self.calls = []
+
+    def list_models(self):
+        return [self.model]
+
+    def health(self):
+        return True
+
+    def generate(self, messages, *, model, **kwargs):
+        self.calls.append(model)
+        if self.error:
+            raise self.error
+        return {"content": "fallback answer", "usage": {}}
+
+    async def stream(self, messages, *, model, **kwargs) -> AsyncIterator[str]:
+        self.calls.append(model)
+        if self.partial:
+            yield "partial"
+        if self.error:
+            raise self.error
+        yield "fallback answer"
+
+    async def stream_full(self, messages, *, model, **kwargs):
+        async for token in self.stream(messages, model=model, **kwargs):
+            yield StreamChunk(content=token)
+
+
+@pytest.fixture
+def engines():
+    primary = FakeEngine("nim-model", error=EngineConnectionError("offline"))
+    fallback = FakeEngine("groq/model")
+    router = MultiEngine(
+        [("nim", primary), ("cloud", fallback)],
+        fallbacks=[("nim-model", "nim"), ("groq/model", "cloud")],
+    )
+    return router, primary, fallback
+
+
+def test_generate_uses_explicit_fallback_and_reports_model(engines):
+    router, primary, fallback = engines
+    result = router.generate([], model="nim-model")
+    assert result["content"] == "fallback answer"
+    assert result["model"] == "groq/model"
+    assert primary.calls == ["nim-model"]
+    assert fallback.calls == ["groq/model"]
+
+
+def test_does_not_retry_bad_requests_or_unconfigured_models(engines):
+    router, primary, fallback = engines
+    request = httpx.Request("POST", "https://example.invalid")
+    primary.error = httpx.HTTPStatusError(
+        "bad request", request=request, response=httpx.Response(400, request=request)
+    )
+    with pytest.raises(httpx.HTTPStatusError):
+        router.generate([], model="nim-model")
+    with pytest.raises(ValueError):
+        router.generate([], model="other-model")
+    assert not fallback.calls
+
+
+@pytest.mark.asyncio
+async def test_stream_fallback_occurs_only_before_output(engines):
+    router, primary, fallback = engines
+    result = [token async for token in router.stream([], model="nim-model")]
+    assert result == ["fallback answer"]
+    assert router.active_model() == "groq/model"
+    primary.partial = True
+    fallback.calls.clear()
+    with pytest.raises(EngineConnectionError):
+        _ = [token async for token in router.stream([], model="nim-model")]
+    assert not fallback.calls
+
+
+@pytest.mark.asyncio
+async def test_rich_stream_uses_fallback(engines):
+    router, _, fallback = engines
+    chunks = [chunk async for chunk in router.stream_full([], model="nim-model")]
+    assert chunks[0].content == "fallback answer"
+    assert fallback.calls == ["groq/model"]
+
+
+def test_chat_api_reports_fallback_model_in_stream(engines):
+    router, _, _ = engines
+    app = create_app(router, "nim-model")
+    with TestClient(app) as client:
+        response = client.post(
+            "/v1/chat/completions",
+            json={
+                "model": "nim-model",
+                "stream": True,
+                "messages": [{"role": "user", "content": "hello"}],
+            },
+        )
+    assert response.status_code == 200
+    assert "fallback answer" in response.text
+    assert '"model":"groq/model"' in response.text
+
+
+def test_agent_chat_reports_fallback_model(engines):
+    from openjarvis.agents._stubs import AgentResult
+
+    router, _, _ = engines
+
+    class FakeAgent:
+        _engine = router
+        _model = "nim-model"
+        _tools = [object()]
+
+        def run(self, text, context=None):
+            result = self._engine.generate([], model=self._model)
+            return AgentResult(content=result["content"])
+
+    app = create_app(router, "nim-model", agent=FakeAgent())
+    with TestClient(app) as client:
+        response = client.post(
+            "/v1/chat/completions",
+            json={
+                "model": "nim-model",
+                "stream": True,
+                "messages": [{"role": "user", "content": "hello"}],
+            },
+        )
+    assert response.status_code == 200
+    assert "fallback answer" in response.text
+    assert '"model":"groq/model"' in response.text

@@ -61,6 +61,9 @@ def test_friday_sample_config_exposes_item_store():
 
     assert explicit is True
     assert "item_store" in allowed
+    config = load_config(path)
+    assert config.intelligence.fallbacks[0].engine == "nim"
+    assert config.intelligence.fallbacks[1].model == "groq/openai/gpt-oss-120b"
 
 
 def test_cors_environment_overrides_configured_defaults(monkeypatch):

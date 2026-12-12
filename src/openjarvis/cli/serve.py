@@ -187,6 +187,34 @@ def _resolve_server_model(
     return available[0] if available else ""
 
 
+def _resolve_startup_engine(config, engine_key, model_name):
+    """Use configured fallback engines at startup when the default is down."""
+    selection_model = (
+        model_name or config.server.model or config.intelligence.default_model or None
+    )
+    resolved = get_engine(config, engine_key, model=selection_model)
+    if resolved is not None or engine_key or model_name:
+        return resolved, None
+    for entry in config.intelligence.fallbacks:
+        if not entry.model or not entry.engine or entry.model == selection_model:
+            continue
+        resolved = get_engine(config, entry.engine, model=entry.model)
+        if resolved is not None:
+            logger.warning(
+                "Configured model %s unavailable at startup; using %s",
+                selection_model,
+                entry.model,
+            )
+            return resolved, entry.model
+    fallback_model = config.intelligence.fallback_model
+    if not config.intelligence.fallbacks and fallback_model:
+        resolved = get_engine(config, None, model=fallback_model)
+        if resolved is not None:
+            logger.warning("Using configured startup fallback %s", fallback_model)
+            return resolved, fallback_model
+    return None, None
+
+
 @click.command()
 @click.option("--host", default=None, help="Bind address (default: config).")
 @click.option(
@@ -271,10 +299,9 @@ def serve(
     # Select with the model we'll actually serve so an engine that can't
     # serve it (e.g. the cloud fallback without the matching provider key) is
     # skipped rather than chosen and failing per-request later (see #532).
-    selection_model = (
-        model_name or config.server.model or config.intelligence.default_model or None
+    resolved, startup_fallback_model = _resolve_startup_engine(
+        config, engine_key, model_name
     )
-    resolved = get_engine(config, engine_key, model=selection_model)
     if resolved is None:
         console.print(
             "[red bold]No inference engine available.[/red bold]\n\n"
@@ -351,10 +378,31 @@ def serve(
     if cloud_engine is not None:
         multi_entries.append(("cloud", cloud_engine))
 
-    if len(multi_entries) > 1:
+    if (
+        len(multi_entries) > 1
+        or config.intelligence.fallbacks
+        or config.intelligence.fallback_model
+    ):
         from openjarvis.engine.multi import MultiEngine
 
-        engine = MultiEngine(multi_entries)
+        fallback_models = [
+            (entry.model, entry.engine)
+            for entry in config.intelligence.fallbacks
+            if entry.model and entry.engine
+        ]
+        if not fallback_models and config.intelligence.fallback_model:
+            primary_model = config.server.model or config.intelligence.default_model
+            fallback_model = config.intelligence.fallback_model
+            fallback_engine = next(
+                (key for key, models in all_models.items() if fallback_model in models),
+                None,
+            )
+            if primary_model and fallback_engine:
+                fallback_models = [
+                    (primary_model, engine_name),
+                    (fallback_model, fallback_engine),
+                ]
+        engine = MultiEngine(multi_entries, fallbacks=fallback_models)
         engine_name = "multi"
         all_models[engine_name] = engine.list_models()
         merge_discovered_models(engine_name, all_models[engine_name])
@@ -364,7 +412,7 @@ def serve(
         model_name or config.server.model or config.intelligence.default_model
     )
     model_name = _resolve_server_model(
-        model_name,
+        model_name or startup_fallback_model,
         config=config,
         engine_name=engine_name,
         engine=engine,

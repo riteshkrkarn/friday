@@ -454,6 +454,30 @@ def _engine_key_for_model(engine: Any, model: str) -> str | None:
     return None
 
 
+def _fallback_router(engine: Any):
+    """Find a MultiEngine behind the standard engine wrappers."""
+    from openjarvis.engine.multi import MultiEngine
+    from openjarvis.security.guardrails import GuardrailsEngine
+    from openjarvis.telemetry.instrumented_engine import InstrumentedEngine
+
+    current = engine
+    while current is not None:
+        if isinstance(current, MultiEngine):
+            return current
+        if isinstance(current, InstrumentedEngine):
+            current = current._inner
+        elif isinstance(current, GuardrailsEngine):
+            current = current._engine
+        else:
+            break
+    return None
+
+
+def _actual_model(engine: Any, requested: str) -> str:
+    router = _fallback_router(engine)
+    return (router.active_model() or requested) if router is not None else requested
+
+
 def _local_engine_advertises(
     engine: Any, model: str, *, known_models: set[str] | None = None
 ) -> bool:
@@ -530,6 +554,9 @@ def _handle_direct(
     """Direct engine call without agent."""
     messages = _to_messages(req.messages)
     messages = _ensure_identity_prompt(messages, app_config)
+    fallback_router = _fallback_router(engine)
+    if fallback_router is not None:
+        fallback_router.reset_active_model()
     kwargs: dict[str, Any] = {}
     if req.tools:
         kwargs["tools"] = req.tools
@@ -606,7 +633,7 @@ def _handle_direct(
         ]
 
     return ChatCompletionResponse(
-        model=model,
+        model=_actual_model(engine, model),
         choices=[
             Choice(
                 message=choice_msg,
@@ -698,6 +725,9 @@ def _handle_agent(
             agent._max_tokens = req.max_tokens
         if has_temperature and req.temperature is not None:
             agent._temperature = req.temperature
+        router = _fallback_router(getattr(agent, "_engine", None))
+        if router is not None:
+            router.reset_active_model()
         try:
             if trace_store is not None:
                 from openjarvis.traces.collector import TraceCollector
@@ -738,7 +768,7 @@ def _handle_agent(
             audio_meta = AudioMeta(url="/api/digest/audio")
 
     return ChatCompletionResponse(
-        model=model,
+        model=_actual_model(getattr(agent, "_engine", None), model),
         choices=[
             Choice(
                 message=ChoiceMessage(
@@ -853,7 +883,7 @@ async def _handle_agent_stream(
         if content:
             content_chunk = ChatCompletionChunk(
                 id=chunk_id,
-                model=model,
+                model=response.model,
                 choices=[StreamChoice(delta=DeltaMessage(content=content))],
             )
             yield f"data: {content_chunk.model_dump_json()}\n\n"
@@ -862,7 +892,7 @@ async def _handle_agent_stream(
 
         finish_chunk = ChatCompletionChunk(
             id=chunk_id,
-            model=model,
+            model=response.model,
             choices=[
                 StreamChoice(delta=DeltaMessage(), finish_reason="stop"),
             ],
@@ -927,6 +957,10 @@ async def _handle_stream_tools(
 
     async def generate():
         full_content = ""
+        actual_model = model
+        fallback_router = _fallback_router(engine)
+        if fallback_router is not None:
+            fallback_router.reset_active_model()
         # Send the role chunk first (OpenAI convention).
         first_chunk = ChatCompletionChunk(
             id=chunk_id,
@@ -944,18 +978,19 @@ async def _handle_stream_tools(
                 max_tokens=req.max_tokens,
                 tools=req.tools,
             ):
+                actual_model = _actual_model(engine, model)
                 if sc.content:
                     full_content += sc.content
                     content_chunk = ChatCompletionChunk(
                         id=chunk_id,
-                        model=model,
+                        model=actual_model,
                         choices=[StreamChoice(delta=DeltaMessage(content=sc.content))],
                     )
                     yield f"data: {content_chunk.model_dump_json()}\n\n"
                 if sc.tool_calls:
                     tc_chunk = ChatCompletionChunk(
                         id=chunk_id,
-                        model=model,
+                        model=actual_model,
                         choices=[
                             StreamChoice(delta=DeltaMessage(tool_calls=sc.tool_calls))
                         ],
@@ -991,14 +1026,16 @@ async def _handle_stream_tools(
 
         finish_data = ChatCompletionChunk(
             id=chunk_id,
-            model=model,
+            model=actual_model,
             choices=[StreamChoice(delta=DeltaMessage(), finish_reason=finish_reason)],
         )
         finish_dict = _json.loads(finish_data.model_dump_json())
         # Tag the finish chunk with the engine label, matching _handle_stream
         # so UI/telemetry consumers see the same field on the tools path.
         finish_dict.setdefault("telemetry", {})
-        finish_dict["telemetry"]["engine"] = telemetry_engine
+        finish_dict["telemetry"]["engine"] = (
+            _engine_key_for_model(engine, actual_model) or telemetry_engine
+        )
         if complexity_info is not None:
             finish_dict["complexity"] = complexity_info.model_dump()
         yield f"data: {_json.dumps(finish_dict)}\n\n"
@@ -1054,7 +1091,12 @@ async def _handle_stream(
 
     # Route directly to the right backend — bypasses engine routing entirely
     # so broken MultiEngine state can never misdirect requests.
-    use_cloud = await asyncio.to_thread(_uses_direct_cloud_router, engine, model)
+    fallback_router = _fallback_router(engine)
+    use_fallback_router = fallback_router is not None and fallback_router.uses_fallbacks(model)
+    use_cloud = (
+        False if use_fallback_router
+        else await asyncio.to_thread(_uses_direct_cloud_router, engine, model)
+    )
     telemetry_engine = (
         "cloud" if use_cloud else (_engine_key_for_model(engine, model) or "ollama")
     )
@@ -1062,6 +1104,9 @@ async def _handle_stream(
     async def generate():
         started_at = time.time()
         full_content = ""
+        actual_model = model
+        if fallback_router is not None:
+            fallback_router.reset_active_model()
         # Start with the configured route, then correct it below if the
         # MultiEngine safety path deliberately bypasses that route.
         actual_telemetry_engine = telemetry_engine
@@ -1099,7 +1144,7 @@ async def _handle_stream(
                     from openjarvis.engine.multi import MultiEngine
 
                     _inner = getattr(engine, "_inner", engine)
-                    if isinstance(_inner, MultiEngine):
+                    if isinstance(_inner, MultiEngine) and not use_fallback_router:
                         _routed = _inner._engine_for(model)
                         if _routed is not None and getattr(_routed, "is_cloud", False):
                             _use_local_fallback = True
@@ -1119,10 +1164,15 @@ async def _handle_stream(
                         max_tokens=req.max_tokens,
                     )
             async for token in token_iter:
+                actual_model = _actual_model(engine, model)
+                if use_fallback_router:
+                    actual_telemetry_engine = (
+                        _engine_key_for_model(engine, actual_model) or telemetry_engine
+                    )
                 full_content += token
                 chunk = ChatCompletionChunk(
                     id=chunk_id,
-                    model=model,
+                    model=actual_model,
                     choices=[
                         StreamChoice(
                             delta=DeltaMessage(content=token),
@@ -1142,7 +1192,7 @@ async def _handle_stream(
             )
             error_chunk = ChatCompletionChunk(
                 id=chunk_id,
-                model=model,
+                model=actual_model,
                 choices=[
                     StreamChoice(
                         delta=DeltaMessage(
@@ -1166,7 +1216,7 @@ async def _handle_stream(
                 trace_store,
                 query=query_text,
                 result=full_content,
-                model=model,
+                model=actual_model,
                 engine=actual_telemetry_engine,
                 started_at=started_at,
                 ended_at=time.time(),
@@ -1186,7 +1236,7 @@ async def _handle_stream(
 
         finish_data = ChatCompletionChunk(
             id=chunk_id,
-            model=model,
+            model=actual_model,
             choices=[
                 StreamChoice(
                     delta=DeltaMessage(),

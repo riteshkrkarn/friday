@@ -4,13 +4,37 @@ from __future__ import annotations
 
 import logging
 from collections.abc import AsyncIterator, Sequence
+from contextvars import ContextVar
 from typing import Any, Dict, List
 
+import httpx
+
 from openjarvis.core.types import Message
-from openjarvis.engine._base import InferenceEngine
+from openjarvis.engine._base import (
+    EngineConnectionError,
+    EngineContextLengthError,
+    InferenceEngine,
+)
 from openjarvis.engine._stubs import StreamChunk
 
 logger = logging.getLogger(__name__)
+
+
+def _can_retry(exc: Exception) -> bool:
+    """Retry only provider availability failures, never prompt/guardrail errors."""
+    if isinstance(exc, EngineContextLengthError) or getattr(
+        exc, "is_context_length_error", False
+    ):
+        return False
+    status = getattr(exc, "status_code", None) or getattr(
+        getattr(exc, "response", None), "status_code", None
+    )
+    if isinstance(status, int):
+        return status in (404, 408, 429) or 500 <= status < 600
+    return isinstance(
+        exc,
+        (EngineConnectionError, httpx.TransportError, ConnectionError, TimeoutError),
+    ) or type(exc).__name__ in ("APIConnectionError", "APITimeoutError")
 
 
 class MultiEngine(InferenceEngine):
@@ -23,11 +47,57 @@ class MultiEngine(InferenceEngine):
 
     engine_id = "multi"
 
-    def __init__(self, engines: list[tuple[str, InferenceEngine]]) -> None:
+    def __init__(
+        self,
+        engines: list[tuple[str, InferenceEngine]],
+        *,
+        fallbacks: list[tuple[str, str]] | None = None,
+    ) -> None:
         self._engines = engines
+        self._fallbacks = list(fallbacks or [])
+        self._active_model: ContextVar[str] = ContextVar(
+            f"multi_engine_model_{id(self)}", default=""
+        )
         self._model_map: Dict[str, InferenceEngine] = {}
         self._model_key_map: Dict[str, str] = {}
         self._refresh_map()
+
+    def uses_fallbacks(self, model: str) -> bool:
+        return any(name == model for name, _ in self._fallbacks)
+
+    def active_model(self) -> str:
+        """Return the model used by the latest call in this request context."""
+        return self._active_model.get()
+
+    def reset_active_model(self) -> None:
+        self._active_model.set("")
+
+    def _routes(self, model: str) -> list[tuple[str, InferenceEngine]]:
+        """Resolve the requested model, then only explicitly configured fallbacks."""
+        routes: list[tuple[str, InferenceEngine]] = []
+        try:
+            routes.append((model, self._engine_for(model)))
+        except ValueError:
+            if not self.uses_fallbacks(model):
+                raise
+        if self.uses_fallbacks(model):
+            start = next(
+                i for i, (name, _) in enumerate(self._fallbacks) if name == model
+            )
+            seen = {model} if routes else set()
+            for name, key in self._fallbacks[start:]:
+                if name in seen:
+                    continue
+                candidate = next(
+                    (engine for k, engine in self._engines if k == key), None
+                )
+                if candidate is None or not candidate.can_serve(name):
+                    continue
+                routes.append((name, candidate))
+                seen.add(name)
+        if not routes:
+            raise EngineConnectionError(f"No configured engine can serve {model!r}")
+        return routes
 
     def _refresh_map(self) -> None:
         model_map: Dict[str, InferenceEngine] = {}
@@ -97,15 +167,29 @@ class MultiEngine(InferenceEngine):
         max_tokens: int = 1024,
         **kwargs: Any,
     ) -> Dict[str, Any]:
-        engine = self._engine_for(model)
-        logger.info("[MULTI] Routing generate model=%s -> engine=%s", model, type(engine).__name__)
-        return engine.generate(
-            messages,
-            model=model,
-            temperature=temperature,
-            max_tokens=max_tokens,
-            **kwargs,
-        )
+        routes = self._routes(model)
+        for index, (candidate, engine) in enumerate(routes):
+            self._active_model.set(candidate)
+            try:
+                result = engine.generate(
+                    messages,
+                    model=candidate,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    **kwargs,
+                )
+                if self.uses_fallbacks(model):
+                    result["model"] = candidate
+                return result
+            except Exception as exc:
+                if index == len(routes) - 1 or not _can_retry(exc):
+                    raise
+                logger.warning(
+                    "Model %s failed; trying configured fallback %s",
+                    candidate,
+                    routes[index + 1][0],
+                )
+        raise AssertionError("unreachable")
 
     async def stream(
         self,
@@ -116,16 +200,29 @@ class MultiEngine(InferenceEngine):
         max_tokens: int = 1024,
         **kwargs: Any,
     ) -> AsyncIterator[str]:
-        engine = self._engine_for(model)
-        logger.info("[MULTI] Routing stream model=%s -> engine=%s", model, type(engine).__name__)
-        async for token in engine.stream(
-            messages,
-            model=model,
-            temperature=temperature,
-            max_tokens=max_tokens,
-            **kwargs,
-        ):
-            yield token
+        routes = self._routes(model)
+        for index, (candidate, engine) in enumerate(routes):
+            self._active_model.set(candidate)
+            emitted = False
+            try:
+                async for token in engine.stream(
+                    messages,
+                    model=candidate,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    **kwargs,
+                ):
+                    emitted = True
+                    yield token
+                return
+            except Exception as exc:
+                if emitted or index == len(routes) - 1 or not _can_retry(exc):
+                    raise
+                logger.warning(
+                    "Model %s failed; trying configured fallback %s",
+                    candidate,
+                    routes[index + 1][0],
+                )
 
     async def stream_full(
         self,
@@ -135,9 +232,25 @@ class MultiEngine(InferenceEngine):
         **kwargs: Any,
     ) -> AsyncIterator["StreamChunk"]:
         """Delegate stream_full() to the engine that owns the model."""
-        engine = self._engine_for(model)
-        async for chunk in engine.stream_full(messages, model=model, **kwargs):
-            yield chunk
+        routes = self._routes(model)
+        for index, (candidate, engine) in enumerate(routes):
+            self._active_model.set(candidate)
+            emitted = False
+            try:
+                async for chunk in engine.stream_full(
+                    messages, model=candidate, **kwargs
+                ):
+                    emitted = True
+                    yield chunk
+                return
+            except Exception as exc:
+                if emitted or index == len(routes) - 1 or not _can_retry(exc):
+                    raise
+                logger.warning(
+                    "Model %s failed; trying configured fallback %s",
+                    candidate,
+                    routes[index + 1][0],
+                )
 
     def list_models(self) -> List[str]:
         self._refresh_map()
