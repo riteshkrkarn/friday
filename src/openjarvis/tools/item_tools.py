@@ -45,6 +45,13 @@ class ItemStoreTool(BaseTool):
                         ],
                         "description": "Operation to perform.",
                     },
+                    "allow_duplicate": {
+                        "type": "boolean",
+                        "description": (
+                            "Set true only when the user explicitly wants another "
+                            "identical item in this same request."
+                        ),
+                    },
                     "id": {"type": "string", "description": "Item ID (for get/update/delete)."},
                     "title": {"type": "string", "description": "Item title."},
                     "item_type": {

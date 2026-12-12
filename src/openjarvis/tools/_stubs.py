@@ -212,6 +212,10 @@ class ToolExecutor:
         self._agent_id = agent_id
         self._boundary_guard = boundary_guard
         self._rate_limiter = rate_limiter
+        # Protect repeated item creates within one agent run, including
+        # simultaneous tool calls and calls whose outcome timed out.
+        self._item_create_lock = threading.RLock()
+        self._item_create_results: Dict[str, ToolResult] = {}
         # Running taint accumulated across this executor's tool calls. Data
         # detected as PII/secret in one tool's output taints every later call,
         # so a sink-policy violation (e.g. secret -> http_request) is caught
@@ -235,6 +239,8 @@ class ToolExecutor:
 
     def begin_session(self, content: List[str] | None = None) -> None:
         """Reset taint for one conversation and seed it from its history."""
+        with self._item_create_lock:
+            self._item_create_results.clear()
         try:
             from openjarvis.security.taint import TaintSet, auto_detect_taint
 
@@ -250,6 +256,39 @@ class ToolExecutor:
 
     def execute(self, tool_call: ToolCall) -> ToolResult:
         """Parse arguments, dispatch to tool, measure latency, emit events."""
+        if tool_call.name == "item_store":
+            try:
+                params = json.loads(tool_call.arguments) if tool_call.arguments else {}
+            except (TypeError, ValueError):
+                params = {}
+            if (
+                isinstance(params, dict)
+                and str(params.get("action", "")).strip().lower() == "add"
+                and params.get("allow_duplicate") is not True
+            ):
+                key = json.dumps(
+                    {
+                        "title": str(params.get("title", "")).strip(),
+                        "item_type": str(params.get("item_type", "task")).strip().lower(),
+                        "due_date": params.get("due_date") or None,
+                        "status": str(params.get("status", "open")).strip().lower(),
+                        "needs_update": params.get("needs_update"),
+                        "notes": str(params.get("notes", "") or "").strip(),
+                    },
+                    sort_keys=True,
+                    ensure_ascii=False,
+                )
+                with self._item_create_lock:
+                    if key in self._item_create_results:
+                        return self._item_create_results[key]
+                    result = self._execute(tool_call)
+                    if result.success or result.metadata.get("outcome_unknown"):
+                        self._item_create_results[key] = result
+                    return result
+        return self._execute(tool_call)
+
+    def _execute(self, tool_call: ToolCall) -> ToolResult:
+        """Execute one uncached tool call."""
         tool = self._tools.get(tool_call.name)
         if tool is None:
             return ToolResult(
@@ -462,6 +501,7 @@ class ToolExecutor:
                 tool_name=tool_call.name,
                 content=(f"Tool '{tool_call.name}' timed out after {timeout:.0f}s."),
                 success=False,
+                metadata={"outcome_unknown": True},
             )
         except Exception as exc:
             result = ToolResult(

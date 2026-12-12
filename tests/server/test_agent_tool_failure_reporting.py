@@ -62,3 +62,38 @@ def test_agent_chat_checks_item_tool_results(tmp_path, agent_cls, stream, valid_
         assert "Saved successfully." not in response.text
         assert "could not confirm" in response.text
         assert "item_store" in response.text
+
+
+@pytest.mark.parametrize("agent_cls", [NativeOpenHandsAgent, OrchestratorAgent])
+@pytest.mark.parametrize("stream", [False, True])
+def test_repeated_agent_creates_make_one_item(tmp_path, agent_cls, stream):
+    db_path = str(tmp_path / "items.db")
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    arguments = json.dumps({"action": "add", "title": "Demo", "item_type": "task"})
+    calls = [
+        {"id": "call-1", "name": "item_store", "arguments": arguments},
+        {"id": "call-2", "name": "item_store", "arguments": arguments},
+    ]
+    engine.generate.side_effect = [
+        {"content": "", "tool_calls": calls, "usage": {}},
+        {"content": "Saved.", "tool_calls": [], "usage": {}},
+    ]
+    config = JarvisConfig()
+    config.capture.enabled = False
+    config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    agent = agent_cls(engine, "test-model", tools=[ItemStoreTool(db_path)])
+    app = create_app(engine, "test-model", agent=agent, config=config)
+    with TestClient(app) as client:
+        response = client.post(
+            "/v1/chat/completions",
+            json={
+                "model": "test-model",
+                "messages": [{"role": "user", "content": "Save my task."}],
+                "stream": stream,
+            },
+        )
+    assert response.status_code == 200
+    with ItemStore(db_path) as store:
+        assert len(store.list_items()) == 1
