@@ -45,8 +45,10 @@ GROQ_API_KEY=gsk_...
 
 ### 2. Start the Backend
 ```powershell
+$env:OPENJARVIS_CONFIG = Join-Path (Get-Location) 'configs\openjarvis\config.toml'
 uv run --extra server jarvis serve
 ```
+This selects Friday's checked-in configuration for the current PowerShell session. Omit the environment variable to use your existing OpenJarvis configuration instead.
 By default, the API server starts on `http://127.0.0.1:8005` with live request and engine telemetry logs. The active configuration or `--port` can override this.
 
 ### 3. Start the Frontend (Dev Mode)
