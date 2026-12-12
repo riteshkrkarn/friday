@@ -30,30 +30,37 @@ export async function* streamChat(
   const reader = response.body!.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
+  let currentEvent: string | undefined;
+  let dataLines: string[] = [];
 
   try {
     while (true) {
       const { done, value } = await reader.read();
-      if (done) break;
-
-      buffer += decoder.decode(value, { stream: true });
+      buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
       const lines = buffer.split('\n');
       buffer = lines.pop() || '';
+      if (done) {
+        if (buffer) lines.push(buffer);
+        lines.push('');
+      }
 
-      let currentEvent: string | undefined;
-
-      for (const line of lines) {
-        if (line.startsWith('event: ')) {
-          currentEvent = line.slice(7).trim();
-        } else if (line.startsWith('data: ')) {
-          const data = line.slice(6);
-          if (data === '[DONE]') return;
-          yield { event: currentEvent, data };
+      for (const rawLine of lines) {
+        const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
+        if (line === '') {
+          if (dataLines.length) {
+            const data = dataLines.join('\n');
+            if (data === '[DONE]') return;
+            yield { event: currentEvent, data };
+          }
           currentEvent = undefined;
-        } else if (line.trim() === '') {
-          currentEvent = undefined;
+          dataLines = [];
+        } else if (line.startsWith('event:')) {
+          currentEvent = line.slice(6).replace(/^ /, '');
+        } else if (line.startsWith('data:')) {
+          dataLines.push(line.slice(5).replace(/^ /, ''));
         }
       }
+      if (done) break;
     }
   } finally {
     reader.releaseLock();

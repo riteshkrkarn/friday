@@ -1,0 +1,54 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('./api', () => ({
+  getBase: () => '',
+  authHeaders: (headers: Record<string, string>) => headers,
+}));
+vi.mock('./timezone', () => ({ timeZoneHeaders: () => ({}) }));
+
+import { streamChat } from './sse';
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('chat event stream', () => {
+  it('retains event names and data when a frame crosses network chunks', async () => {
+    const encoder = new TextEncoder();
+    const chunks = [
+      'event: tool_call_',
+      'end\r\ndata: {"success":',
+      'true}\r\n\r\nevent: tool_result\ndata: first\ndata: second\n\n',
+      'data: [DONE]\n\n',
+    ];
+    const body = new ReadableStream({
+      start(controller) {
+        chunks.forEach((chunk) => controller.enqueue(encoder.encode(chunk)));
+        controller.close();
+      },
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status: 200 })));
+    const events = [];
+    for await (const event of streamChat({ model: 'test', messages: [], stream: true })) {
+      events.push(event);
+    }
+    expect(events).toEqual([
+      { event: 'tool_call_end', data: '{"success":true}' },
+      { event: 'tool_result', data: 'first\nsecond' },
+    ]);
+  });
+
+  it('dispatches the last frame when the stream closes without a blank line', async () => {
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('event: tool_result\ndata: done'));
+        controller.close();
+      },
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status: 200 })));
+    const events = [];
+    for await (const event of streamChat({ model: 'test', messages: [], stream: true })) {
+      events.push(event);
+    }
+    expect(events).toEqual([{ event: 'tool_result', data: 'done' }]);
+  });
+});
