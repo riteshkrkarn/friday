@@ -30,6 +30,7 @@ from openjarvis.server.models import (
     ModelListResponse,
     ModelObject,
     StreamChoice,
+    ToolOutcome,
     UsageInfo,
 )
 
@@ -842,6 +843,17 @@ def _handle_agent(
         ],
         usage=usage,
         complexity=complexity_info,
+        tool_outcomes=[
+            ToolOutcome(
+                tool=item.tool_name,
+                status=(
+                    "unknown" if item.metadata.get("outcome_unknown")
+                    else "success" if item.success else "failure"
+                ),
+                reused=bool(item.metadata.get("deduplicated")),
+            )
+            for item in result.tool_results
+        ],
     )
 
 
@@ -939,6 +951,9 @@ async def _handle_agent_stream(
             yield f"data: {error_chunk.model_dump_json()}\n\n"
             yield "data: [DONE]\n\n"
             return
+
+        for outcome in response.tool_outcomes or []:
+            yield f"event: tool_result\ndata: {outcome.model_dump_json()}\n\n"
 
         content = _response_content(response)
         if content:

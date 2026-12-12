@@ -430,6 +430,27 @@ export function InputArea() {
               message: `Calling ${data.tool}(${serializeToolCallArguments(data.arguments)})`,
             });
           } catch {}
+        } else if (eventName === 'tool_result') {
+          try {
+            const data = JSON.parse(sseEvent.data);
+            if (typeof data.tool !== 'string' || !['success', 'failure', 'unknown'].includes(data.status)) {
+              continue;
+            }
+            const tc: ToolCallInfo = {
+              id: generateId(),
+              tool: data.tool,
+              arguments: '',
+              status: data.status === 'success' ? 'success' : 'error',
+              result: data.status === 'unknown'
+                ? 'The action timed out. Its final outcome is unknown.'
+                : data.reused
+                  ? 'Reused an earlier result; no new action was performed.'
+                  : data.status === 'failure' ? 'The tool reported a problem.' : undefined,
+            };
+            toolCalls.push(tc);
+            setStreamState({ phase: 'Generating...', activeToolCalls: [...toolCalls] });
+            updateLastAssistant(convId, accumulatedContent, [...toolCalls]);
+          } catch {}
         } else if (eventName === 'tool_call_end') {
           try {
             const data = JSON.parse(sseEvent.data);

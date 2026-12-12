@@ -64,6 +64,12 @@ class ComplexityInfo(BaseModel):
     suggested_max_tokens: int
 
 
+class ToolOutcome(BaseModel):
+    tool: str
+    status: str
+    reused: bool = False
+
+
 class ChatCompletionResponse(BaseModel):
     id: str = Field(default_factory=lambda: f"chatcmpl-{uuid.uuid4().hex[:12]}")
     object: str = "chat.completion"
@@ -72,6 +78,7 @@ class ChatCompletionResponse(BaseModel):
     choices: List[Choice] = Field(default_factory=list)
     usage: UsageInfo = Field(default_factory=UsageInfo)
     complexity: Optional[ComplexityInfo] = None
+    tool_outcomes: Optional[List[ToolOutcome]] = None
 
 
 # ---------------------------------------------------------------------------

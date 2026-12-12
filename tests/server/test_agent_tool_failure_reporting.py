@@ -63,6 +63,19 @@ def test_agent_chat_checks_item_tool_results(tmp_path, agent_cls, stream, valid_
         assert "could not confirm" in response.text
         assert "item_store" in response.text
         assert "Due date must be a valid date" in response.text
+    if stream:
+        outcome_lines = [
+            line.removeprefix("data: ") for line in response.text.splitlines()
+            if line.startswith('data: {"tool"')
+        ]
+        outcomes = [json.loads(line) for line in outcome_lines]
+    else:
+        outcomes = response.json()["tool_outcomes"]
+    assert outcomes == [{
+        "tool": "item_store",
+        "status": "success" if valid_date else "failure",
+        "reused": False,
+    }]
 
 
 @pytest.mark.parametrize("agent_cls", [NativeOpenHandsAgent, OrchestratorAgent])
@@ -98,3 +111,12 @@ def test_repeated_agent_creates_make_one_item(tmp_path, agent_cls, stream):
     assert response.status_code == 200
     with ItemStore(db_path) as store:
         assert len(store.list_items()) == 1
+    if stream:
+        outcomes = [
+            json.loads(line.removeprefix("data: "))
+            for line in response.text.splitlines()
+            if line.startswith('data: {"tool"')
+        ]
+    else:
+        outcomes = response.json()["tool_outcomes"]
+    assert sorted(outcome["reused"] for outcome in outcomes) == [False, True]
