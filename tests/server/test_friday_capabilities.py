@@ -90,3 +90,29 @@ def test_caller_system_prompt_is_preserved():
     assert response.status_code == 200
     prompt = engine.generate.call_args.args[0][0].text
     assert prompt == "Custom instructions"
+
+
+def test_capability_status_tracks_service_lifecycle(tmp_path):
+    from openjarvis.reminders.scheduler import DailyReminderScheduler
+    from openjarvis.server.capabilities import capability_snapshot
+
+    engine = MagicMock()
+    app = create_app(engine, "test-model", config=JarvisConfig())
+    scheduler = DailyReminderScheduler(db_path=str(tmp_path / "items.db"))
+    memory = MagicMock()
+    memory.is_running = False
+    app.state.friday_reminder_scheduler = scheduler
+    app.state.memory_service = memory
+
+    before = capability_snapshot(app)["features"]
+    assert before["daily_reminders_running"] is False
+    assert before["automatic_memory_enabled"] is False
+    scheduler.start()
+    try:
+        memory.is_running = True
+        running = capability_snapshot(app)["features"]
+        assert running["daily_reminders_running"] is True
+        assert running["automatic_memory_enabled"] is True
+    finally:
+        scheduler.stop()
+    assert capability_snapshot(app)["features"]["daily_reminders_running"] is False

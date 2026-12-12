@@ -33,8 +33,8 @@ def capability_snapshot(app: Any, *, use_agent: bool = True) -> dict:
             "voice_capture": bool(
                 getattr(state, "friday_capture_status", {}).get("active", False)
             ),
-            "daily_reminders_running": (
-                getattr(state, "friday_reminder_scheduler", None) is not None
+            "daily_reminders_running": bool(
+                getattr(getattr(state, "friday_reminder_scheduler", None), "is_running", False)
             ),
             "memory_recall_enabled": bool(
                 getattr(memory, "context_from_memory", False)
@@ -43,8 +43,8 @@ def capability_snapshot(app: Any, *, use_agent: bool = True) -> dict:
                     or getattr(state, "memory_service", None) is not None
                 )
             ),
-            "automatic_memory_enabled": (
-                getattr(state, "memory_service", None) is not None
+            "automatic_memory_enabled": bool(
+                getattr(getattr(state, "memory_service", None), "is_running", False)
             ),
         },
     }

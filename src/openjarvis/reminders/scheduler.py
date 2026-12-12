@@ -51,6 +51,11 @@ class DailyReminderScheduler:
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
 
+    @property
+    def is_running(self) -> bool:
+        """Whether the background reminder loop can still run."""
+        return bool(self._thread and self._thread.is_alive() and not self._stop.is_set())
+
     def _claim(self, job: str, day: str, now: datetime) -> Optional[str]:
         """Claim a run atomically, recovering claims abandoned by a crash."""
         Path(self._db_path).parent.mkdir(parents=True, exist_ok=True)
