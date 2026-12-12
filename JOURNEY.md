@@ -65,3 +65,9 @@ The owner's fuller vision for Friday's personality, independence, memory, and ro
 ## Maintaining this record
 
 Add short dated updates when the product direction changes or a meaningful milestone is completed. Distinguish implemented behavior, tested behavior, limitations, and proposals. Link to commits, plans, or tests where they help explain a decision.
+
+### 12 December 2026 — identity and capability awareness
+
+The native agent now receives Friday's identity, profile, and time context alongside its tool instructions. The server supplies a runtime capability summary to ordinary chat and exposes the same status at `/v1/capabilities`. It distinguishes chat tools from product features elsewhere and reports the running state of memory and reminder services. The native agent no longer fetches a link through web search when that tool is absent.
+
+The changes were checked with mocked-provider tests, including streaming and non-streaming requests. The full isolated architecture baseline passed 386 tests before the final service-status correction, which passed its own focused tests. Live model answers and the packaged desktop application still need end-to-end verification. Capability information depends on the active server and configuration, and enabled tools may still require credentials or permissions.
