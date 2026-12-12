@@ -212,7 +212,7 @@ class NIMEngine(InferenceEngine):
                 f"NIM engine not reachable at {self._host}"
             ) from exc
         except httpx.HTTPStatusError as exc:
-            logger.error("[NIM] Stream HTTP error %s for model=%s after %.2fs: %s", exc.response.status_code, model, time.time() - t0, exc.response.text[:200])
+            logger.error("[NIM] Stream HTTP error %s for model=%s after %.2fs", exc.response.status_code, model, time.time() - t0)
             if exc.response.status_code in (502, 503, 504):
                 raise EngineConnectionError(
                     f"NIM engine at {self._host} returned {exc.response.status_code}"
@@ -286,7 +286,7 @@ class NIMEngine(InferenceEngine):
                 f"NIM engine not reachable at {self._host}"
             ) from exc
         except httpx.HTTPStatusError as exc:
-            logger.error("[NIM] stream_full HTTP error %s for model=%s after %.2fs: %s", exc.response.status_code, model, time.time() - t0, exc.response.text[:200])
+            logger.error("[NIM] stream_full HTTP error %s for model=%s after %.2fs", exc.response.status_code, model, time.time() - t0)
             if exc.response.status_code in (502, 503, 504):
                 raise EngineConnectionError(
                     f"NIM engine at {self._host} returned {exc.response.status_code}"

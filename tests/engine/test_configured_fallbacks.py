@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from openjarvis.engine._base import EngineConnectionError
 from openjarvis.engine._stubs import InferenceEngine, StreamChunk
 from openjarvis.engine.multi import MultiEngine
+from openjarvis.engine.nim import NIMEngine
 from openjarvis.server.app import create_app
 
 
@@ -96,6 +97,38 @@ async def test_rich_stream_uses_fallback(engines):
     chunks = [chunk async for chunk in router.stream_full([], model="nim-model")]
     assert chunks[0].content == "fallback answer"
     assert fallback.calls == ["groq/model"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["stream", "stream_full"])
+@pytest.mark.parametrize("status", [400, 429, 503])
+async def test_nim_stream_errors_route_to_fallback_only_when_retryable(
+    respx_mock, monkeypatch, method, status
+):
+    respx_mock.post("https://nim.test/v1/chat/completions").mock(
+        return_value=httpx.Response(status)
+    )
+    primary = NIMEngine(host="https://nim.test")
+    monkeypatch.setattr(primary, "list_models", lambda: ["nim-model"])
+    fallback = FakeEngine("groq/model")
+    router = MultiEngine(
+        [("nim", primary), ("cloud", fallback)],
+        fallbacks=[("nim-model", "nim"), ("groq/model", "cloud")],
+    )
+    try:
+        if status == 400:
+            with pytest.raises(httpx.HTTPStatusError) as error:
+                _ = [chunk async for chunk in getattr(router, method)([], model="nim-model")]
+            assert error.value.response.status_code == 400
+            assert not fallback.calls
+        else:
+            chunks = [chunk async for chunk in getattr(router, method)([], model="nim-model")]
+            content = chunks[0] if method == "stream" else chunks[0].content
+            assert content == "fallback answer"
+            assert fallback.calls == ["groq/model"]
+            assert router.active_model() == "groq/model"
+    finally:
+        primary.close()
 
 
 def test_chat_api_reports_fallback_model_in_stream(engines):
