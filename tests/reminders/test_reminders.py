@@ -65,9 +65,9 @@ def test_deliver_reminder_order_and_fallbacks(stores):
 
     call_order = []
     email_ch = MagicMock()
-    email_ch.send_message.side_effect = lambda *a, **kw: call_order.append("email")
+    email_ch.send.side_effect = lambda *a, **kw: call_order.append("email") or True
     tg_ch = MagicMock()
-    tg_ch.send_message.side_effect = lambda *a, **kw: call_order.append("telegram")
+    tg_ch.send.side_effect = lambda *a, **kw: call_order.append("telegram") or True
 
     digest, report = run_daily_reminders(
         store=item_store,
@@ -82,12 +82,13 @@ def test_deliver_reminder_order_and_fallbacks(stores):
     assert call_order == ["email", "telegram"]
     assert report.delivered_via == ["email", "telegram", "web"]
     assert report.web_notification_id is not None
-    email_ch.send_message.assert_called_once()
-    assert email_ch.send_message.call_args[0][0] == DEFAULT_REMINDER_EMAIL
+    email_ch.send.assert_called_once()
+    assert email_ch.send.call_args[0][0] == DEFAULT_REMINDER_EMAIL
+    assert email_ch.send.call_args.kwargs["metadata"]["subject"] == digest.subject
 
     # If email fails, Telegram and Web UI still receive the reminder
     failing_email = MagicMock()
-    failing_email.send_message.side_effect = RuntimeError("SMTP down")
+    failing_email.send.side_effect = RuntimeError("SMTP down")
     report2 = deliver_reminder(
         digest,
         telegram_chat_id="999",
@@ -97,6 +98,29 @@ def test_deliver_reminder_order_and_fallbacks(stores):
     )
     assert report2.delivered_via == ["telegram", "web"]
     assert "SMTP down" in report2.failed_channels["email"]
+
+
+def test_real_channel_contract_and_failed_delivery_are_reported(stores, monkeypatch):
+    from openjarvis.channels.email_channel import EmailChannel
+    from openjarvis.channels.telegram import TelegramChannel
+
+    item_store, web_store = stores
+    item_store.add_item("Deadline", "task", due_date="2026-11-26")
+    digest = build_reminder_digest(item_store, today=date(2026, 11, 25))
+    calls = []
+    monkeypatch.setattr(EmailChannel, "send", lambda self, *a, **kw: calls.append(("email", a, kw)) or True)
+    monkeypatch.setattr(TelegramChannel, "send", lambda self, *a, **kw: calls.append(("telegram", a, kw)) or False)
+
+    report = deliver_reminder(
+        digest,
+        email_channel=EmailChannel(smtp_host="example.invalid", username="test"),
+        telegram_channel=TelegramChannel(bot_token="test"),
+        telegram_chat_id="123",
+        web_store=web_store,
+    )
+    assert report.delivered_via == ["email", "web"]
+    assert "Telegram channel reported delivery failure" in report.failed_channels["telegram"]
+    assert [call[0] for call in calls] == ["email", "telegram"]
 
 
 def test_register_reminder_jobs_is_idempotent(tmp_path):

@@ -229,7 +229,8 @@ def deliver_reminder(
     em = email_channel if email_channel is not None else _default_email_channel()
     if em is not None and email_to:
         try:
-            em.send_message(email_to, digest.body, subject=digest.subject)
+            if not em.send(email_to, digest.body, metadata={"subject": digest.subject}):
+                raise RuntimeError("Email channel reported delivery failure")
             report.delivered_via.append("email")
         except Exception as exc:
             logger.warning("Email reminder delivery failed: %s", exc)
@@ -242,7 +243,8 @@ def deliver_reminder(
     tg = telegram_channel if telegram_channel is not None else _default_telegram_channel()
     if tg is not None and chat_id:
         try:
-            tg.send_message(chat_id, f"{digest.subject}\n\n{digest.body}")
+            if not tg.send(chat_id, f"{digest.subject}\n\n{digest.body}"):
+                raise RuntimeError("Telegram channel reported delivery failure")
             report.delivered_via.append("telegram")
         except Exception as exc:
             logger.warning("Telegram reminder delivery failed: %s", exc)
