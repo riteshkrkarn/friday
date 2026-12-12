@@ -134,3 +134,5 @@ This project is built on **[OpenJarvis](https://github.com/open-jarvis/OpenJarvi
 ## License
 
 [Apache 2.0](LICENSE)
+
+See [NOTICE](NOTICE) for attribution and [licensing preparation](docs/licensing/README.md) for the current redistribution review.
