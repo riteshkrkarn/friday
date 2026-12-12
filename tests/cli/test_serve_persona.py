@@ -43,7 +43,7 @@ def _fake_engine() -> MagicMock:
 
 @pytest.mark.parametrize(
     "agent_name",
-    ["simple", "orchestrator", "monitor_operative", "operative"],
+    ["simple", "orchestrator", "monitor_operative", "operative", "native_openhands"],
 )
 def test_serve_wires_persona_builder_into_served_agent(
     tmp_path, monkeypatch, agent_name
@@ -52,6 +52,7 @@ def test_serve_wires_persona_builder_into_served_agent(
     assembled prompt includes SOUL.md content (regression for the HTTP persona
     loss)."""
     from openjarvis.agents.monitor_operative import MonitorOperativeAgent
+    from openjarvis.agents.native_openhands import NativeOpenHandsAgent
     from openjarvis.agents.operative import OperativeAgent
     from openjarvis.agents.orchestrator import OrchestratorAgent
     from openjarvis.agents.simple import SimpleAgent
@@ -68,6 +69,7 @@ def test_serve_wires_persona_builder_into_served_agent(
         "orchestrator": OrchestratorAgent,
         "monitor_operative": MonitorOperativeAgent,
         "operative": OperativeAgent,
+        "native_openhands": NativeOpenHandsAgent,
     }
     if not AgentRegistry.contains(agent_name):
         AgentRegistry.register_value(agent_name, agent_classes[agent_name])

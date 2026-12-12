@@ -78,6 +78,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         capability_policy: Optional[Any] = None,
         agent_id: Optional[str] = None,
         rate_limiter: Optional[Any] = None,
+        prompt_builder: Optional[Any] = None,
     ) -> None:
         super().__init__(
             engine,
@@ -92,6 +93,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             capability_policy=capability_policy,
             agent_id=agent_id,
             rate_limiter=rate_limiter,
+            prompt_builder=prompt_builder,
         )
 
     def _expand_urls(self, text: str) -> tuple[str, bool]:
@@ -301,18 +303,14 @@ class NativeOpenHandsAgent(ToolUsingAgent):
 
         # If URL content was inlined, skip the tool loop -- just summarize directly
         if url_expanded:
-            direct_messages: list[Message] = [
-                Message(
-                    role=Role.SYSTEM,
-                    content=(
-                        "You are a helpful assistant. "
-                        "Respond directly to the user's "
-                        "request using the provided content."
-                        " Do NOT include <think> tags."
-                    ),
+            direct_messages = self._build_messages(
+                input,
+                context,
+                system_prompt=(
+                    "You are a helpful assistant. Respond directly to the user's "
+                    "request using the provided content. Do NOT include <think> tags."
                 ),
-                Message(role=Role.USER, content=input),
-            ]
+            )
             direct_messages = self._truncate_if_needed(direct_messages)
             try:
                 result = self._generate(direct_messages)
@@ -338,6 +336,16 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             )
 
         messages = self._build_messages(input, context, system_prompt=system_prompt)
+        if self._prompt_builder is not None:
+            # The shared builder supplies Friday's identity and persona, while
+            # this agent still needs its CodeAct format and tool descriptions.
+            if messages and messages[0].role == Role.SYSTEM:
+                messages[0] = Message(
+                    role=Role.SYSTEM,
+                    content=f"{messages[0].text}\n\n{system_prompt}",
+                )
+            else:
+                messages.insert(0, Message(role=Role.SYSTEM, content=system_prompt))
 
         # Inject few-shot exemplars before the user input
         for ex in load_few_shot_exemplars("native_openhands"):
