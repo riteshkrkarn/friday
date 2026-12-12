@@ -61,6 +61,26 @@ def _to_messages(chat_messages) -> list[Message]:
     return messages
 
 
+def _verified_agent_content(result) -> str:
+    """Do not relay an unverified success claim after a tool reports failure."""
+    failures = [item for item in result.tool_results if not item.success]
+    if not failures:
+        return result.content
+
+    names = sorted({item.tool_name or "unknown tool" for item in failures})
+    successful = sum(1 for item in result.tool_results if item.success)
+    message = (
+        "I could not confirm that the request completed successfully. "
+        f"A tool reported a problem: {', '.join(names)}."
+    )
+    if successful:
+        message += (
+            " Other tool calls succeeded, but I cannot confirm whether they "
+            "resolved the problem or completed the whole request."
+        )
+    return message + " Please check the results before retrying; some actions may already have completed."
+
+
 def _ensure_identity_prompt(messages: list[Message], app_config) -> list[Message]:
     """Return one leading system message, adding identity when needed.
 
@@ -801,7 +821,7 @@ def _handle_agent(
             Choice(
                 message=ChoiceMessage(
                     role="assistant",
-                    content=result.content,
+                    content=_verified_agent_content(result),
                     audio=audio_meta,
                 ),
                 finish_reason="stop",

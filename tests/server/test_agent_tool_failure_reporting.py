@@ -1,0 +1,64 @@
+"""Agent chat must not report unverified success when tools fail."""
+
+import json
+from unittest.mock import MagicMock
+
+import pytest
+from fastapi.testclient import TestClient
+
+from openjarvis.agents.native_openhands import NativeOpenHandsAgent
+from openjarvis.agents.orchestrator import OrchestratorAgent
+from openjarvis.core.config import JarvisConfig
+from openjarvis.server.app import create_app
+from openjarvis.tools.item_store import ItemStore
+from openjarvis.tools.item_tools import ItemStoreTool
+
+
+@pytest.mark.parametrize("agent_cls", [NativeOpenHandsAgent, OrchestratorAgent])
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("valid_date", [False, True])
+def test_agent_chat_checks_item_tool_results(tmp_path, agent_cls, stream, valid_date):
+    db_path = str(tmp_path / "items.db")
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.side_effect = [
+        {
+            "content": "",
+            "tool_calls": [{
+                "id": "call-1",
+                "name": "item_store",
+                "arguments": json.dumps({
+                    "action": "add",
+                    "title": "Demo",
+                    "item_type": "task",
+                    "due_date": "2030-01-02" if valid_date else "invalid",
+                }),
+            }],
+            "usage": {},
+        },
+        {"content": "Saved successfully.", "tool_calls": [], "usage": {}},
+    ]
+    config = JarvisConfig()
+    config.capture.enabled = False
+    config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    agent = agent_cls(engine, "test-model", tools=[ItemStoreTool(db_path)])
+    app = create_app(engine, "test-model", agent=agent, config=config)
+    with TestClient(app) as client:
+        response = client.post(
+            "/v1/chat/completions",
+            json={
+                "model": "test-model",
+                "messages": [{"role": "user", "content": "Save my task."}],
+                "stream": stream,
+            },
+        )
+    assert response.status_code == 200
+    with ItemStore(db_path) as store:
+        assert len(store.list_items()) == int(valid_date)
+    if valid_date:
+        assert "Saved successfully." in response.text
+    else:
+        assert "Saved successfully." not in response.text
+        assert "could not confirm" in response.text
+        assert "item_store" in response.text
