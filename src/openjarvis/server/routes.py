@@ -35,6 +35,7 @@ from openjarvis.server.models import (
 )
 
 router = APIRouter()
+_AGENT_STREAM_TIMEOUT_SECONDS = 120.0
 
 
 def _to_messages(chat_messages) -> list[Message]:
@@ -908,7 +909,7 @@ async def _handle_agent_stream(
                     trace_store=trace_store,
                     bus=bus,
                 ),
-                timeout=120.0,
+                timeout=_AGENT_STREAM_TIMEOUT_SECONDS,
             )
             logger.info("[AGENT-STREAM] Completed for model=%s in %.2fs", model, time.time() - t_stream_start)
         except asyncio.TimeoutError:
@@ -919,7 +920,11 @@ async def _handle_agent_stream(
                 choices=[
                     StreamChoice(
                         delta=DeltaMessage(
-                            content=f"Sorry, the request for model '{model}' timed out after 120 seconds. The upstream inference provider is slow or unresponsive.",
+                            content=(
+                                "The request timed out. Some actions may still be running "
+                                "or may already have completed. Check your results before "
+                                "retrying to avoid duplicates."
+                            ),
                         ),
                         finish_reason="stop",
                     )

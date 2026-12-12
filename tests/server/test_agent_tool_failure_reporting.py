@@ -1,6 +1,7 @@
 """Agent chat must not report unverified success when tools fail."""
 
 import json
+import threading
 from unittest.mock import MagicMock
 
 import pytest
@@ -120,3 +121,41 @@ def test_repeated_agent_creates_make_one_item(tmp_path, agent_cls, stream):
     else:
         outcomes = response.json()["tool_outcomes"]
     assert sorted(outcome["reused"] for outcome in outcomes) == [False, True]
+
+
+def test_stream_timeout_warns_that_actions_may_still_finish(monkeypatch):
+    from openjarvis.server import routes
+
+    monkeypatch.setattr(routes, "_AGENT_STREAM_TIMEOUT_SECONDS", 0.1)
+    started = threading.Event()
+    release = threading.Event()
+    engine = MagicMock()
+    engine.engine_id = "mock"
+
+    def delayed_response(*args, **kwargs):
+        started.set()
+        release.wait(timeout=5)
+        return {"content": "Done", "tool_calls": [], "usage": {}}
+
+    engine.generate.side_effect = delayed_response
+    config = JarvisConfig()
+    config.capture.enabled = False
+    config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool()])
+    app = create_app(engine, "test-model", agent=agent, config=config)
+    try:
+        with TestClient(app) as client:
+            response = client.post(
+                "/v1/chat/completions",
+                json={
+                    "model": "test-model",
+                    "messages": [{"role": "user", "content": "Save my task."}],
+                    "stream": True,
+                },
+            )
+            assert started.is_set()
+            assert "Some actions may still be running" in response.text
+            assert "Check your results before retrying" in response.text
+    finally:
+        release.set()
