@@ -82,6 +82,12 @@ _OPENAI_MODELS = [
     "gpt-5-mini",
     "o3-mini",
 ]
+_GROQ_MODELS = [
+    "groq/openai/gpt-oss-120b",
+    "groq/qwen/qwen3.8-27b",
+    "groq/openai/gpt-oss-20b",
+    "groq/allam-2-7b",
+]
 _ANTHROPIC_MODELS = [
     "claude-sonnet-4-20250514",
     "claude-opus-4-20250514",
@@ -799,7 +805,7 @@ class CloudEngine(InferenceEngine):
             elapsed = time.monotonic() - t0
             logger.error("[GROQ] Request failed for model=%s after %.2fs: %s", actual_model, elapsed, exc)
             raise
-        choice = resp.choices[0]
+        choice = _first_choice_or_raise(resp, provider="Groq", model=model)
         usage = resp.usage
         prompt_tokens = usage.prompt_tokens if usage else 0
         completion_tokens = usage.completion_tokens if usage else 0
@@ -817,6 +823,11 @@ class CloudEngine(InferenceEngine):
             "cost_usd": 0.0,
             "ttft": elapsed,
         }
+        if getattr(msg, "tool_calls", None):
+            result["tool_calls"] = [
+                {"id": tc.id, "name": tc.function.name, "arguments": tc.function.arguments}
+                for tc in msg.tool_calls
+            ]
         return result
 
     async def _stream_groq(
@@ -1927,6 +1938,19 @@ class CloudEngine(InferenceEngine):
                 "stream": True,
                 **kwargs,
             }
+        elif _is_groq_model(model):
+            client = self._groq_client
+            if client is None:
+                raise EngineConnectionError("Groq client not available")
+            actual_model = model.removeprefix("groq/").removeprefix("groq-")
+            create_kwargs = {
+                "model": actual_model,
+                "messages": messages_to_dicts(messages),
+                "max_tokens": max_tokens,
+                "temperature": temperature,
+                "stream": True,
+                **kwargs,
+            }
         elif _is_deepseek_model(model):
             client = self._deepseek_client
             if client is None:
@@ -2097,6 +2121,8 @@ class CloudEngine(InferenceEngine):
 
     def list_models(self) -> List[str]:
         models: List[str] = []
+        if self._groq_client is not None:
+            models.extend(_GROQ_MODELS)
         if self._openai_client is not None:
             models.extend(_OPENAI_MODELS)
         if self._anthropic_client is not None:
@@ -2170,10 +2196,15 @@ class CloudEngine(InferenceEngine):
             or self._atlascloud_client is not None
             or self._minimax_client is not None
             or self._deepseek_client is not None
+            or self._groq_client is not None
             or self._codex_client is not None
         )
 
     def close(self) -> None:
+        if self._groq_client is not None:
+            if hasattr(self._groq_client, "close"):
+                self._groq_client.close()
+            self._groq_client = None
         if self._openai_client is not None:
             if hasattr(self._openai_client, "close"):
                 self._openai_client.close()
