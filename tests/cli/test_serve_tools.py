@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from openjarvis.cli.serve import _resolve_allowed_tools, _resolve_server_cors_origins
-from openjarvis.core.config import JarvisConfig
+from openjarvis.core.config import JarvisConfig, load_config
 
 
 @pytest.mark.parametrize(
@@ -49,8 +49,18 @@ def test_agent_tools_remains_a_backward_compatible_fallback():
 def test_serve_defaults_tools_when_no_selection_is_configured():
     allowed, explicit = _resolve_allowed_tools(JarvisConfig())
 
-    assert allowed == {"think", "calculator", "web_search"}
+    assert allowed == {"think", "calculator", "web_search", "item_store"}
     assert explicit is False
+
+
+def test_friday_sample_config_exposes_item_store():
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[2] / "configs" / "openjarvis" / "config.toml"
+    allowed, explicit = _resolve_allowed_tools(load_config(path))
+
+    assert explicit is True
+    assert "item_store" in allowed
 
 
 def test_cors_environment_overrides_configured_defaults(monkeypatch):
