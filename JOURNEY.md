@@ -71,3 +71,11 @@ Add short dated updates when the product direction changes or a meaningful miles
 The native agent now receives Friday's identity, profile, and time context alongside its tool instructions. The server supplies a runtime capability summary to ordinary chat and exposes the same status at `/v1/capabilities`. It distinguishes chat tools from product features elsewhere and reports the running state of memory and reminder services. The native agent no longer fetches a link through web search when that tool is absent.
 
 The changes were checked with mocked-provider tests, including streaming and non-streaming requests. The full isolated architecture baseline passed 386 tests before the final service-status correction, which passed its own focused tests. Live model answers and the packaged desktop application still need end-to-end verification. Capability information depends on the active server and configuration, and enabled tools may still require credentials or permissions.
+
+### 13 December 2026 — more reliable actions
+
+Phase 3 began with the gap between an agent describing an action and the action actually succeeding. Agent-backed chat now reports tool failures conservatively and displays reported tool outcomes. Repeated identical item creations within one agent run are reused; the item API and Today form also support an idempotency key for retrying the same save across requests. If multiple items have the same title, chat asks for an ID before updating or deleting one.
+
+Chat now preserves streamed event names across network chunks and warns when a request is stopped, times out, fails, or ends without a completion marker. Cancellation prevents queued tools from starting, but cannot necessarily stop an action already running. These fixes were tested and committed independently. Tool outcomes are shown after the agent finishes, not as live progress.
+
+The safeguards have boundaries: the agent's in-run duplicate protection does not cover separately submitted chat requests, and a model can still claim an action without calling a tool. The Today retry key covers that form's item saves, not every capture or integration path. More work is needed for durable chat retries, live progress, broader verification, and end-to-end testing with actual cloud models and the packaged desktop app.
