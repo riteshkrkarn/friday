@@ -160,3 +160,33 @@ describe('Today item persistence', () => {
     expect(container.textContent).toContain('Submit demo');
   });
 });
+
+describe('Today brief and reminders', () => {
+  it('shows the brief supplied by the backend', async () => {
+    mockRequests();
+    await mount();
+    expect(container.textContent).toContain('Morning brief');
+    expect(container.textContent).toContain('All clear');
+  });
+
+  it('shows unread reminders and removes one only after the server confirms', async () => {
+    mockRequests();
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((path, init) => {
+      if (path === '/v1/reminders/notifications?unread_only=true') {
+        return Promise.resolve(json({ notifications: [{
+          id: 'notice-1', subject: 'Deadline today', body: 'Submit your demo', created_at: '',
+        }] }));
+      }
+      if (path === '/v1/reminders/notifications/notice-1/read' && init?.method === 'POST') {
+        return Promise.resolve(json({ id: 'notice-1', is_read: true }));
+      }
+      return base(path, init);
+    });
+    await mount();
+    expect(container.textContent).toContain('Deadline today');
+    const button = [...container.querySelectorAll('button')].find((el) => el.textContent === 'Mark read')!;
+    await act(async () => { button.click(); });
+    expect(container.textContent).not.toContain('Deadline today');
+  });
+});
