@@ -541,6 +541,17 @@ class TestTruncation:
 
 
 class TestUrlExpansion:
+    def test_url_is_not_fetched_without_web_search_tool(self, monkeypatch):
+        from openjarvis.security.runtime import execute_secured_tool
+
+        fetch = MagicMock(wraps=execute_secured_tool)
+        monkeypatch.setattr("openjarvis.security.runtime.execute_secured_tool", fetch)
+        agent = NativeOpenHandsAgent(MagicMock(), "test-model", tools=[])
+        text, expanded = agent._expand_urls("Read https://example.com/article")
+        assert text == "Read https://example.com/article"
+        assert expanded is False
+        fetch.assert_not_called()
+
     def test_no_url_returns_false(self):
         agent = NativeOpenHandsAgent(MagicMock(), "test-model")
         text, expanded = agent._expand_urls("What is 2+2?")
@@ -549,6 +560,7 @@ class TestUrlExpansion:
 
     def test_url_detected_returns_true(self, monkeypatch):
         import httpx
+        from openjarvis.tools.web_search import WebSearchTool
 
         mock_resp = MagicMock()
         mock_resp.text = "<html><body>Page content</body></html>"
@@ -556,7 +568,7 @@ class TestUrlExpansion:
         mock_resp.raise_for_status = MagicMock()
         monkeypatch.setattr(httpx.Client, "get", MagicMock(return_value=mock_resp))
 
-        agent = NativeOpenHandsAgent(MagicMock(), "test-model")
+        agent = NativeOpenHandsAgent(MagicMock(), "test-model", tools=[WebSearchTool()])
         text, expanded = agent._expand_urls("Summarize: https://example.com/article")
         assert expanded is True
         assert "Page content" in text
@@ -564,13 +576,14 @@ class TestUrlExpansion:
 
     def test_url_expansion_failure_returns_false(self, monkeypatch):
         import httpx
+        from openjarvis.tools.web_search import WebSearchTool
 
         monkeypatch.setattr(
             httpx.Client,
             "get",
             MagicMock(side_effect=Exception("Connection error")),
         )
-        agent = NativeOpenHandsAgent(MagicMock(), "test-model")
+        agent = NativeOpenHandsAgent(MagicMock(), "test-model", tools=[WebSearchTool()])
         text, expanded = agent._expand_urls("Read https://example.com/broken")
         assert expanded is False
 
@@ -581,6 +594,7 @@ class TestUrlExpansion:
 
         from openjarvis.core.events import EventBus, EventType
         from openjarvis.security.capabilities import CapabilityPolicy
+        from openjarvis.tools.web_search import WebSearchTool
 
         class _RecordingLimiter:
             def __init__(self):
@@ -600,6 +614,7 @@ class TestUrlExpansion:
         agent = NativeOpenHandsAgent(
             MagicMock(),
             "test-model",
+            tools=[WebSearchTool()],
             bus=bus,
             capability_policy=policy,
             rate_limiter=limiter,
@@ -622,6 +637,7 @@ class TestUrlExpansion:
     def test_url_expanded_uses_direct_path(self, monkeypatch):
         """When URL is expanded, agent bypasses tool loop."""
         import httpx
+        from openjarvis.tools.web_search import WebSearchTool
 
         mock_resp = MagicMock()
         mock_resp.text = "<html><body>Article text here</body></html>"
@@ -632,7 +648,7 @@ class TestUrlExpansion:
         engine = MagicMock()
         engine.engine_id = "mock"
         engine.generate.return_value = _engine_response("Summary of article.")
-        agent = NativeOpenHandsAgent(engine, "test-model")
+        agent = NativeOpenHandsAgent(engine, "test-model", tools=[WebSearchTool()])
         result = agent.run("Summarize: https://example.com/article")
         assert result.content == "Summary of article."
         assert result.turns == 1

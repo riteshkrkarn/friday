@@ -100,13 +100,17 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         if not url_match:
             return text, False
         url = url_match.group(0).rstrip(".,;)")
+        tool = next(
+            (tool for tool in self._tools if tool.spec.name == "web_search"), None
+        )
+        if tool is None:
+            return text, False
         try:
             from openjarvis.security.runtime import execute_secured_tool
-            from openjarvis.tools.web_search import WebSearchTool
 
             executor = self._executor
             result = execute_secured_tool(
-                WebSearchTool(),
+                tool,
                 {"query": url},
                 bus=getattr(executor, "_bus", None),
                 capability_policy=getattr(executor, "_capability_policy", None),
