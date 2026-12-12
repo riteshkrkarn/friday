@@ -1785,6 +1785,17 @@ class DigestConfig:
     )
 
 
+@dataclass(slots=True)
+class ReminderConfig:
+    """Friday's daily reminder schedule, in the computer's local time."""
+
+    enabled: bool = True
+    hour: int = 8
+    minute: int = 0
+    within_days: int = 2
+    poll_interval_seconds: int = 60
+
+
 @dataclass
 class JarvisConfig:
     """Top-level configuration for OpenJarvis."""
@@ -1806,6 +1817,7 @@ class JarvisConfig:
     security: SecurityConfig = field(default_factory=SecurityConfig)
     sandbox: SandboxConfig = field(default_factory=SandboxConfig)
     scheduler: SchedulerConfig = field(default_factory=SchedulerConfig)
+    reminders: ReminderConfig = field(default_factory=ReminderConfig)
     workflow: WorkflowConfig = field(default_factory=WorkflowConfig)
     sessions: SessionConfig = field(default_factory=SessionConfig)
     a2a: A2AConfig = field(default_factory=A2AConfig)
@@ -2136,6 +2148,7 @@ def load_config(path: Optional[Path] = None) -> JarvisConfig:
             "tools",
             "sandbox",
             "scheduler",
+            "reminders",
             "workflow",
             "sessions",
             "a2a",

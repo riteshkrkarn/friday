@@ -318,8 +318,32 @@ def create_app(
     # AuthMiddleware never sees WS upgrade requests). Empty = auth disabled.
     app.state.api_key = api_key
 
+    app.state.friday_reminder_scheduler = None
+
+    @app.on_event("startup")
+    async def _start_friday_reminders() -> None:
+        settings = getattr(config, "reminders", None)
+        if settings is None or not settings.enabled:
+            return
+        try:
+            from openjarvis.reminders.scheduler import DailyReminderScheduler
+
+            scheduler = DailyReminderScheduler(
+                hour=settings.hour,
+                minute=settings.minute,
+                within_days=settings.within_days,
+                poll_interval=settings.poll_interval_seconds,
+            )
+            scheduler.start()
+            app.state.friday_reminder_scheduler = scheduler
+        except Exception:
+            logger.exception("Could not start Friday reminders")
+
     @app.on_event("shutdown")
     async def _shutdown_managed_runtime() -> None:
+        reminder_scheduler = app.state.friday_reminder_scheduler
+        if reminder_scheduler is not None:
+            reminder_scheduler.stop()
         # Quiesce every producer before touching the shared MCP pool. Route
         # workers are registered under this lock, so none can slip in after
         # the snapshot. The scheduler has a two-phase stop because closing an
