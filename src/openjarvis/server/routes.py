@@ -73,6 +73,19 @@ def _verified_agent_content(result) -> str:
         "I could not confirm that the request completed successfully. "
         f"A tool reported a problem: {', '.join(names)}."
     )
+    # Report known input errors without exposing arbitrary provider or tool
+    # exception text, which may include credentials or untrusted content.
+    safe_item_errors = {
+        "Item title must not be empty",
+        "Due date must be a date in YYYY-MM-DD format",
+        "Due date must be a valid date in YYYY-MM-DD format",
+    }
+    reasons = sorted({
+        item.content for item in failures
+        if item.tool_name == "item_store" and item.content in safe_item_errors
+    })
+    if reasons:
+        message += " " + " ".join(f"{reason}." for reason in reasons)
     if successful:
         message += (
             " Other tool calls succeeded, but I cannot confirm whether they "

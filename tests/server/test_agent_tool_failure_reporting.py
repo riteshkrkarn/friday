@@ -62,6 +62,7 @@ def test_agent_chat_checks_item_tool_results(tmp_path, agent_cls, stream, valid_
         assert "Saved successfully." not in response.text
         assert "could not confirm" in response.text
         assert "item_store" in response.text
+        assert "Due date must be a valid date" in response.text
 
 
 @pytest.mark.parametrize("agent_cls", [NativeOpenHandsAgent, OrchestratorAgent])
