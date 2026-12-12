@@ -27,6 +27,13 @@ interface LearnedRule {
   state: 'pending' | 'accepted' | 'dismissed';
 }
 
+interface ReminderNotification {
+  id: string;
+  subject: string;
+  body: string;
+  created_at: string;
+}
+
 const STORAGE_ITEMS_KEY = 'friday-items-v1';
 const STORAGE_RULES_KEY = 'friday-rules-v1';
 
@@ -113,6 +120,8 @@ export function TodayPage() {
   const navigate = useNavigate();
   const [items, setItems] = useState<FridayItem[]>(loadItems);
   const [rules, setRules] = useState<LearnedRule[]>(loadRules);
+  const [notifications, setNotifications] = useState<ReminderNotification[]>([]);
+  const [notificationsError, setNotificationsError] = useState(false);
   const [filterType, setFilterType] = useState<'all' | ItemType>('all');
   const [search, setSearch] = useState('');
   const [itemsReady, setItemsReady] = useState(false);
@@ -190,6 +199,39 @@ export function TodayPage() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const refresh = async () => {
+      try {
+        const res = await apiFetch('/v1/reminders/notifications?unread_only=true');
+        if (!res.ok) throw new Error('Could not load reminders');
+        const data = await res.json();
+        if (!Array.isArray(data.notifications)) throw new Error('Invalid reminders response');
+        if (!cancelled) {
+          setNotifications(data.notifications);
+          setNotificationsError(false);
+        }
+      } catch {
+        if (!cancelled) setNotificationsError(true);
+      }
+    };
+    void refresh();
+    const timer = setInterval(refresh, 60000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, []);
+
+  const markNotificationRead = async (id: string) => {
+    try {
+      const res = await apiFetch(`/v1/reminders/notifications/${encodeURIComponent(id)}/read`, {
+        method: 'POST',
+      });
+      if (!res.ok) throw new Error('Could not update reminder');
+      setNotifications((current) => current.filter((notification) => notification.id !== id));
+    } catch {
+      toast.error('Could not mark the reminder as read. Please try again.');
+    }
+  };
 
   const runChange = async (change: () => Promise<void>) => {
     if (busyRef.current || !itemsReady) return;
@@ -612,6 +654,26 @@ export function TodayPage() {
                 >
                   Reminders
                 </SectionHeading>
+                {notificationsError && (
+                  <p role="status" className="mt-2 text-[13px]" style={{ color: 'var(--fail)' }}>
+                    Could not load reminders. Friday will retry shortly.
+                  </p>
+                )}
+                {notifications.length > 0 && (
+                  <ul className="mt-2">
+                    {notifications.map((notification) => (
+                      <li key={notification.id} className="py-3" style={{ borderBottom: '1px solid var(--color-border)' }}>
+                        <div className="text-[14px] font-medium">{notification.subject}</div>
+                        <p className="mt-1 text-[13px] whitespace-pre-line" style={{ color: 'var(--color-text-secondary)' }}>
+                          {notification.body}
+                        </p>
+                        <button type="button" className="tn-link text-[13px] mt-2" onClick={() => markNotificationRead(notification.id)}>
+                          Mark read
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 <dl className="mt-1 text-[14px]">
                   <div className="flex items-center justify-between gap-3 py-2.5" style={{ borderBottom: '1px solid var(--color-border)' }}>
                     <dt style={{ color: 'var(--color-text-secondary)' }}>Voice capture</dt>
