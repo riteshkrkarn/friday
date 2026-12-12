@@ -169,6 +169,32 @@ describe('Today brief and reminders', () => {
     expect(container.textContent).toContain('All clear');
   });
 
+  it('saves brief section preferences and refreshes the brief', async () => {
+    mockRequests();
+    const base = fetchMock.getMockImplementation()!;
+    let included = ['open_tasks'];
+    fetchMock.mockImplementation((path, init) => {
+      if (path === '/v1/brief') {
+        return Promise.resolve(json({ text: 'Brief', preferences: {
+          included_sections: included, excluded_sections: [],
+        } }));
+      }
+      if (path === '/v1/brief/preferences' && init?.method === 'POST') {
+        included = [];
+        return Promise.resolve(json({ included_sections: [], excluded_sections: ['open_tasks'] }));
+      }
+      return base(path, init);
+    });
+    await mount();
+    const label = [...container.querySelectorAll('label')].find((el) => el.textContent?.includes('Open tasks'))!;
+    const checkbox = label.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    expect(checkbox.checked).toBe(true);
+    await act(async () => { checkbox.click(); });
+    expect(checkbox.checked).toBe(false);
+    const request = fetchMock.mock.calls.find(([path]) => path === '/v1/brief/preferences');
+    expect(JSON.parse(String(request?.[1]?.body))).toEqual({ exclude: 'open_tasks' });
+  });
+
   it('shows unread reminders and removes one only after the server confirms', async () => {
     mockRequests();
     const base = fetchMock.getMockImplementation()!;

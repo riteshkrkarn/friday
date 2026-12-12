@@ -46,6 +46,16 @@ const TYPE_META: Record<ItemType, { label: string }> = {
   achievement: { label: 'Achievement' },
 };
 
+const BRIEF_SECTIONS = [
+  ['deadlines_today', 'Today and overdue deadlines'],
+  ['upcoming_deadlines', 'Upcoming deadlines'],
+  ['pending_updates', 'Resume and portfolio updates'],
+  ['open_tasks', 'Open tasks'],
+  ['hackathons', 'Hackathons'],
+  ['projects', 'Projects'],
+  ['achievements', 'Achievements'],
+] as const;
+
 const ROADMAP = [
   {
     title: 'Schedule Generation',
@@ -125,6 +135,9 @@ export function TodayPage() {
   const [notificationsError, setNotificationsError] = useState(false);
   const [brief, setBrief] = useState('');
   const [briefError, setBriefError] = useState(false);
+  const [briefSections, setBriefSections] = useState<string[] | null>(null);
+  const [briefSaving, setBriefSaving] = useState(false);
+  const [briefRevision, setBriefRevision] = useState(0);
   const [captureStatus, setCaptureStatus] = useState<{ active: boolean; reason?: string; trigger_key?: string } | null>(null);
   const [filterType, setFilterType] = useState<'all' | ItemType>('all');
   const [search, setSearch] = useState('');
@@ -247,6 +260,10 @@ export function TodayPage() {
         if (typeof data.text !== 'string') throw new Error('Invalid brief response');
         if (!cancelled) {
           setBrief(data.text);
+          if (Array.isArray(data.preferences?.included_sections)) {
+            const excluded = data.preferences.excluded_sections || [];
+            setBriefSections(data.preferences.included_sections.filter((section: string) => !excluded.includes(section)));
+          }
           setBriefError(false);
         }
       } catch {
@@ -254,7 +271,27 @@ export function TodayPage() {
       }
     })();
     return () => { cancelled = true; };
-  }, [items, itemsReady]);
+  }, [items, itemsReady, briefRevision]);
+
+  const setBriefSection = async (section: string, include: boolean) => {
+    setBriefSaving(true);
+    try {
+      const res = await apiFetch('/v1/brief/preferences', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(include ? { include: section } : { exclude: section }),
+      });
+      if (!res.ok) throw new Error('Could not save brief preferences');
+      const data = await res.json();
+      if (!Array.isArray(data.included_sections)) throw new Error('Invalid preferences');
+      setBriefSections(data.included_sections.filter((name: string) => !(data.excluded_sections || []).includes(name)));
+      setBriefRevision((revision) => revision + 1);
+    } catch {
+      toast.error('Could not save your brief preferences. Please try again.');
+    } finally {
+      setBriefSaving(false);
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -525,6 +562,20 @@ export function TodayPage() {
               <p className="mt-2 text-[14px] whitespace-pre-line" style={{ color: 'var(--color-text-secondary)' }}>
                 {brief || 'Loading your brief…'}
               </p>
+            )}
+            {briefSections && (
+              <details className="mt-3 text-[13px]">
+                <summary className="cursor-pointer">Customize brief</summary>
+                <div className="mt-2 flex flex-wrap gap-x-4 gap-y-2">
+                  {BRIEF_SECTIONS.map(([id, label]) => (
+                    <label key={id} className="inline-flex items-center gap-1.5">
+                      <input type="checkbox" checked={briefSections.includes(id)} disabled={briefSaving}
+                        onChange={(event) => setBriefSection(id, event.target.checked)} />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+              </details>
             )}
           </section>
 
