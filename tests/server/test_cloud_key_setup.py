@@ -21,6 +21,10 @@ from openjarvis.server import cloud_router, routes
 
 
 def test_inject_credentials_loads_toml_cloud_env_and_workspace_env(tmp_path, monkeypatch):
+    # inject_credentials writes directly to os.environ. Record each original
+    # value first, including absent keys, so teardown cannot leak test keys.
+    for key in ("TELEGRAM_BOT_TOKEN", "NIM_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY"):
+        monkeypatch.setenv(key, "temporary-test-value")
     config_dir = tmp_path / "config"
     config_dir.mkdir()
     cred_path = config_dir / "credentials.toml"
