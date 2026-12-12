@@ -181,12 +181,12 @@ def test_telegram_capture_and_handler(store):
         def on_message(self, cb):
             callbacks.append(cb)
 
-        def send_message(self, chat_id, text):
+        def send(self, chat_id, text, **kwargs):
             sent.append((chat_id, text))
 
     ch = FakeChannel()
     register_telegram_capture_handler(ch, store=store)
-    callbacks[0](SimpleNamespace(sender_id="12345", content="Fix login bug tomorrow"))
+    callbacks[0](SimpleNamespace(conversation_id="12345", content="Fix login bug tomorrow"))
     assert len(sent) == 1
     assert sent[0][0] == "12345"
     assert sent[0][1].startswith("Saved [task]:")
@@ -230,3 +230,36 @@ def test_capture_route_uses_server_model_for_natural_language(tmp_path, monkeypa
     assert response.json()["extractor_used"] == "llm"
     assert response.json()["item"]["due_date"] == "2026-12-15"
     assert app.state.engine.generate.call_args.kwargs["model"] == "test-model"
+
+
+def test_telegram_capture_is_routed_by_connected_system(tmp_path, monkeypatch):
+    from openjarvis.channels._stubs import ChannelMessage
+    from openjarvis.channels.telegram import TelegramChannel
+    from openjarvis.core.config import JarvisConfig
+    from openjarvis.core.events import EventBus
+    from openjarvis.system import JarvisSystem
+
+    config = JarvisConfig()
+    config.sessions.db_path = str(tmp_path / "sessions.db")
+    engine = MagicMock()
+    system = JarvisSystem(config, EventBus(), engine, "mock", "test-model")
+    system.ask = MagicMock()
+    handler = MagicMock(return_value="Saved [task]: Submit demo")
+    monkeypatch.setattr(
+        "openjarvis.capture.telegram_fallback.handle_telegram_capture", handler
+    )
+    channel = TelegramChannel(bot_token="test")
+    channel.send = MagicMock(return_value=True)
+    system.wire_channel(channel)
+
+    channel._handlers[0](ChannelMessage(
+        channel="telegram", sender="user", content="/capture Submit demo",
+        conversation_id="chat-123", message_id="message-456",
+    ))
+
+    handler.assert_called_once_with("/capture Submit demo", engine=engine, model="test-model")
+    system.ask.assert_not_called()
+    channel.send.assert_called_once_with(
+        "chat-123", "Saved [task]: Submit demo", conversation_id="message-456"
+    )
+    system.session_store.close()

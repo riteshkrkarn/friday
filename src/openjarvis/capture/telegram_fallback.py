@@ -51,8 +51,10 @@ def register_telegram_capture_handler(
             engine=engine,
             model=model,
         )
-        sender_id = getattr(msg, "sender_id", "")
-        if sender_id and hasattr(channel, "send_message"):
-            channel.send_message(sender_id, reply)
+        destination = getattr(msg, "conversation_id", "")
+        if destination:
+            channel.send(
+                destination, reply, conversation_id=getattr(msg, "message_id", "")
+            )
 
     channel.on_message(_on_message)

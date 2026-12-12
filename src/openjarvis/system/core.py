@@ -236,7 +236,17 @@ class JarvisSystem:
 
             reply = ""
             try:
-                if _system.agent_name and _system.agent_name != "none":
+                text = cm.content.strip()
+                command = text.split(maxsplit=1)[0].lower() if text else ""
+                if cm.channel == "telegram" and command == "/capture":
+                    from openjarvis.capture.telegram_fallback import (
+                        handle_telegram_capture,
+                    )
+
+                    reply = handle_telegram_capture(
+                        cm.content, engine=_system.engine, model=_system.model
+                    )
+                elif _system.agent_name and _system.agent_name != "none":
                     result = _system.ask(
                         cm.content,
                         context=False,
