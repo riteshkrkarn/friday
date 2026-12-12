@@ -56,6 +56,7 @@ async function submit() {
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   localStorage.clear();
+  sessionStorage.clear();
   fetchMock.mockReset();
   vi.mocked(toast.success).mockReset();
   vi.mocked(toast.error).mockReset();
@@ -71,6 +72,33 @@ afterEach(async () => {
 });
 
 describe('Today item persistence', () => {
+  it('reuses the operation key after a lost response and starts a new one after success', async () => {
+    mockRequests();
+    const base = fetchMock.getMockImplementation()!;
+    const keys: string[] = [];
+    fetchMock.mockImplementation((path, init) => {
+      if (path === '/v1/items' && init?.method === 'POST') {
+        keys.push((init.headers as Record<string, string>)['Idempotency-Key']);
+        return keys.length === 1
+          ? Promise.reject(new Error('connection lost'))
+          : Promise.resolve(json(savedItem, 201));
+      }
+      return base(path, init);
+    });
+    await mount();
+    await enterTitle('Submit demo');
+    await submit();
+    expect(toast.error).toHaveBeenCalledOnce();
+    await submit();
+    expect(toast.success).toHaveBeenCalledOnce();
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+
+    await enterTitle('Submit demo');
+    await submit();
+    expect(keys[2]).not.toBe(keys[1]);
+  });
+
   it('does not report a save until the server confirms it', async () => {
     mockRequests();
     let finish!: (response: Response) => void;

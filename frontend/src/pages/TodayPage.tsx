@@ -37,6 +37,19 @@ interface ReminderNotification {
 
 const STORAGE_ITEMS_KEY = 'friday-items-v1';
 const STORAGE_RULES_KEY = 'friday-rules-v1';
+const PENDING_CREATE_KEY = 'friday-pending-item-create-v1';
+
+type PendingCreate = { body: string; key: string };
+
+function loadPendingCreate(): PendingCreate | null {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(PENDING_CREATE_KEY) || 'null');
+    return value && typeof value.body === 'string' && typeof value.key === 'string'
+      ? value : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Item types are named in words; colour stays reserved for engine lines. */
 const TYPE_META: Record<ItemType, { label: string }> = {
@@ -146,6 +159,7 @@ export function TodayPage() {
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const itemsVersion = useRef(0);
+  const pendingCreate = useRef<PendingCreate | null>(loadPendingCreate());
 
   // Quick capture state
   const [newTitle, setNewTitle] = useState('');
@@ -345,21 +359,28 @@ export function TodayPage() {
     const title = newTitle.trim();
     if (!title) return;
     await runChange(async () => {
+      const body = JSON.stringify({
+        title,
+        item_type: newType,
+        due_date: newDue || null,
+        status: newType === 'achievement' ? 'done' : 'open',
+        needs_update: newType === 'achievement' ? true : undefined,
+      });
+      if (!pendingCreate.current || pendingCreate.current.body !== body) {
+        pendingCreate.current = { body, key: crypto.randomUUID() };
+        try { sessionStorage.setItem(PENDING_CREATE_KEY, JSON.stringify(pendingCreate.current)); } catch {}
+      }
       const res = await apiFetch('/v1/items', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title,
-          item_type: newType,
-          due_date: newDue || null,
-          status: newType === 'achievement' ? 'done' : 'open',
-          needs_update: newType === 'achievement' ? true : undefined,
-        }),
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': pendingCreate.current.key },
+        body,
       });
       if (!res.ok) throw new Error('Save failed');
       const created = await res.json();
       if (!created?.id) throw new Error('Invalid save response');
-      persistItems([mapItem(created), ...items]);
+      pendingCreate.current = null;
+      try { sessionStorage.removeItem(PENDING_CREATE_KEY); } catch {}
+      persistItems([mapItem(created), ...items.filter((item) => item.id !== String(created.id))]);
       setNewTitle('');
       setNewDue('');
       toast.success(`Saved ${TYPE_META[newType].label.toLowerCase()}: "${title}"`);
