@@ -53,6 +53,7 @@ def test_app_starts_and_stops_reminder_scheduler(monkeypatch):
         "openjarvis.reminders.scheduler.DailyReminderScheduler", scheduler_class
     )
     config = JarvisConfig()
+    config.capture.enabled = False
     config.security.enabled = False
     config.traces.enabled = False
     config.analytics.enabled = False

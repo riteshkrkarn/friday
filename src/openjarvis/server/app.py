@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import logging
 import os
 import pathlib
+import sys
 import threading
 import time
 
@@ -319,6 +321,57 @@ def create_app(
     app.state.api_key = api_key
 
     app.state.friday_reminder_scheduler = None
+    app.state.friday_capture_runner = None
+    app.state.friday_capture_status = {"active": False, "reason": "Not started"}
+
+    @app.on_event("startup")
+    async def _start_friday_capture() -> None:
+        settings = getattr(config, "capture", None)
+        if settings is None or not settings.enabled:
+            app.state.friday_capture_status = {"active": False, "reason": "Disabled"}
+            return
+        if sys.platform != "win32":
+            app.state.friday_capture_status = {
+                "active": False, "reason": "Windows only"
+            }
+            return
+        try:
+            if importlib.util.find_spec("sounddevice") is None:
+                raise RuntimeError(
+                    "Install voice dependencies with: uv sync --extra speech"
+                )
+            has_whisper = importlib.util.find_spec("faster_whisper") is not None
+            has_deepgram = bool(os.environ.get("DEEPGRAM_API_KEY")) and (
+                importlib.util.find_spec("deepgram") is not None
+            )
+            if settings.preferred_backend == "deepgram" and not has_deepgram:
+                raise RuntimeError(
+                    "Deepgram requires its API key and speech-deepgram extra"
+                )
+            if settings.preferred_backend != "deepgram" and not (
+                has_whisper or has_deepgram
+            ):
+                raise RuntimeError("Install a speech backend to use voice capture")
+            from openjarvis.capture.hotkey_listener import HotkeyCaptureRunner
+
+            runner = HotkeyCaptureRunner(
+                trigger_key=settings.trigger_key,
+                preferred_backend=settings.preferred_backend,
+                engine=app.state.engine,
+                model=app.state.model,
+            )
+            runner.start()
+            app.state.friday_capture_runner = runner
+            app.state.friday_capture_status = {
+                "active": True, "reason": "", "trigger_key": settings.trigger_key
+            }
+        except Exception as exc:
+            logger.warning("Could not start Friday voice capture: %s", exc)
+            app.state.friday_capture_status = {"active": False, "reason": str(exc)}
+
+    @app.get("/v1/capture/status")
+    async def _friday_capture_status() -> dict:
+        return app.state.friday_capture_status
 
     @app.on_event("startup")
     async def _start_friday_reminders() -> None:
@@ -341,6 +394,9 @@ def create_app(
 
     @app.on_event("shutdown")
     async def _shutdown_managed_runtime() -> None:
+        capture_runner = app.state.friday_capture_runner
+        if capture_runner is not None:
+            capture_runner.stop()
         reminder_scheduler = app.state.friday_reminder_scheduler
         if reminder_scheduler is not None:
             reminder_scheduler.stop()

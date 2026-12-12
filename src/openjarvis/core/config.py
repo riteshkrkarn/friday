@@ -1786,6 +1786,15 @@ class DigestConfig:
 
 
 @dataclass(slots=True)
+class CaptureConfig:
+    """Windows voice capture settings."""
+
+    enabled: bool = True
+    trigger_key: str = "ctrl_r"
+    preferred_backend: str = "auto"
+
+
+@dataclass(slots=True)
 class ReminderConfig:
     """Friday's daily reminder schedule, in the computer's local time."""
 
@@ -1817,6 +1826,7 @@ class JarvisConfig:
     security: SecurityConfig = field(default_factory=SecurityConfig)
     sandbox: SandboxConfig = field(default_factory=SandboxConfig)
     scheduler: SchedulerConfig = field(default_factory=SchedulerConfig)
+    capture: CaptureConfig = field(default_factory=CaptureConfig)
     reminders: ReminderConfig = field(default_factory=ReminderConfig)
     workflow: WorkflowConfig = field(default_factory=WorkflowConfig)
     sessions: SessionConfig = field(default_factory=SessionConfig)
@@ -2148,6 +2158,7 @@ def load_config(path: Optional[Path] = None) -> JarvisConfig:
             "tools",
             "sandbox",
             "scheduler",
+            "capture",
             "reminders",
             "workflow",
             "sessions",

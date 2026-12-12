@@ -57,6 +57,8 @@ npm run dev
 ```
 Open `http://localhost:5173` in your browser (or run `npm run build` to bundle into `src/openjarvis/server/static/`).
 
+For Windows voice capture, install the speech extra with `uv sync --extra server --extra speech` and restart the backend. The hotkey defaults to double-tapping Right Ctrl. To use Deepgram transcription, also install `--extra speech-deepgram`, configure `DEEPGRAM_API_KEY`, and set `[capture] preferred_backend = "deepgram"` in the active configuration. The Today page shows whether the hotkey listener started.
+
 ### 4. Run Tests
 ```powershell
 # Friday backend unit tests (offline, mocked)

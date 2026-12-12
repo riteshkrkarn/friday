@@ -75,6 +75,11 @@ tools = "code_interpreter,web_search,file_read,calculator,think,item_store"
 objective = "Answer questions accurately using available tools"
 context_from_memory = false               # No memory injection during eval
 
+[capture]
+enabled = true
+trigger_key = "ctrl_r"
+preferred_backend = "auto"               # Set to "deepgram" for cloud speech
+
 [reminders]
 enabled = true
 hour = 8                                  # Local computer time

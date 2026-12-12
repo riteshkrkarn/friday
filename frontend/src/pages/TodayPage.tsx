@@ -124,6 +124,7 @@ export function TodayPage() {
   const [notificationsError, setNotificationsError] = useState(false);
   const [brief, setBrief] = useState('');
   const [briefError, setBriefError] = useState(false);
+  const [captureStatus, setCaptureStatus] = useState<{ active: boolean; reason?: string; trigger_key?: string } | null>(null);
   const [filterType, setFilterType] = useState<'all' | ItemType>('all');
   const [search, setSearch] = useState('');
   const [itemsReady, setItemsReady] = useState(false);
@@ -200,6 +201,18 @@ export function TodayPage() {
     return () => {
       cancelled = true;
     };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    apiFetch('/v1/capture/status')
+      .then((res) => {
+        if (!res.ok) throw new Error('Could not load capture status');
+        return res.json();
+      })
+      .then((status) => { if (!cancelled) setCaptureStatus(status); })
+      .catch(() => { if (!cancelled) setCaptureStatus({ active: false, reason: 'Status unavailable' }); });
+    return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
@@ -447,7 +460,7 @@ export function TodayPage() {
                 className="flex-1 min-w-0 h-11 bg-transparent text-[17px] outline-none"
                 style={{ color: 'var(--color-text)' }}
               />
-              <Kbd className="hidden md:inline-flex shrink-0">RCtrl ×2</Kbd>
+              {captureStatus?.active && <Kbd className="hidden md:inline-flex shrink-0">{captureStatus.trigger_key} ×2</Kbd>}
             </div>
 
             <div className="flex items-center gap-2 p-1.5 sm:p-0 sm:pr-1.5">
@@ -712,7 +725,7 @@ export function TodayPage() {
                 <dl className="mt-1 text-[14px]">
                   <div className="flex items-center justify-between gap-3 py-2.5" style={{ borderBottom: '1px solid var(--color-border)' }}>
                     <dt style={{ color: 'var(--color-text-secondary)' }}>Voice capture</dt>
-                    <dd><Kbd>Right Ctrl ×2</Kbd></dd>
+                    <dd>{captureStatus?.active ? <Kbd>{captureStatus.trigger_key} ×2</Kbd> : (captureStatus?.reason || 'Checking…')}</dd>
                   </div>
                   <div className="flex items-center justify-between gap-3 py-2.5" style={{ borderBottom: '1px solid var(--color-border)' }}>
                     <dt style={{ color: 'var(--color-text-secondary)' }}>Order</dt>
