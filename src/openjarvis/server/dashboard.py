@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """Dashboard route — serves the savings dashboard HTML page."""
 
 from __future__ import annotations

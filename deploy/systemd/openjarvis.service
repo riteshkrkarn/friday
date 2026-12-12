@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 [Unit]
 Description=OpenJarvis API Server
 After=network.target

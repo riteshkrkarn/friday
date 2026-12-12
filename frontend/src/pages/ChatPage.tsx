@@ -1,3 +1,4 @@
+// Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 import { useEffect, useSyncExternalStore } from 'react';
 import { ChatArea } from '../components/Chat/ChatArea';
 import { SystemPanel } from '../components/Chat/SystemPanel';

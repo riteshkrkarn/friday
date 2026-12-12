@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 <#
 .SYNOPSIS
     Register / unregister the OpenJarvis Windows scheduled task.

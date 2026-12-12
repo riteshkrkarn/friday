@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """Credential persistence for tools and channels.
 
 Stores credentials in ~/.openjarvis/credentials.toml with 0o600 permissions.

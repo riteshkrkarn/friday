@@ -1,3 +1,4 @@
+// Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 /**
  * deep-link.ts: Handler for openjarvis:// deep links in the Tauri desktop app.
  *

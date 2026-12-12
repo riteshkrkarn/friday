@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """GmailChannel — native Gmail API adapter using OAuth2."""
 
 from __future__ import annotations

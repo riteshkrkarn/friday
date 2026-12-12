@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """Comparison page -- static cost comparison of local vs cloud inference."""
 
 from __future__ import annotations

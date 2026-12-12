@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """Route handlers for the OpenAI-compatible API server."""
 
 from __future__ import annotations

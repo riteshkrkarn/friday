@@ -1,3 +1,4 @@
+// Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 import { useNavigate } from 'react-router';
 import { MessageSquare, Settings2 } from 'lucide-react';
 import { EnergyDashboard } from '../components/Dashboard/EnergyDashboard';

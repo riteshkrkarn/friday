@@ -1,3 +1,4 @@
+// Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 export const CLOUD_PREFIXES = [
   'gpt-',
   'o1-',

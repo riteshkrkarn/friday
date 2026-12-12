@@ -1,3 +1,4 @@
+// Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 export interface SetupStep {
   label: string;
   url?: string;

@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """ChannelAgent — bridge between messaging channels and AI agents.
 
 Routes incoming :class:`~openjarvis.channels._stubs.ChannelMessage` objects

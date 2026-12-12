@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """``jarvis chat`` — interactive multi-turn chat REPL."""
 
 from __future__ import annotations

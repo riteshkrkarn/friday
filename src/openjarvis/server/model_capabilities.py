@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """Model capability helpers shared by server model-selection routes."""
 
 _EMBEDDING_MODEL_PREFIXES = (

@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """Tests for query complexity analyzer."""
 
 from __future__ import annotations

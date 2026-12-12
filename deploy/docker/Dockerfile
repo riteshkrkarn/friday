@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 # Base images are pinned to an immutable digest (in addition to a human-readable
 # tag) so every build resolves the exact same layers — reproducible builds and
 # safe rollbacks (#563).

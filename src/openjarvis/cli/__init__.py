@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """Command-line interface for Friday (Click-based)."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+// Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 import { useReducer, useState, type FormEvent } from 'react';
 import { ArrowLeft, ChevronRight, ShieldCheck } from 'lucide-react';
 import { Station } from './transit';

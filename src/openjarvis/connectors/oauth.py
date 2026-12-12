@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """Shared OAuth 2.0 helpers for all connectors.
 
 Provides:

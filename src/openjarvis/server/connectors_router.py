@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """FastAPI router for /v1/connectors — connector management endpoints."""
 
 from __future__ import annotations

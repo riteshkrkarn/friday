@@ -1,3 +1,4 @@
+// Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 import { useState, useRef, useCallback, useEffect, type CSSProperties } from 'react';
 import { Send, Square } from 'lucide-react';
 import { toast } from 'sonner';

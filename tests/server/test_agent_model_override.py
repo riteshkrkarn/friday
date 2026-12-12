@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """Regression test for #759: concurrent per-request model overrides on a
 shared agent race and can permanently corrupt ``agent._model``.
 

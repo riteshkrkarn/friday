@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """NativeOpenHandsAgent -- code-execution-centric agent.
 
 Renamed from ``OpenHandsAgent`` to clarify this is OpenJarvis's native

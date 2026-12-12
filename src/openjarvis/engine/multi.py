@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """Multi-engine wrapper — routes requests to the right backend by model name."""
 
 from __future__ import annotations

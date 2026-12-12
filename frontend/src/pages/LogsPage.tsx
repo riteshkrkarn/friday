@@ -1,3 +1,4 @@
+// Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 import { useRef, useEffect } from 'react';
 import type { CSSProperties } from 'react';
 import { Copy, Trash2 } from 'lucide-react';

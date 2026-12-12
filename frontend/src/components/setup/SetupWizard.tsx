@@ -1,3 +1,4 @@
+// Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 import { useState } from 'react';
 import { SourcePicker } from './SourcePicker';
 import { SourceConnectFlow } from './SourceConnectFlow';

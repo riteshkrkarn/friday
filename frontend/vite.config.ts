@@ -1,3 +1,4 @@
+// Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 import path from 'path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';

@@ -1,3 +1,4 @@
+// Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, ChevronDown, ChevronUp } from 'lucide-react';
 import { approveAction, denyAction, fetchPendingApprovals } from '../lib/api';

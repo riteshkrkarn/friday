@@ -1,3 +1,4 @@
+<!-- Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE. -->
 <div align="center">
   <img alt="Friday" src="assets/Friday_Horizontal_Logo.jpg" width="420">
 

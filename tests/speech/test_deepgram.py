@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """Tests for Deepgram's HTTP speech backend."""
 
 from unittest.mock import patch

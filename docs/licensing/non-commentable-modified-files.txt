@@ -1,0 +1,14 @@
+frontend/package-lock.json
+frontend/package.json
+frontend/public/apple-touch-icon.png
+frontend/public/pwa-192x192.png
+frontend/public/pwa-512x512.png
+frontend/src-tauri/capabilities/default.json
+frontend/src-tauri/icons/128x128.png
+frontend/src-tauri/icons/128x128@2x.png
+frontend/src-tauri/icons/32x32.png
+frontend/src-tauri/icons/icon.icns
+frontend/src-tauri/icons/icon.ico
+frontend/src-tauri/icons/icon.png
+frontend/src-tauri/tauri.conf.json
+frontend/tsconfig.tsbuildinfo

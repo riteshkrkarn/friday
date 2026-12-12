@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """Extended API routes for agents, workflows, memory, traces, etc."""
 
 from __future__ import annotations

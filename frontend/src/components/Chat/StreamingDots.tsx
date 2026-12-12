@@ -1,3 +1,4 @@
+// Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 import type { CSSProperties } from 'react';
 import { useAppStore } from '../../lib/store';
 import { lineColor, lineForModel } from '../../lib/transit-lines';

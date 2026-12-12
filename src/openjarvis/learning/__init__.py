@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """Friday repetition tracking and confirmation-gated rule learning."""
 
 from openjarvis.learning.repetition import (

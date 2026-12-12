@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """EmailChannel — SMTP/IMAP email adapter (stdlib only, zero extra deps)."""
 
 from __future__ import annotations

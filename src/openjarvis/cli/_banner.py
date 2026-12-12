@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """Startup banner — OpenJarvis wordmark + tagline."""
 
 from __future__ import annotations

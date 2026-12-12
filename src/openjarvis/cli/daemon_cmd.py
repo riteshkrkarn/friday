@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """``jarvis start|stop|restart|status`` — daemon management commands."""
 
 from __future__ import annotations

@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """Tests for API server model selection."""
 
 from __future__ import annotations

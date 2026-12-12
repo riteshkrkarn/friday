@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """Configuration loading, hardware detection, and engine recommendation.
 
 User configuration lives at ``~/.openjarvis/config.toml``.  ``load_config()``

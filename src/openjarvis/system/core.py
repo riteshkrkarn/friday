@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """JarvisSystem — the fully wired system dataclass."""
 
 from __future__ import annotations

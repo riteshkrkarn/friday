@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """FastAPI routes for the Agent Manager."""
 
 from __future__ import annotations

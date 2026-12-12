@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """ChannelBridge — unified orchestrator for multi-channel messaging."""
 
 from __future__ import annotations

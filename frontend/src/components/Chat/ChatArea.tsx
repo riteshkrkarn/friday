@@ -1,3 +1,4 @@
+// Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 import { useRef, useEffect, useState, useCallback, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router';
 import { MessageBubble } from './MessageBubble';

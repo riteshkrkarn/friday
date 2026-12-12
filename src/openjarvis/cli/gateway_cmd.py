@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """``jarvis gateway start|stop|status|logs`` — multi-channel gateway management."""
 
 from __future__ import annotations

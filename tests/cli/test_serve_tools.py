@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """Regression tests for tool selection during ``jarvis serve`` startup."""
 
 from __future__ import annotations

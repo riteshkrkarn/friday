@@ -1,3 +1,4 @@
+// Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 import { useEffect } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router';
 import { Mic, PanelRightClose, PanelRightOpen } from 'lucide-react';

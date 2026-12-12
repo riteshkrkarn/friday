@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """NVIDIA NIM inference engine — self-hosted inference microservices."""
 
 from __future__ import annotations

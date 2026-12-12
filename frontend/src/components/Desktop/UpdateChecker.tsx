@@ -1,3 +1,4 @@
+// Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 
 type UpdateState = 'idle' | 'available' | 'downloading' | 'ready' | 'error';

@@ -1,3 +1,4 @@
+// Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 import type { ResearchSource } from '../types';
 
 interface HastNode {

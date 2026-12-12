@@ -1,3 +1,4 @@
+// Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 import { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router';
 import { Plus, Search, PanelLeftClose, PanelLeft, CircleHelp } from 'lucide-react';

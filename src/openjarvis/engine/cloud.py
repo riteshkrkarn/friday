@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """Cloud inference engine.
 
 OpenAI, Anthropic, Google, MiniMax, DeepSeek, and Atlas Cloud API backends.

@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """Direct cloud API router — bypasses the engine system entirely.
 
 Reads API keys from the process environment, with a legacy

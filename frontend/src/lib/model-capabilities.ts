@@ -1,3 +1,4 @@
+// Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 const EMBEDDING_MODEL_PREFIXES = [
   'all-minilm',
   'bge-',

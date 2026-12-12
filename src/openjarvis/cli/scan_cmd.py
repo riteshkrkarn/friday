@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """``jarvis scan`` — audit your environment for privacy and security risks."""
 
 from __future__ import annotations

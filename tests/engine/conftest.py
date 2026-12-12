@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """Engine test fixtures — ensure cloud API key isolation across tests."""
 
 from __future__ import annotations

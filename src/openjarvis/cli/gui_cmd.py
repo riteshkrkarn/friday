@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """``jarvis gui`` — start and open the local graphical interface."""
 
 from __future__ import annotations

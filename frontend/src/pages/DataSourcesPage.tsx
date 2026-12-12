@@ -1,3 +1,4 @@
+// Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 import { useEffect, useState, useCallback, useRef, type ReactNode } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { useAppStore } from '../lib/store';

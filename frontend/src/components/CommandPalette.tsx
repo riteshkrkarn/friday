@@ -1,3 +1,4 @@
+// Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 import { useState, useRef, useEffect, useCallback, type CSSProperties } from 'react';
 import { Search, X, Download, Loader2, Trash2, Check, Eye, EyeOff } from 'lucide-react';
 import { useAppStore } from '../lib/store';

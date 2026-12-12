@@ -1,3 +1,4 @@
+// Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 import { useState } from 'react';
 import { Check, Pencil, Trash2, X } from 'lucide-react';
 import { useNavigate } from 'react-router';

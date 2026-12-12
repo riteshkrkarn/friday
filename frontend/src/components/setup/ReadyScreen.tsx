@@ -1,3 +1,4 @@
+// Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 import { Sparkles, MessageSquare, ArrowRight } from 'lucide-react';
 import { SOURCE_CATALOG } from '../../types/connectors';
 

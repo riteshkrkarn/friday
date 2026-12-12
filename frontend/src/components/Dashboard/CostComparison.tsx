@@ -1,3 +1,4 @@
+// Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 import { useAppStore } from '../../lib/store';
 import { lineColor, type Line } from '../../lib/transit-lines';
 import { SectionHeading, Station } from '../transit';

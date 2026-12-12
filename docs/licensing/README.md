@@ -16,6 +16,7 @@ At the time of inspection, `main` was the only published branch. Several other b
 - The inspected OpenJarvis `main` was `a626c1b359cbcd989328f96556e0b53f86bd7ae2`. The Git merge base with Friday was `c05ebe99e524a269a08d017ce3730a436ab4c46b`. A merge base identifies shared history for comparison, not a legal determination of authorship or the scope of the upstream license.
 - The tracked files in both the current Friday checkout and inspected upstream tree contained a root `LICENSE` and no file named `NOTICE`. The repository search did not establish whether individual assets or bundled dependencies carry separate notices.
 - [Modified upstream file candidates](modified-upstream-files.txt) lists paths present in the merge base and modified in Friday at `79a7bfb2b070c3f3bbd3daa5dcb2e55da4a8664a`. It is an inventory for review. It does not itself establish compliance with the Apache license's requirement for notices on modified files. It excludes new, deleted and renamed paths, and cannot resolve the origin of imported code or assets.
+- In the standalone migration, modification comments were added to 127 comment-compatible files in that inventory. The 14 structured, generated or binary paths listed in [non-commentable modified files](non-commentable-modified-files.txt), along with renames and imported materials, still require format-specific attribution and license review.
 
 ## Items requiring review
 

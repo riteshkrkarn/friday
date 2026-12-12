@@ -1,3 +1,4 @@
+// Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 // Must stay the first import: fills in crypto.randomUUID before any module uses it.
 import './lib/polyfills';
 // Width axis included: display text is set expanded, like station signage.

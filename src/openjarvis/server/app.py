@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """FastAPI application factory for the OpenJarvis API server."""
 
 from __future__ import annotations

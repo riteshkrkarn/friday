@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """``jarvis doctor`` — run diagnostic checks on the Friday installation."""
 
 from __future__ import annotations

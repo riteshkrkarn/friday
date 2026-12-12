@@ -1,3 +1,4 @@
+// Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 import { Component } from 'react';
 import type { ReactNode, ErrorInfo } from 'react';
 import { RotateCcw } from 'lucide-react';

@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """Query complexity analyzer — scores queries and suggests token budgets.
 
 Produces a numeric complexity score (0.0–1.0) and a suggested

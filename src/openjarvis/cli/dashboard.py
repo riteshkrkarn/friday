@@ -1,3 +1,4 @@
+# Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 """TUI dashboard — terminal-based system monitoring via textual."""
 
 from __future__ import annotations
