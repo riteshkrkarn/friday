@@ -27,6 +27,18 @@ def store(tmp_path):
 # ---------------------------------------------------------------------------
 
 
+def test_existing_store_updates_after_module_reload(store):
+    import importlib
+    import openjarvis.tools.item_store as item_store_module
+
+    item = store.add_item("Existing task", "task")
+    importlib.reload(item_store_module)
+
+    updated = store.update_item(item.id, status="done")
+    assert updated is not None
+    assert updated.status == "done"
+
+
 def test_add_get_update_delete_roundtrip(store):
     item = store.add_item(
         "AI Agents Hackathon",

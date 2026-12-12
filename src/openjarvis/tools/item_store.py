@@ -18,7 +18,10 @@ from openjarvis.core.paths import get_config_dir
 ITEM_TYPES = ("hackathon", "project", "task", "achievement")
 ITEM_STATUSES = ("open", "in_progress", "done", "archived")
 
-_UNSET: Any = object()
+# Reloading this module must not invalidate default arguments on existing
+# ItemStore classes held by routes or plugins.
+if "_UNSET" not in globals():
+    _UNSET: Any = object()
 
 
 def _utc_now_iso() -> str:
