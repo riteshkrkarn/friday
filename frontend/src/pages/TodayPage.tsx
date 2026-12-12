@@ -122,6 +122,8 @@ export function TodayPage() {
   const [rules, setRules] = useState<LearnedRule[]>(loadRules);
   const [notifications, setNotifications] = useState<ReminderNotification[]>([]);
   const [notificationsError, setNotificationsError] = useState(false);
+  const [brief, setBrief] = useState('');
+  const [briefError, setBriefError] = useState(false);
   const [filterType, setFilterType] = useState<'all' | ItemType>('all');
   const [search, setSearch] = useState('');
   const [itemsReady, setItemsReady] = useState(false);
@@ -199,6 +201,26 @@ export function TodayPage() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (!itemsReady) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await apiFetch('/v1/brief');
+        if (!res.ok) throw new Error('Could not load brief');
+        const data = await res.json();
+        if (typeof data.text !== 'string') throw new Error('Invalid brief response');
+        if (!cancelled) {
+          setBrief(data.text);
+          setBriefError(false);
+        }
+      } catch {
+        if (!cancelled) setBriefError(true);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [items, itemsReady]);
 
   useEffect(() => {
     let cancelled = false;
@@ -457,6 +479,19 @@ export function TodayPage() {
               </button>
             </div>
           </form>
+
+          <section aria-labelledby="today-brief" className="mt-8">
+            <SectionHeading as="h2" id="today-brief">Morning brief</SectionHeading>
+            {briefError ? (
+              <p role="status" className="mt-2 text-[13px]" style={{ color: 'var(--fail)' }}>
+                Could not load your brief. It will refresh when your items change.
+              </p>
+            ) : (
+              <p className="mt-2 text-[14px] whitespace-pre-line" style={{ color: 'var(--color-text-secondary)' }}>
+                {brief || 'Loading your brief…'}
+              </p>
+            )}
+          </section>
 
           <DateLine items={items} />
 
