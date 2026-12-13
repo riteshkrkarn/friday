@@ -98,7 +98,7 @@ The features below have implementations and tests, but the full product still ne
 ### Agent reliability
 
 - Agent-backed chat reports tool failures conservatively and streams tool attempts and reported outcomes as the agent works.
-- Common item-save success claims are withheld if the agent did not report a successful item creation.
+- Common item-create, update and deletion success claims are withheld if the agent did not report a corresponding successful item-store operation.
 - A saved item is not treated as proof that a separate reminder was scheduled. The current guard conservatively treats common reminder-scheduling claims as unverified in agent-backed chat.
 - Repeated identical item creations in a single agent run are deduplicated. The Today form and item API also support retry-safe item creation with an idempotency key.
 - Agent-backed chat API callers can reuse a `request_id` when retrying the same request to deduplicate identical item-creation calls across requests. For creations tracked with the current key format, changed details at the same position are rejected, and later attempts cannot add new item creations after one has been recorded. The chat interface offers an explicit retry after an interrupted or uncertain request and preserves its original identity and input within the browser session. Use a new ID for a new request.

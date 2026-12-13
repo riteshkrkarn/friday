@@ -106,6 +106,67 @@ def test_unverified_item_save_claim_is_not_reported(tmp_path, agent_cls, stream,
 
 @pytest.mark.parametrize("agent_cls", [NativeOpenHandsAgent, OrchestratorAgent])
 @pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("action,verb", [("update", "updated"), ("delete", "deleted")])
+def test_unverified_item_change_claim_is_not_reported(tmp_path, agent_cls, stream, action, verb):
+    db_path = str(tmp_path / "items.db")
+    with ItemStore(db_path) as store:
+        first = store.add_item("Demo", "task")
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.side_effect = [
+        {"content": "", "tool_calls": [{"id": "lookup", "name": "item_store",
+         "arguments": json.dumps({"action": "get", "id": first.id})}], "usage": {}},
+        {"content": f"I {verb} your task.", "tool_calls": [], "usage": {}},
+    ]
+    config = JarvisConfig()
+    config.capture.enabled = False
+    config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    agent = agent_cls(engine, "test-model", tools=[ItemStoreTool(db_path)])
+    app = create_app(engine, "test-model", agent=agent, config=config)
+    with TestClient(app) as client:
+        response = client.post("/v1/chat/completions", json={
+            "model": "test-model", "stream": stream,
+            "messages": [{"role": "user", "content": f"Please {action} my task"}],
+        })
+    assert response.status_code == 200
+    assert f"could not confirm that the item was {verb}" in response.text
+    assert f"I {verb} your task" not in response.text
+    with ItemStore(db_path) as store:
+        assert store.get_item(first.id).status == "open"
+
+
+@pytest.mark.parametrize("action,verb", [("update", "updated"), ("delete", "deleted")])
+def test_verified_item_change_can_be_reported(tmp_path, action, verb):
+    db_path = str(tmp_path / "items.db")
+    with ItemStore(db_path) as store:
+        first = store.add_item("Demo", "task")
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.side_effect = [
+        {"content": "", "tool_calls": [{"id": "change", "name": "item_store",
+         "arguments": json.dumps({"action": action, "id": first.id, "status": "done"})}], "usage": {}},
+        {"content": f"I {verb} your task.", "tool_calls": [], "usage": {}},
+    ]
+    config = JarvisConfig()
+    config.capture.enabled = False
+    config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(db_path)])
+    app = create_app(engine, "test-model", agent=agent, config=config)
+    with TestClient(app) as client:
+        response = client.post("/v1/chat/completions", json={
+            "model": "test-model",
+            "messages": [{"role": "user", "content": f"Please {action} my task"}],
+        })
+    assert f"I {verb} your task" in response.text
+    with ItemStore(db_path) as store:
+        item = store.get_item(first.id)
+        assert item is None if action == "delete" else item.status == "done"
+
+
+@pytest.mark.parametrize("agent_cls", [NativeOpenHandsAgent, OrchestratorAgent])
+@pytest.mark.parametrize("stream", [False, True])
 @pytest.mark.parametrize("valid_date", [False, True])
 def test_agent_chat_checks_item_tool_results(tmp_path, agent_cls, stream, valid_date):
     db_path = str(tmp_path / "items.db")

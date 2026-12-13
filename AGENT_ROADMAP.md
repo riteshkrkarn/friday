@@ -21,7 +21,7 @@ Friday should distinguish a proposed action, a completed action, and an action w
 - [x] Deduplicate identical item creations within one agent run; provide retry-safe item creation in the item API and Today form when the same idempotency key is reused.
 - [x] Ask for an item ID before modifying an item when multiple stored items have the same title.
 - [x] Warn about uncertain outcomes on interruption, timeout and errors; stop queued tools from starting after cancellation.
-- [x] Guard common item-save success claims in agent-backed chat when no successful item-creation result was reported, even if a read-only tool succeeded.
+- [x] Guard common item-create, update and deletion claims in agent-backed chat when no corresponding successful item-store operation was reported, even if a read-only tool succeeded.
 - [x] Distinguish an item-store success from an unsupported reminder-scheduling claim in the common save-and-remind case.
 - [ ] Extend action verification beyond recognizable item-save claims and match successful operations to the user's actual requested outcome.
 - [x] Support an explicit `request_id` for retrying identical agent-backed chat item-creation calls across requests and server restarts, including intentionally repeated identical items.

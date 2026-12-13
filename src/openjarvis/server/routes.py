@@ -82,6 +82,24 @@ _ITEM_CREATE_CLAIM = re.compile(
     r"(?:has been|was|is)\s+(?:successfully\s+)?(?:saved|created|added)\b)",
     re.I,
 )
+_ITEM_UPDATE_CLAIM = re.compile(
+    r"(?:^\s*(?:updated|changed)(?:\s+successfully)?[.!]?\s*$"
+    r"|\b(?:i(?:'ve| have)?|we(?:'ve| have)?)\s+(?:successfully\s+)?"
+    r"(?:updated|changed)\s+(?:it|that|this|(?:your|the|a|this)\s+"
+    r"(?:item|task|project|hackathon|achievement))\b"
+    r"|\b(?:your|the|this)\s+(?:item|task|project|hackathon|achievement)\s+"
+    r"(?:has been|was|is)\s+(?:successfully\s+)?(?:updated|changed)\b)",
+    re.I,
+)
+_ITEM_DELETE_CLAIM = re.compile(
+    r"(?:^\s*(?:deleted|removed)(?:\s+successfully)?[.!]?\s*$"
+    r"|\b(?:i(?:'ve| have)?|we(?:'ve| have)?)\s+(?:successfully\s+)?"
+    r"(?:deleted|removed)\s+(?:it|that|this|(?:your|the|a|this)\s+"
+    r"(?:item|task|project|hackathon|achievement))\b"
+    r"|\b(?:your|the|this)\s+(?:item|task|project|hackathon|achievement)\s+"
+    r"(?:has been|was|is)\s+(?:successfully\s+)?(?:deleted|removed)\b)",
+    re.I,
+)
 _REMINDER_REQUEST = re.compile(r"\b(?:remind|reminder)s?\b", re.I)
 _REMINDER_CLAIM = re.compile(
     r"(?:\b(?:i(?:'ve| have)?|we(?:'ve| have)?)\s+"
@@ -110,19 +128,25 @@ def _verified_agent_content(result, input_text: str = "") -> str:
                 prefix + "I could not confirm that a reminder was scheduled. "
                 "Please check your reminders."
             )
-        if _ITEM_REQUEST.search(input_text) and _ITEM_CREATE_CLAIM.search(result.content or ""):
-            created = any(
-                item.success
-                and item.tool_name == "item_store"
-                and str(item.metadata.get("arguments", {}).get("action", "")).lower() == "add"
-                for item in result.tool_results
-                if isinstance(item.metadata.get("arguments", {}), dict)
-            )
-            if not created:
-                return (
-                    "I could not confirm that the item was saved: no successful "
-                    "item creation was reported. Check your items before retrying."
+        if _ITEM_REQUEST.search(input_text):
+            for claim, action, verb, label in (
+                (_ITEM_CREATE_CLAIM, "add", "saved", "creation"),
+                (_ITEM_UPDATE_CLAIM, "update", "updated", "update"),
+                (_ITEM_DELETE_CLAIM, "delete", "deleted", "deletion"),
+            ):
+                if not claim.search(result.content or ""):
+                    continue
+                verified = any(
+                    item.success and item.tool_name == "item_store"
+                    and isinstance(item.metadata.get("arguments"), dict)
+                    and str(item.metadata["arguments"].get("action", "")).lower() == action
+                    for item in result.tool_results
                 )
+                if not verified:
+                    return (
+                        f"I could not confirm that the item was {verb}: no successful "
+                        f"item {label} was reported. Check your items before retrying."
+                    )
         return result.content
 
     names = sorted({item.tool_name or "unknown tool" for item in failures})
