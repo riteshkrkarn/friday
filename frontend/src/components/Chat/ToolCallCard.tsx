@@ -61,47 +61,59 @@ export function ToolCallCard({ toolCall }: Props) {
   // Persisted conversations may contain the pre-fix object payload despite
   // the TypeScript contract, so normalize again at the final render boundary.
   const argumentsText = serializeToolCallArguments(toolCall.arguments);
+  const hasArguments = argumentsText.trim().length > 0;
+  const hasResult = typeof toolCall.result === 'string' && toolCall.result.trim().length > 0;
+  const hasDetails = hasArguments || hasResult;
   const preview = previewArgs(argumentsText);
   const Chevron = expanded ? ChevronDown : ChevronRight;
+  const header = (
+    <>
+      <Station line="tools" state={STATION_STATE[toolCall.status]} />
+      <span className="tn-mono shrink-0" style={{ color: 'var(--color-text)', fontWeight: 500 }}>
+        {toolCall.tool}
+      </span>
+      {preview && !expanded && (
+        <span className="tn-mono truncate min-w-0 text-[12px]" style={{ color: 'var(--color-text-tertiary)' }}>
+          {preview}
+        </span>
+      )}
+      <span className="flex-1" />
+      <StatusText tone={isError ? 'fail' : 'default'} className="shrink-0">
+        {toolCall.status}
+      </StatusText>
+      {toolCall.latency != null && (
+        <StatusText tone="muted" className="shrink-0">
+          {formatMs(toolCall.latency)}
+        </StatusText>
+      )}
+      {hasDetails && <Chevron size={14} style={{ color: 'var(--color-text-tertiary)', flexShrink: 0 }} />}
+    </>
+  );
 
   return (
     <div
       className="tn-panel text-[13px]"
       style={{ '--station-fill': 'var(--color-surface)' } as CSSProperties}
     >
-      <button
-        type="button"
-        onClick={() => setExpanded(!expanded)}
-        aria-expanded={expanded}
-        className="flex items-center gap-2.5 w-full min-h-9 px-3 py-1.5 cursor-pointer text-left"
-      >
-        <Station line="tools" state={STATION_STATE[toolCall.status]} />
-        <span className="tn-mono shrink-0" style={{ color: 'var(--color-text)', fontWeight: 500 }}>
-          {toolCall.tool}
-        </span>
-        {preview && !expanded && (
-          <span className="tn-mono truncate min-w-0 text-[12px]" style={{ color: 'var(--color-text-tertiary)' }}>
-            {preview}
-          </span>
-        )}
-        <span className="flex-1" />
-        <StatusText tone={isError ? 'fail' : 'default'} className="shrink-0">
-          {toolCall.status}
-        </StatusText>
-        {toolCall.latency != null && (
-          <StatusText tone="muted" className="shrink-0">
-            {formatMs(toolCall.latency)}
-          </StatusText>
-        )}
-        <Chevron size={14} style={{ color: 'var(--color-text-tertiary)', flexShrink: 0 }} />
-      </button>
+      {hasDetails ? (
+        <button
+          type="button"
+          onClick={() => setExpanded(!expanded)}
+          aria-expanded={expanded}
+          className="flex items-center gap-2.5 w-full min-h-9 px-3 py-1.5 cursor-pointer text-left"
+        >
+          {header}
+        </button>
+      ) : (
+        <div className="flex items-center gap-2.5 w-full min-h-9 px-3 py-1.5">{header}</div>
+      )}
 
-      {expanded && (
+      {expanded && hasDetails && (
         <div
           className="px-3 pb-3 pt-2 flex flex-col gap-3"
           style={{ borderTop: '1px solid var(--color-border)' }}
         >
-          {argumentsText && (
+          {hasArguments && (
             <div>
               <div style={blockLabel}>args</div>
               <pre className="tn-mono p-2 overflow-auto" style={{ ...blockPre, maxHeight: 120, wordBreak: 'break-all' }}>
@@ -109,7 +121,7 @@ export function ToolCallCard({ toolCall }: Props) {
               </pre>
             </div>
           )}
-          {toolCall.result && (
+          {hasResult && (
             <div>
               <div style={blockLabel}>result</div>
               <pre
