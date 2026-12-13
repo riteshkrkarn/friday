@@ -415,7 +415,7 @@ export function InputArea() {
           try {
             const data = JSON.parse(sseEvent.data);
             const tc: ToolCallInfo = {
-              id: generateId(),
+              id: typeof data.id === 'string' ? data.id : generateId(),
               tool: data.tool,
               arguments: serializeToolCallArguments(data.arguments),
               status: 'running',
@@ -437,18 +437,26 @@ export function InputArea() {
             if (typeof data.tool !== 'string' || !['success', 'failure', 'unknown'].includes(data.status)) {
               continue;
             }
-            const tc: ToolCallInfo = {
-              id: generateId(),
-              tool: data.tool,
-              arguments: '',
-              status: data.status === 'success' ? 'success' : 'error',
-              result: data.status === 'unknown'
-                ? 'The action timed out. Its final outcome is unknown.'
-                : data.reused
-                  ? 'Reused an earlier result; no new action was performed.'
-                  : data.status === 'failure' ? 'The tool reported a problem.' : undefined,
-            };
-            toolCalls.push(tc);
+            const tc = toolCalls.find((call) =>
+              typeof data.id === 'string' && call.id === data.id && call.status === 'running',
+            );
+            const result = data.status === 'unknown'
+              ? 'The action timed out. Its final outcome is unknown.'
+              : data.reused
+                ? 'Reused an earlier result; no new action was performed.'
+                : data.status === 'failure' ? 'The tool reported a problem.' : undefined;
+            if (tc) {
+              tc.status = data.status === 'success' ? 'success' : 'error';
+              tc.result = result;
+            } else {
+              toolCalls.push({
+                id: typeof data.id === 'string' ? data.id : generateId(),
+                tool: data.tool,
+                arguments: '',
+                status: data.status === 'success' ? 'success' : 'error',
+                result,
+              });
+            }
             setStreamState({ phase: 'Generating...', activeToolCalls: [...toolCalls] });
             updateLastAssistant(convId, accumulatedContent, [...toolCalls]);
           } catch {}
@@ -516,6 +524,12 @@ export function InputArea() {
       // numbers don't get stuck on the last sample.
       useAppStore.getState().setLiveEnergy(null);
     } finally {
+      for (const call of toolCalls) {
+        if (call.status === 'running') {
+          call.status = 'error';
+          call.result = 'The final outcome is unknown. Check the result before retrying.';
+        }
+      }
       if (!accumulatedContent) {
         accumulatedContent = 'No response was generated. Please try again.';
       }

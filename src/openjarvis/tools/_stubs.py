@@ -14,6 +14,7 @@ import logging
 import queue
 import threading
 import time
+import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Dict, List, Optional
@@ -217,6 +218,7 @@ class ToolExecutor:
         self._item_create_lock = threading.RLock()
         self._item_create_results: Dict[str, ToolResult] = {}
         self._cancel_event: Optional[threading.Event] = None
+        self._progress_callback: Optional[Callable[[str, Dict[str, Any]], None]] = None
         self._session_user_text: Optional[str] = None
         # Running taint accumulated across this executor's tool calls. Data
         # detected as PII/secret in one tool's output taints every later call,
@@ -259,6 +261,31 @@ class ToolExecutor:
 
     def execute(self, tool_call: ToolCall) -> ToolResult:
         """Parse arguments, dispatch to tool, measure latency, emit events."""
+        callback = self._progress_callback
+        call_id = uuid.uuid4().hex
+
+        def report(event: str, data: Dict[str, Any]) -> None:
+            if callback is not None:
+                try:
+                    callback(event, data)
+                except Exception:
+                    logger.debug("Tool progress callback failed", exc_info=True)
+
+        report("tool_call_start", {"id": call_id, "tool": tool_call.name})
+        result = self._execute_deduplicated(tool_call)
+        report("tool_result", {
+            "id": call_id,
+            "tool": result.tool_name,
+            "status": (
+                "unknown" if result.metadata.get("outcome_unknown")
+                else "success" if result.success else "failure"
+            ),
+            "reused": bool(result.metadata.get("deduplicated")),
+        })
+        return result
+
+    def _execute_deduplicated(self, tool_call: ToolCall) -> ToolResult:
+        """Deduplicate eligible item creates before dispatch."""
         if tool_call.name == "item_store":
             try:
                 params = json.loads(tool_call.arguments) if tool_call.arguments else {}

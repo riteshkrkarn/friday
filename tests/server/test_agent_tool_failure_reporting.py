@@ -16,6 +16,16 @@ from openjarvis.tools.item_store import ItemStore
 from openjarvis.tools.item_tools import ItemStoreTool
 
 
+def _streamed_outcomes(response):
+    outcomes = []
+    for frame in response.text.split("\n\n"):
+        if frame.startswith("event: tool_result\n"):
+            value = json.loads(frame.split("\ndata: ", 1)[1])
+            value.pop("id", None)
+            outcomes.append(value)
+    return outcomes
+
+
 @pytest.mark.parametrize("agent_cls", [NativeOpenHandsAgent, OrchestratorAgent])
 @pytest.mark.parametrize("stream", [False, True])
 @pytest.mark.parametrize("valid_date", [False, True])
@@ -66,11 +76,7 @@ def test_agent_chat_checks_item_tool_results(tmp_path, agent_cls, stream, valid_
         assert "item_store" in response.text
         assert "Due date must be a valid date" in response.text
     if stream:
-        outcome_lines = [
-            line.removeprefix("data: ") for line in response.text.splitlines()
-            if line.startswith('data: {"tool"')
-        ]
-        outcomes = [json.loads(line) for line in outcome_lines]
+        outcomes = _streamed_outcomes(response)
     else:
         outcomes = response.json()["tool_outcomes"]
     assert outcomes == [{
@@ -114,14 +120,110 @@ def test_repeated_agent_creates_make_one_item(tmp_path, agent_cls, stream):
     with ItemStore(db_path) as store:
         assert len(store.list_items()) == 1
     if stream:
-        outcomes = [
-            json.loads(line.removeprefix("data: "))
-            for line in response.text.splitlines()
-            if line.startswith('data: {"tool"')
-        ]
+        outcomes = _streamed_outcomes(response)
     else:
         outcomes = response.json()["tool_outcomes"]
     assert sorted(outcome["reused"] for outcome in outcomes) == [False, True]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("agent_cls", [NativeOpenHandsAgent, OrchestratorAgent])
+async def test_progress_is_delivered_before_tool_finishes(tmp_path, agent_cls):
+    from openjarvis.server.models import ChatCompletionRequest
+    from openjarvis.server.routes import _handle_agent_stream
+
+    started = threading.Event()
+    release = threading.Event()
+    path = str(tmp_path / "items.db")
+
+    class SlowItemTool(ItemStoreTool):
+        def execute(self, **kwargs):
+            started.set()
+            if not release.wait(timeout=5):
+                raise RuntimeError("test timed out")
+            return super().execute(**kwargs)
+
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.side_effect = [
+        {"content": "", "tool_calls": [{"id": "call", "name": "item_store",
+         "arguments": json.dumps({"action": "add", "title": "Private title"})}], "usage": {}},
+        {"content": "Saved.", "tool_calls": [], "usage": {}},
+    ]
+    agent = agent_cls(engine, "test-model", tools=[SlowItemTool(path)])
+    request = ChatCompletionRequest(model="test-model", messages=[
+        {"role": "user", "content": "Save the item"},
+    ], stream=True)
+    response = await _handle_agent_stream(agent, "test-model", request)
+    iterator = response.body_iterator
+    try:
+        await anext(iterator)  # initial assistant frame
+        start = await asyncio.wait_for(anext(iterator), timeout=5)
+        assert start.startswith("event: tool_call_start\n")
+        assert "Private title" not in start
+        assert await asyncio.to_thread(started.wait, 5)
+        release.set()
+        outcome = await asyncio.wait_for(anext(iterator), timeout=5)
+        assert outcome.startswith("event: tool_result\n")
+        start_data = json.loads(start.split("\ndata: ", 1)[1])
+        outcome_data = json.loads(outcome.split("\ndata: ", 1)[1])
+        assert outcome_data == {"id": start_data["id"], "tool": "item_store",
+                                "status": "success", "reused": False}
+        remaining = [frame async for frame in iterator]
+        assert not any(frame.startswith("event: tool_result\n") for frame in remaining)
+    finally:
+        release.set()
+        await iterator.aclose()
+    with ItemStore(path) as store:
+        assert len(store.list_items()) == 1
+
+
+@pytest.mark.asyncio
+async def test_closing_stream_after_progress_stops_later_actions(tmp_path):
+    from openjarvis.server.models import ChatCompletionRequest
+    from openjarvis.server.routes import _handle_agent_stream
+
+    entered = threading.Event()
+    release = threading.Event()
+    finished = threading.Event()
+    path = str(tmp_path / "items.db")
+
+    class SlowItemTool(ItemStoreTool):
+        def execute(self, **kwargs):
+            entered.set()
+            release.wait(timeout=5)
+            return super().execute(**kwargs)
+
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    args = json.dumps({"action": "add", "title": "First"})
+    second_args = json.dumps({"action": "add", "title": "Second"})
+    def generate(*args_, **kwargs):
+        call = engine.generate.call_count
+        if call == 1:
+            return {"content": "", "tool_calls": [{"id": "1", "name": "item_store", "arguments": args}], "usage": {}}
+        if call == 2:
+            return {"content": "", "tool_calls": [{"id": "2", "name": "item_store", "arguments": second_args}], "usage": {}}
+        finished.set()
+        return {"content": "Finished", "tool_calls": [], "usage": {}}
+    engine.generate.side_effect = generate
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[SlowItemTool(path)])
+    request = ChatCompletionRequest(model="test-model", messages=[
+        {"role": "user", "content": "Save two items"},
+    ], stream=True)
+    response = await _handle_agent_stream(agent, "test-model", request)
+    iterator = response.body_iterator
+    try:
+        await anext(iterator)
+        assert (await anext(iterator)).startswith("event: tool_call_start\n")
+        assert await asyncio.to_thread(entered.wait, 5)
+        await iterator.aclose()
+        release.set()
+        assert await asyncio.to_thread(finished.wait, 5)
+    finally:
+        release.set()
+    with ItemStore(path) as store:
+        assert [item.title for item in store.list_items()] == ["First"]
 
 
 @pytest.mark.parametrize("stream", [False, True])

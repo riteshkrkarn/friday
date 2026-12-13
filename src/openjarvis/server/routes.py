@@ -4,12 +4,14 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import threading
 import time
 import uuid
 import weakref
+from collections import Counter
 from dataclasses import replace
 from typing import Any
 
@@ -771,6 +773,7 @@ def _handle_agent(
     trace_store=None,
     bus=None,
     cancel_event=None,
+    progress_callback=None,
 ) -> ChatCompletionResponse:
     """Run through agent.
 
@@ -804,8 +807,11 @@ def _handle_agent(
         original_model = agent._model
         executor = getattr(agent, "_executor", None)
         previous_cancel_event = getattr(executor, "_cancel_event", None)
+        previous_progress_callback = getattr(executor, "_progress_callback", None)
         if executor is not None and hasattr(executor, "_cancel_event"):
             executor._cancel_event = cancel_event
+        if executor is not None and hasattr(executor, "_progress_callback"):
+            executor._progress_callback = progress_callback
         has_max_tokens = hasattr(agent, "_max_tokens")
         has_temperature = hasattr(agent, "_temperature")
         original_max_tokens = getattr(agent, "_max_tokens", None)
@@ -837,6 +843,8 @@ def _handle_agent(
         finally:
             if executor is not None and hasattr(executor, "_cancel_event"):
                 executor._cancel_event = previous_cancel_event
+            if executor is not None and hasattr(executor, "_progress_callback"):
+                executor._progress_callback = previous_progress_callback
             agent._model = original_model
             if has_max_tokens:
                 agent._max_tokens = original_max_tokens
@@ -928,10 +936,21 @@ async def _handle_agent_stream(
         )
         yield f"data: {first_chunk.model_dump_json()}\n\n"
 
-        try:
-            # 120s timeout ensures slow/hung models don't permanently stall the stream and lock
-            response = await asyncio.wait_for(
-                asyncio.to_thread(
+        loop = asyncio.get_running_loop()
+        progress: asyncio.Queue[tuple[str, dict]] = asyncio.Queue()
+        seen_outcomes: Counter[tuple[str, str, bool]] = Counter()
+
+        def publish_progress(event: str, data: dict) -> None:
+            if not cancel_event.is_set():
+                loop.call_soon_threadsafe(progress.put_nowait, (event, data))
+
+        def progress_frame(event: str, data: dict) -> str:
+            if event == "tool_result":
+                seen_outcomes[(data["tool"], data["status"], data["reused"])] += 1
+            return f"event: {event}\ndata: {json.dumps(data)}\n\n"
+
+        worker = asyncio.create_task(
+            asyncio.to_thread(
                     _handle_agent,
                     agent,
                     model,
@@ -940,12 +959,36 @@ async def _handle_agent_stream(
                     trace_store=trace_store,
                     bus=bus,
                     cancel_event=cancel_event,
-                ),
-                timeout=_AGENT_STREAM_TIMEOUT_SECONDS,
+                    progress_callback=publish_progress,
             )
+        )
+        pending_progress = None
+        try:
+            deadline = loop.time() + _AGENT_STREAM_TIMEOUT_SECONDS
+            while not worker.done():
+                pending_progress = asyncio.create_task(progress.get())
+                done, _ = await asyncio.wait(
+                    {worker, pending_progress},
+                    timeout=max(0, deadline - loop.time()),
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                if not done:
+                    raise asyncio.TimeoutError
+                if pending_progress in done:
+                    event, data = pending_progress.result()
+                    pending_progress = None
+                    yield progress_frame(event, data)
+                else:
+                    pending_progress.cancel()
+                    pending_progress = None
+            response = await worker
+            while not progress.empty():
+                event, data = progress.get_nowait()
+                yield progress_frame(event, data)
             logger.info("[AGENT-STREAM] Completed for model=%s in %.2fs", model, time.time() - t_stream_start)
         except asyncio.TimeoutError:
             cancel_event.set()
+            worker.cancel()
             logger.error("[AGENT-STREAM] Timed out after 120s waiting for agent (model=%s)", model)
             error_chunk = ChatCompletionChunk(
                 id=chunk_id,
@@ -968,6 +1011,7 @@ async def _handle_agent_stream(
             return
         except asyncio.CancelledError:
             cancel_event.set()
+            worker.cancel()
             raise
         except Exception as exc:
             logger.error(
@@ -992,9 +1036,19 @@ async def _handle_agent_stream(
             yield f"data: {error_chunk.model_dump_json()}\n\n"
             yield "data: [DONE]\n\n"
             return
+        finally:
+            if pending_progress is not None:
+                pending_progress.cancel()
+            if not worker.done():
+                cancel_event.set()
+                worker.cancel()
 
         for outcome in response.tool_outcomes or []:
-            yield f"event: tool_result\ndata: {outcome.model_dump_json()}\n\n"
+            key = (outcome.tool, outcome.status, outcome.reused)
+            if seen_outcomes[key]:
+                seen_outcomes[key] -= 1
+            else:
+                yield f"event: tool_result\ndata: {outcome.model_dump_json()}\n\n"
 
         content = _response_content(response)
         if content:

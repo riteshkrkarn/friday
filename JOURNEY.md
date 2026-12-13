@@ -79,3 +79,7 @@ Phase 3 began with the gap between an agent describing an action and the action 
 Chat now preserves streamed event names across network chunks and warns when a request is stopped, times out, fails, or ends without a completion marker. Cancellation prevents queued tools from starting, but cannot necessarily stop an action already running. These fixes were tested and committed independently. Tool outcomes are shown after the agent finishes, not as live progress.
 
 The safeguards have boundaries: the agent's in-run duplicate protection does not cover separately submitted chat requests, and a model can still claim an action without calling a tool. The Today retry key covers that form's item saves, not every capture or integration path. More work is needed for durable chat retries, live progress, broader verification, and end-to-end testing with actual cloud models and the packaged desktop app.
+
+### Agent roadmap and live progress
+
+The original eight-phase architecture roadmap is now recorded in [AGENT_ROADMAP.md](AGENT_ROADMAP.md). Phase 3 remains in progress. Supported agent-backed chat runs now stream request-scoped tool attempts and outcomes while they happen; unfinished attempts are marked unknown if the stream stops. The events omit tool arguments and result contents. Separate chat retries and claims of actions made without tool evidence still need work.

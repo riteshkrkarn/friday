@@ -17,13 +17,14 @@ This document records the eight-phase working roadmap discussed for Friday's clo
 
 Friday should distinguish a proposed action, a completed action, and an action whose outcome is unknown. For a multi-step request it should say which parts succeeded and which remain unfinished.
 
-- [x] Prevent a failed reported tool call from being presented as successful in agent-backed chat; display reported outcomes after the run.
+- [x] Prevent a failed reported tool call from being presented as successful in agent-backed chat.
 - [x] Deduplicate identical item creations within one agent run; provide retry-safe item creation in the item API and Today form when the same idempotency key is reused.
 - [x] Ask for an item ID before modifying an item when multiple stored items have the same title.
 - [x] Warn about uncertain outcomes on interruption, timeout and errors; stop queued tools from starting after cancellation.
 - [ ] Ensure an action is not reported as complete without evidence of that action, including when the model makes no tool call.
 - [ ] Protect retries across separate chat requests and interruptions, while allowing intentional duplicates and avoiding changes to unrelated operations.
-- [ ] Stream accurate, request-scoped progress and individual outcomes while the agent works. Clearly represent incomplete and unknown results.
+- [x] Stream request-scoped tool attempts and outcomes during supported agent-backed chat runs; show unfinished attempts as unknown when the stream stops.
+- [ ] Represent progress and incomplete results across other action paths and integrations.
 - [ ] Extend verification, idempotency and ambiguity handling to applicable supported action paths; define their limits explicitly.
 - [ ] Exercise multi-step partial success, cancellation, retries, and failures end to end, including cloud and desktop smoke tests when available.
 

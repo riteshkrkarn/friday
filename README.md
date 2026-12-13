@@ -97,12 +97,12 @@ The features below have implementations and tests, but the full product still ne
 
 ### Agent reliability
 
-- Agent-backed chat reports tool failures conservatively and shows reported outcomes once the agent run finishes.
+- Agent-backed chat reports tool failures conservatively and streams tool attempts and reported outcomes as the agent works.
 - Repeated identical item creations in a single agent run are deduplicated. The Today form and item API also support retry-safe item creation with an idempotency key.
 - When multiple saved items have the same title, agent-backed chat asks for an item ID before updating or deleting one.
 - Chat warns when an interrupted or failed request may have already started an action. Cancellation prevents queued tools from starting, but an action already running can still finish.
 
-These protections have limits: separate chat requests can still repeat an action, and the model can still claim an action without calling a tool. Tool outcomes are not live progress. Check the result before retrying an uncertain action.
+These protections have limits: separate chat requests can still repeat an action, and the model can still claim an action without calling a tool. Live tool progress is limited to supported agent-backed chat paths. Check the result before retrying an uncertain action.
 
 ### v1 Status
 1. **Cloud Model Setup & Tests:** Swappable NIM/Groq inference backed by [test_cloud_key_setup.py](tests/server/test_cloud_key_setup.py) and [test_cloud_endpoints.py](tests/engine/test_cloud_endpoints.py).
