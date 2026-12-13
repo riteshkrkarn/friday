@@ -22,17 +22,19 @@ If `cargo --version` still says the command is not found, close PowerShell, open
 
 For each step, check the box if it works. If it doesn't, note what happened.
 
-- [ ] **Basic chat:** Ask `Say hello in one sentence.` Friday should reply without an error.
-- [ ] **Chat creates a task:** Ask `Create a task called "TEST-Alpha".` Open **Today** and check that `TEST-Alpha` appears exactly once.
-- [ ] **Today and chat share data:** In Today, create `TEST-Beta`. Go to chat and ask Friday to find it. Friday should find the same item.
-- [ ] **Multiple tasks:** Ask `Create two tasks: "TEST-Gamma" and "TEST-Delta".` If Friday says both were created, check that each appears once in Today.
-- [ ] **Do not create:** Ask `Do not create a task called "TEST-Negated".` Check that it does not appear in Today.
-- [ ] **Progress:** During a task request, watch any tool progress shown. Friday should not call a failed or unfinished action successful.
-- [ ] **Save and restart:** In Today, create a task with a future due date. Check the title, date and deadline display. Restart Friday and check that the task is still there.
-- [ ] **Types and filters:** Create a test project and a test achievement. Find them with search and the type filters. The achievement should appear finished and show a resume/portfolio prompt.
-- [ ] **Change status:** Mark a test task done, leave Today and return. Then mark it open again. Check that both changes persist.
-- [ ] **Portfolio update:** For a finished test project or achievement, choose **Mark updated** if shown. Leave Today and return; the prompt should stay cleared.
-- [ ] **Remove:** Remove one test item in Today. Leave the page and return; the item should stay removed.
+On 14 December 2026, the user reported these checks working in the web app. Tool progress was not seen, so its visibility remains unverified. The model/provider and any unmentioned substeps were not recorded.
+
+- [x] **Basic chat:** Ask `Say hello in one sentence.` Friday should reply without an error.
+- [x] **Chat creates a task:** Ask `Create a task called "TEST-Alpha".` Open **Today** and check that `TEST-Alpha` appears exactly once.
+- [x] **Today and chat share data:** In Today, create `TEST-Beta`. Go to chat and ask Friday to find it. Friday should find the same item.
+- [x] **Multiple tasks:** Ask `Create two tasks: "TEST-Gamma" and "TEST-Delta".` If Friday says both were created, check that each appears once in Today.
+- [x] **Do not create:** Ask `Do not create a task called "TEST-Negated".` Check that it does not appear in Today.
+- [ ] **Progress:** During a task request, watch any tool progress shown. Friday should not call a failed or unfinished action successful. **Result:** no progress was observed; whether it was absent or too brief remains unknown.
+- [x] **Save and restart:** In Today, create a task with a future due date. Check the title, date and deadline display. Restart Friday and check that the task is still there.
+- [x] **Types and filters:** Create a test project and a test achievement. Find them with search and the type filters. The achievement should appear finished and show a resume/portfolio prompt.
+- [x] **Change status:** Mark a test task done, leave Today and return. Then mark it open again. Check that both changes persist.
+- [x] **Portfolio update:** For a finished test project or achievement, choose **Mark updated** if shown. Leave Today and return; the prompt should stay cleared.
+- [x] **Remove:** Remove one test item in Today. Leave the page and return; the item should stay removed.
 
 ## 3. Check that Friday doesn't guess
 

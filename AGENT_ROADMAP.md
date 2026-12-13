@@ -54,9 +54,13 @@ A direct synthetic provider smoke test received HTTP 200 and the expected item-c
 
 After the pre-action retry checkpoint was added, another isolated agent-chat run with each model again saved one synthetic item and reused it on retry. The earlier NIM error remains unexplained.
 
+On 14 December 2026, the user reported successful web-app checks for basic chat, task creation and retrieval, multiple task creation, a negated request, and Today item persistence, filters, status changes, portfolio update and removal. Tool progress was not observed; its visibility remains unverified. The model/provider and detailed substeps were not recorded. Ambiguity, interruption, retry and failure checks, plus native desktop validation, remain open; see [test.md](test.md).
+
 ## 4. Context management and multi-step reasoning — planned
 
 Preserve the user's original objective, relevant prior turns, active entities and unresolved questions across links and follow-ups. Plan dependent steps when needed, verify each result, and protect important instructions when compressing context. Keep simple requests lightweight.
+
+Product question from web testing: when a user asks to create a task with only a title, consider when Friday should create it immediately and when it should ask for useful missing context, such as a description or deadline. Avoid requiring extra details for every simple request. Evaluate this behavior with realistic, multi-turn assistant scenarios alongside the action-safety checks.
 
 ## 5. Personal memory, retrieval and preference management — planned
 
