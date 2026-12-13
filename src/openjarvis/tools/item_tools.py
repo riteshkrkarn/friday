@@ -138,8 +138,12 @@ class ItemStoreTool(BaseTool):
                         status=str(kwargs.get("status", "open")),
                         needs_update=kwargs.get("needs_update"),
                         notes=str(kwargs.get("notes", "")),
+                        idempotency_key=kwargs.get("_item_create_key"),
                     )
-                    return self._ok(item.to_dict())
+                    result = self._ok(item.to_dict())
+                    if item._idempotency_reused:
+                        result.metadata["deduplicated"] = True
+                    return result
 
                 if action == "get":
                     item_id = str(kwargs.get("id", "")).strip()

@@ -100,10 +100,11 @@ The features below have implementations and tests, but the full product still ne
 - Agent-backed chat reports tool failures conservatively and streams tool attempts and reported outcomes as the agent works.
 - Common item-save success claims are withheld if the agent did not report a successful item creation.
 - Repeated identical item creations in a single agent run are deduplicated. The Today form and item API also support retry-safe item creation with an idempotency key.
+- Agent-backed chat API callers can reuse a `request_id` when retrying the same request to deduplicate identical item-creation calls across requests. Use a new ID for a new request. This protection does not cover changed item arguments or other actions, and the chat interface does not yet provide a retry control.
 - When multiple saved items have the same title, agent-backed chat asks for an item ID before updating or deleting one.
 - Chat warns when an interrupted or failed request may have already started an action. Cancellation prevents queued tools from starting, but an action already running can still finish.
 
-These protections have limits: separate chat requests can still repeat an action, and verification does not cover every possible claim or prove that the created item matches the request. Live tool progress is limited to supported agent-backed chat paths. Check the result before retrying an uncertain action.
+These protections have limits: unkeyed chat requests and changed item arguments can still repeat an action, and verification does not cover every possible claim or prove that the created item matches the request. Live tool progress is limited to supported agent-backed chat paths. Check the result before retrying an uncertain action.
 
 ### v1 Status
 1. **Cloud Model Setup & Tests:** Swappable NIM/Groq inference backed by [test_cloud_key_setup.py](tests/server/test_cloud_key_setup.py) and [test_cloud_endpoints.py](tests/engine/test_cloud_endpoints.py).

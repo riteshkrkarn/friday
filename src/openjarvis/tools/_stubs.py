@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import atexit
 import concurrent.futures
+import hashlib
 import json
 import logging
 import queue
@@ -217,8 +218,10 @@ class ToolExecutor:
         # simultaneous tool calls and calls whose outcome timed out.
         self._item_create_lock = threading.RLock()
         self._item_create_results: Dict[str, ToolResult] = {}
+        self._item_create_counts: Dict[str, int] = {}
         self._cancel_event: Optional[threading.Event] = None
         self._progress_callback: Optional[Callable[[str, Dict[str, Any]], None]] = None
+        self._request_id: Optional[str] = None
         self._session_user_text: Optional[str] = None
         # Running taint accumulated across this executor's tool calls. Data
         # detected as PII/secret in one tool's output taints every later call,
@@ -245,6 +248,7 @@ class ToolExecutor:
         """Reset taint for one conversation and seed it from its history."""
         with self._item_create_lock:
             self._item_create_results.clear()
+            self._item_create_counts.clear()
         self._session_user_text = str(content[-1]) if content else None
         try:
             from openjarvis.security.taint import TaintSet, auto_detect_taint
@@ -294,7 +298,6 @@ class ToolExecutor:
             if (
                 isinstance(params, dict)
                 and str(params.get("action", "")).strip().lower() == "add"
-                and params.get("allow_duplicate") is not True
             ):
                 key = json.dumps(
                     {
@@ -309,19 +312,26 @@ class ToolExecutor:
                     ensure_ascii=False,
                 )
                 with self._item_create_lock:
-                    if key in self._item_create_results:
+                    allow_duplicate = params.get("allow_duplicate") is True
+                    if not allow_duplicate and key in self._item_create_results:
                         cached = self._item_create_results[key]
                         return replace(
                             cached,
                             metadata={**cached.metadata, "deduplicated": True},
                         )
-                    result = self._execute(tool_call)
-                    if result.success or result.metadata.get("outcome_unknown"):
+                    occurrence = self._item_create_counts.get(key, 0)
+                    self._item_create_counts[key] = occurrence + 1
+                    durable_key = None
+                    if self._request_id:
+                        scope = json.dumps([self._request_id, key, occurrence], ensure_ascii=False)
+                        durable_key = "chat:" + hashlib.sha256(scope.encode("utf-8")).hexdigest()
+                    result = self._execute(tool_call, item_create_key=durable_key)
+                    if not allow_duplicate and (result.success or result.metadata.get("outcome_unknown")):
                         self._item_create_results[key] = result
                     return result
         return self._execute(tool_call)
 
-    def _execute(self, tool_call: ToolCall) -> ToolResult:
+    def _execute(self, tool_call: ToolCall, *, item_create_key: Optional[str] = None) -> ToolResult:
         """Execute one uncached tool call."""
         cancel_event = self._cancel_event
         if cancel_event is not None and cancel_event.is_set():
@@ -480,6 +490,7 @@ class ToolExecutor:
 
         # Internal selection context cannot be supplied by the model.
         params.pop("_selection_text", None)
+        params.pop("_item_create_key", None)
 
         # Confirmation check for sensitive tools
         if tool.spec.requires_confirmation:
@@ -531,11 +542,14 @@ class ToolExecutor:
                     metadata={"cancelled": True},
                 )
             call_params = dict(params)
-            if tool_call.name == "item_store" and selection_text is not None:
+            if tool_call.name == "item_store" and (selection_text is not None or item_create_key):
                 from openjarvis.tools.item_tools import ItemStoreTool
 
                 if isinstance(tool, ItemStoreTool):
-                    call_params["_selection_text"] = selection_text
+                    if selection_text is not None:
+                        call_params["_selection_text"] = selection_text
+                    if item_create_key:
+                        call_params["_item_create_key"] = item_create_key
             return tool.execute(**call_params)
 
         future = _TOOL_RUNNER.submit(invoke_tool)

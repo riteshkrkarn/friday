@@ -835,10 +835,13 @@ def _handle_agent(
         executor = getattr(agent, "_executor", None)
         previous_cancel_event = getattr(executor, "_cancel_event", None)
         previous_progress_callback = getattr(executor, "_progress_callback", None)
+        previous_request_id = getattr(executor, "_request_id", None)
         if executor is not None and hasattr(executor, "_cancel_event"):
             executor._cancel_event = cancel_event
         if executor is not None and hasattr(executor, "_progress_callback"):
             executor._progress_callback = progress_callback
+        if executor is not None and hasattr(executor, "_request_id"):
+            executor._request_id = req.request_id
         has_max_tokens = hasattr(agent, "_max_tokens")
         has_temperature = hasattr(agent, "_temperature")
         original_max_tokens = getattr(agent, "_max_tokens", None)
@@ -872,6 +875,8 @@ def _handle_agent(
                 executor._cancel_event = previous_cancel_event
             if executor is not None and hasattr(executor, "_progress_callback"):
                 executor._progress_callback = previous_progress_callback
+            if executor is not None and hasattr(executor, "_request_id"):
+                executor._request_id = previous_request_id
             agent._model = original_model
             if has_max_tokens:
                 agent._max_tokens = original_max_tokens

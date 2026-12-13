@@ -11,7 +11,7 @@ import json
 import logging
 import sqlite3
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -81,6 +81,7 @@ class Item:
     notes: str = ""
     created_at: str = ""
     updated_at: str = ""
+    _idempotency_reused: bool = field(default=False, repr=False, compare=False)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -235,6 +236,7 @@ class ItemStore:
                             "The item created by this request was subsequently deleted"
                         )
                     self._conn.commit()
+                    original._idempotency_reused = True
                     return original
             self._conn.execute(
                 """
