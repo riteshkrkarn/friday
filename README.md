@@ -93,7 +93,9 @@ cd frontend; npm test
 
 ## Implementation Status & Roadmap
 
-The features below have implementations and tests, but the full product still needs end-to-end validation with live cloud providers and the packaged desktop application. Availability depends on configuration; see [PLAN.md](PLAN.md) for the original scope and [JOURNEY.md](JOURNEY.md) for progress and changes in direction.
+The features below have implementations and tests, but the full product still needs end-to-end validation with live cloud providers and the packaged desktop application. Availability depends on configuration; see [AGENT_ROADMAP.md](AGENT_ROADMAP.md) for the eight-phase assistant roadmap, [PLAN.md](PLAN.md) for the original product scope, and [JOURNEY.md](JOURNEY.md) for progress and changes in direction.
+
+Phases 1 and 2 established cloud-error handling and Friday's identity and capability awareness. Phase 3, reliable and truthful actions, is in progress: the core item and retry safeguards described below are implemented, with broader intent verification, other action paths, and full desktop and failure-scenario testing still outstanding. The roadmap lists the specific completed and open work; later phases cover context, memory, unified features, proactive help, and delegation.
 
 ### Agent reliability
 
@@ -110,6 +112,8 @@ The features below have implementations and tests, but the full product still ne
 - Requests with multiple IDs or multiple quoted saved item titles require clarification. Common explicit negations of item creation, update and deletion are also checked before the item tool runs.
 - Chat warns when an interrupted or failed request may have already started an action. Cancellation prevents queued tools from starting, but an action already running can still finish.
 - Text-capture API callers can reuse an `Idempotency-Key`; redelivered capture messages with stable channel, conversation and message IDs reuse the original item. Older browser-only items also use a stable recovery key.
+
+For `POST /v1/items/capture`, use a new `Idempotency-Key` for each new capture and reuse it with the same text when retrying. The API returns the original result for a repeated request, `409` if the key is reused with different text, and `410` if the original item was later deleted. Unkeyed capture requests do not have this retry protection.
 
 These protections have limits: unkeyed requests, voice capture, other action paths, and some earlier retry records can still lead to repeated actions. A changed tool-call order or a blocked tool can prevent a retry from finishing. Verification and negation checks do not cover every wording or prove that a created item matches the request. Tool-less refusals apply to recognizable commands in ordinary chat, not caller-supplied system prompts or client-supplied tool calls. Live tool progress is limited to supported agent-backed chat paths. Check the result before retrying an uncertain action.
 
