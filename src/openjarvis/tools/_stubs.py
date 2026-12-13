@@ -224,6 +224,7 @@ class ToolExecutor:
         self._progress_callback: Optional[Callable[[str, Dict[str, Any]], None]] = None
         self._request_id: Optional[str] = None
         self._request_attempt_id: Optional[str] = None
+        self._is_retry = False
         self._session_user_text: Optional[str] = None
         # Running taint accumulated across this executor's tool calls. Data
         # detected as PII/secret in one tool's output taints every later call,
@@ -387,6 +388,33 @@ class ToolExecutor:
                 ),
                 success=False,
             )
+
+        if self._is_retry:
+            # Only built-in read-only tools and the idempotent item-create
+            # path may run again without an independently verified outcome.
+            builtin_reads = {
+                ("think", "openjarvis.tools.think"),
+                ("calculator", "openjarvis.tools.calculator"),
+                ("file_read", "openjarvis.tools.file_read"),
+                ("web_search", "openjarvis.tools.web_search"),
+            }
+            safe = (tool_call.name, type(tool).__module__) in builtin_reads
+            if tool_call.name == "item_store":
+                from openjarvis.tools.item_tools import ItemStoreTool
+
+                safe = isinstance(tool, ItemStoreTool) and str(params.get("action", "")).strip().lower() in {
+                    "add", "get", "list", "upcoming", "pending_updates",
+                }
+            if not safe:
+                return ToolResult(
+                    tool_name=tool_call.name,
+                    content=(
+                        "The tool was not run on retry because its previous outcome "
+                        "cannot be verified. Check results before sending a new request."
+                    ),
+                    success=False,
+                    metadata={"retry_blocked": True},
+                )
 
         # Rate limiting — checked before any other gate so a hammering
         # agent/skill can't burn through boundary/capability/taint checks.

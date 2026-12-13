@@ -174,6 +174,25 @@ class ItemStore:
             )"""
         )
 
+    def begin_chat_attempt(self, request_scope: str, attempt: str) -> bool:
+        """Record the first attempt atomically; return whether this is a retry."""
+        try:
+            self._conn.execute("BEGIN IMMEDIATE")
+            owner = self._conn.execute(
+                "SELECT first_attempt FROM chat_item_request_attempts WHERE request_scope = ?",
+                (request_scope,),
+            ).fetchone()
+            if owner is None:
+                self._conn.execute(
+                    "INSERT INTO chat_item_request_attempts (request_scope, first_attempt) VALUES (?, ?)",
+                    (request_scope, attempt),
+                )
+            self._conn.commit()
+            return owner is not None and owner[0] != attempt
+        except Exception:
+            self._conn.rollback()
+            raise
+
     def add_item(
         self,
         title: str,

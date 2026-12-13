@@ -53,6 +53,21 @@ def test_concurrent_retries_commit_one_item(tmp_path):
         assert len(store.list_items()) == 1
 
 
+def test_concurrent_chat_attempt_registration_has_one_owner(tmp_path):
+    path = str(tmp_path / "items.db")
+    with ItemStore(path):
+        pass
+
+    def register(attempt):
+        with ItemStore(path) as store:
+            return store.begin_chat_attempt("scope", attempt)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        retried = list(pool.map(register, ["a", "b", "c", "d"]))
+    assert retried.count(False) == 1
+    assert retried.count(True) == 3
+
+
 def test_retry_of_deleted_item_does_not_create_it_again(tmp_path):
     path = str(tmp_path / "items.db")
     with ItemStore(path) as store:

@@ -10,7 +10,9 @@ from fastapi.testclient import TestClient
 from openjarvis.agents.native_openhands import NativeOpenHandsAgent
 from openjarvis.agents.orchestrator import OrchestratorAgent
 from openjarvis.core.config import JarvisConfig
+from openjarvis.core.types import ToolResult
 from openjarvis.server.app import create_app
+from openjarvis.tools._stubs import BaseTool, ToolSpec
 from openjarvis.tools.item_store import ItemStore
 from openjarvis.tools.item_tools import ItemStoreTool
 
@@ -136,3 +138,48 @@ def test_previous_key_format_can_retry_an_item_created_with_new_format(tmp_path)
         retry = store.add_item("Demo", "task", idempotency_key=old_key)
         assert retry.id == first.id
         assert len(store.list_items()) == 1
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_external_action_is_not_repeated_on_retry(tmp_path, stream):
+    path = str(tmp_path / "items.db")
+    effects = []
+
+    class ExternalTool(BaseTool):
+        tool_id = "external_action"
+
+        @property
+        def spec(self):
+            return ToolSpec(name=self.tool_id, description="Perform an external action")
+
+        def execute(self, **kwargs):
+            effects.append("performed")
+            return ToolResult(tool_name=self.tool_id, content="Done")
+
+    def post(request_id):
+        engine = MagicMock()
+        engine.engine_id = "mock"
+        engine.generate.side_effect = [
+            {"content": "", "tool_calls": [{"id": "a", "name": "external_action",
+             "arguments": "{}"}], "usage": {}},
+            {"content": "Done.", "tool_calls": [], "usage": {}},
+        ]
+        config = JarvisConfig()
+        config.capture.enabled = False
+        config.reminders.enabled = False
+        config.agent.context_from_memory = False
+        agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(path), ExternalTool()])
+        app = create_app(engine, "test-model", agent=agent, config=config)
+        with TestClient(app) as client:
+            return client.post("/v1/chat/completions", json={
+                "model": "test-model", "stream": stream, "request_id": request_id,
+                "messages": [{"role": "user", "content": "Perform the action"}],
+            })
+
+    first = post("request-1")
+    retry = post("request-1")
+    new_request = post("request-2")
+    assert first.status_code == retry.status_code == new_request.status_code == 200
+    assert "could not confirm" in retry.text
+    assert "Some tools were not run on retry" in retry.text
+    assert len(effects) == 2

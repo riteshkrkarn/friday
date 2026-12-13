@@ -675,7 +675,7 @@ export function InputArea() {
       )}
       {pendingRetry && pendingRetry.conversationId === activeId && !streamState.isStreaming && (
         <div className="mb-2 flex items-center gap-2 text-[12px]" style={{ color: 'var(--color-text-secondary)' }}>
-          <span>Check results first. Retry protection covers only identical agent item creations.</span>
+          <span>Check results first. Some action tools are blocked on retry.</span>
           <button type="button" className="tn-btn tn-btn-sm" disabled={modelLoading}
             onClick={() => void sendMessage(pendingRetry)}>
             Retry request

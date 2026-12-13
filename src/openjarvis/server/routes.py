@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
@@ -130,6 +131,8 @@ def _verified_agent_content(result, input_text: str = "") -> str:
         "I could not confirm that the request completed successfully. "
         f"A tool reported a problem: {', '.join(names)}."
     )
+    if any(item.metadata.get("retry_blocked") for item in failures):
+        message += " Some tools were not run on retry because their earlier outcomes could not be verified."
     # Report known input errors without exposing arbitrary provider or tool
     # exception text, which may include credentials or untrusted content.
     safe_item_errors = {
@@ -865,13 +868,26 @@ def _handle_agent(
         previous_progress_callback = getattr(executor, "_progress_callback", None)
         previous_request_id = getattr(executor, "_request_id", None)
         previous_attempt_id = getattr(executor, "_request_attempt_id", None)
+        previous_retry_state = getattr(executor, "_is_retry", False)
+        attempt_id = uuid.uuid4().hex if req.request_id else None
+        is_retry = False
+        if req.request_id and executor is not None and hasattr(executor, "_request_id"):
+            from openjarvis.tools.item_store import ItemStore
+            from openjarvis.tools.item_tools import ItemStoreTool
+
+            item_tool = getattr(executor, "_tools", {}).get("item_store")
+            db_path = item_tool._db_path if isinstance(item_tool, ItemStoreTool) else ""
+            scope = hashlib.sha256(req.request_id.encode("utf-8")).hexdigest()
+            with ItemStore(db_path) as store:
+                is_retry = store.begin_chat_attempt(scope, attempt_id)
         if executor is not None and hasattr(executor, "_cancel_event"):
             executor._cancel_event = cancel_event
         if executor is not None and hasattr(executor, "_progress_callback"):
             executor._progress_callback = progress_callback
         if executor is not None and hasattr(executor, "_request_id"):
             executor._request_id = req.request_id
-            executor._request_attempt_id = uuid.uuid4().hex if req.request_id else None
+            executor._request_attempt_id = attempt_id
+            executor._is_retry = is_retry
         has_max_tokens = hasattr(agent, "_max_tokens")
         has_temperature = hasattr(agent, "_temperature")
         original_max_tokens = getattr(agent, "_max_tokens", None)
@@ -908,6 +924,7 @@ def _handle_agent(
             if executor is not None and hasattr(executor, "_request_id"):
                 executor._request_id = previous_request_id
                 executor._request_attempt_id = previous_attempt_id
+                executor._is_retry = previous_retry_state
             agent._model = original_model
             if has_max_tokens:
                 agent._max_tokens = original_max_tokens
