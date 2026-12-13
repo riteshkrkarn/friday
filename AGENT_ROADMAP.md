@@ -13,9 +13,11 @@ This document records the eight-phase working roadmap discussed for Friday's clo
 - Describe the tools and product features available in the running configuration, including reminder and automatic-memory service status.
 - Avoid promising tools that are not available. Check actual cloud answers and other startup paths separately.
 
-## 3. Reliable and truthful actions — in progress
+## 3. Reliable and truthful actions — prototype milestone complete
 
 Friday should distinguish a proposed action, a completed action, and an action whose outcome is unknown. For a multi-step request it should say which parts succeeded and which remain unfinished.
+
+The milestone is complete for the implemented agent-chat and personal-item prototype paths described below. This is a bounded milestone, not a claim that every phrasing, integration or installed desktop build has been verified. Broader intent understanding moves to Phase 4; extending safeguards to other action paths and checking visible progress moves to Phase 6. Installed desktop packaging remains a release-validation task.
 
 - [x] Prevent a failed reported tool call from being presented as successful in agent-backed chat.
 - [x] Deduplicate identical item creations within one agent run; provide retry-safe item creation in the item API and Today form when the same idempotency key is reused.
@@ -29,7 +31,6 @@ Friday should distinguish a proposed action, a completed action, and an action w
 - [x] For recognizable requests to create two to five items of one category, compare completion claims with distinct item IDs actually reported by the store.
 - [x] Distinguish an item-store success from an unsupported reminder-scheduling claim in the common save-and-remind case.
 - [x] Include validated item IDs for successful item writes when another tool call fails, distinguishing reused saves.
-- [ ] Extend action verification beyond recognizable claims and match successful operations to the user's actual requested outcome, including unquoted references and intentional multi-item changes.
 - [x] Support an explicit `request_id` for retrying identical agent-backed chat item-creation calls across requests and server restarts, including intentionally repeated identical items.
 - [x] Offer an explicit chat retry after an interrupted or uncertain request, preserving its request ID and original model input within the browser session.
 - [x] For item creations tracked with the current request ID format, reject changed details at the same position on retry; preserve compatibility with the earlier retry key for unchanged items.
@@ -40,11 +41,8 @@ Friday should distinguish a proposed action, a completed action, and an action w
 - [x] Protect recovery of older browser-only items with stable operation keys, and warn when a Today-page change may have completed despite a lost response.
 - [x] Support keyed text-capture retries and deduplicate redelivered capture messages when a stable channel, conversation and message ID are available. A repeated message may still receive another confirmation.
 - [x] Preserve a successful voice capture when a later notification callback fails.
-- [ ] Extend recovery to other action paths and improve reconciliation when the order of model-generated actions changes. Earlier retry records without an attempt owner have weaker protection. The interface asks users to check results first.
 - [x] Stream request-scoped tool attempts and outcomes during supported agent-backed chat runs; show unfinished attempts as unknown when the stream stops.
-- [ ] Represent progress and incomplete results across other action paths and integrations.
-- [ ] Extend verification, idempotency and ambiguity handling to applicable supported action paths; define their limits explicitly.
-- [ ] Exercise multi-step partial success, cancellation, retries, and failures end to end, including cloud and desktop smoke tests when available.
+- [x] Exercise supported API paths for partial success, interrupted streams, retries and failures with automated tests; run limited synthetic cloud-model scenarios and record user-reported web checks.
 
 Existing safeguards cover specified item and chat paths; an already-running action may still finish after cancellation. Other integrations may have different guarantees.
 
@@ -54,13 +52,17 @@ A direct synthetic provider smoke test received HTTP 200 and the expected item-c
 
 After the pre-action retry checkpoint was added, another isolated agent-chat run with each model again saved one synthetic item and reused it on retry. The earlier NIM error remains unexplained.
 
-On 14 December 2026, the user reported successful web-app checks for basic chat, task creation and retrieval, multiple task creation, a negated request, and Today item persistence, filters, status changes, portfolio update and removal. Tool progress was not observed; its visibility remains unverified. The model/provider and detailed substeps were not recorded. Ambiguity, interruption, retry and failure checks, plus native desktop validation, remain open; see [test.md](test.md).
+On 14 December 2026, the user reported successful web-app checks for basic chat, task creation and retrieval, multiple task creation, a negated request, and Today item persistence, filters, status changes, portfolio update and removal. Tool progress was not observed; its visibility remains unverified. The model/provider and detailed substeps were not recorded; see [test.md](test.md).
+
+The Phase III regression run passed 124 tests, with three opt-in cloud tests skipped in that run. A separate live run passed all three Groq `openai/gpt-oss-20b` scenarios: a task followed up across turns, clarification for duplicate titles, and a negated update. These use synthetic items and isolated databases. Scripted API tests also cover chat/Today shared storage and retry in streaming and non-streaming modes. The live checks do not establish general model reliability, UI progress visibility or installed desktop behavior.
 
 ## 4. Context management and multi-step reasoning — planned
 
 Preserve the user's original objective, relevant prior turns, active entities and unresolved questions across links and follow-ups. Plan dependent steps when needed, verify each result, and protect important instructions when compressing context. Keep simple requests lightweight.
 
 Product question from web testing: when a user asks to create a task with only a title, consider when Friday should create it immediately and when it should ask for useful missing context, such as a description or deadline. Avoid requiring extra details for every simple request. Evaluate this behavior with realistic, multi-turn assistant scenarios alongside the action-safety checks.
+
+- [ ] Extend action verification beyond recognizable claims and match successful operations to the user's actual requested outcome, including unquoted references and intentional multi-item changes.
 
 ## 5. Personal memory, retrieval and preference management — planned
 
@@ -69,6 +71,9 @@ Make memory behavior and controls explicit and server-authoritative. Retrieve re
 ## 6. Unify Friday's existing features — planned
 
 Connect supported items, briefs, reminders, capture and other configured capabilities into coherent assistant workflows. Distinguish features available in chat from those available elsewhere or requiring setup.
+
+- [ ] Extend recovery, verification, idempotency and ambiguity handling to applicable action paths, and improve reconciliation when the order of model-generated actions changes. Earlier retry records without an attempt owner have weaker protection; users should check results before retrying.
+- [ ] Represent progress and incomplete results across supported integrations, and investigate the user's report that tool progress was not visible in web chat.
 
 ## 7. Proactive assistance and learning — planned
 

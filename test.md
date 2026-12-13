@@ -1,6 +1,26 @@
 # Friday: Phase III test checklist
 
-These tests check Friday's desktop app with a cloud model. They are **not yet marked as passed**. Use only test items, such as names starting with `TEST-`.
+The automated checks exercise the API; the manual checklist records the user's web results and can also be used with the desktop app. Use only test items, such as names starting with `TEST-`.
+
+## Automated API checks
+
+From the project root, run the isolated API workflow tests:
+
+```powershell
+uv run --extra dev --extra server --extra inference-cloud pytest tests/server/test_phase3_api_workflow.py
+```
+
+These tests use a scripted model and a temporary database. They do not call a cloud provider or test the user interface.
+
+There is also an opt-in test of real model decisions. Set `GROQ_API_KEY` in your PowerShell environment first (the tests do not load the repository's `.env` file), then run:
+
+```powershell
+$env:FRIDAY_RUN_CLOUD_TESTS = '1'
+uv run --extra dev --extra server --extra inference-cloud pytest tests/server/test_phase3_live_cloud.py
+Remove-Item Env:FRIDAY_RUN_CLOUD_TESTS
+```
+
+The live tests use synthetic data and a temporary database, but call Groq and may use provider quota. Without the opt-in flag they are skipped. `FRIDAY_TEST_MODEL` can select another supported cloud model; configure that provider's credentials in the environment too. Do not include keys in reports.
 
 ## 1. Start Friday
 
