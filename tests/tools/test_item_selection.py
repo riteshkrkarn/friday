@@ -76,6 +76,60 @@ def test_explicit_user_id_cannot_be_swapped_for_another_item(tmp_path, action):
     assert correct.success
 
 
+@pytest.mark.parametrize("action", ["update", "delete"])
+def test_multiple_explicit_ids_require_one_clear_selection(tmp_path, action):
+    path = str(tmp_path / "items.db")
+    with ItemStore(path) as store:
+        first = store.add_item("First", "task")
+        second = store.add_item("Second", "task")
+    executor = ToolExecutor([ItemStoreTool(path)])
+    executor.begin_session([f"Please {action} {first.id}, not {second.id}"])
+    for selected in (first.id, second.id):
+        result = executor.execute(ToolCall("call", "item_store", json.dumps({
+            "action": action, "id": selected, "status": "done",
+        })))
+        assert not result.success
+        assert result.metadata["multiple_explicit_ids"]
+    with ItemStore(path) as store:
+        assert store.get_item(first.id).status == "open"
+        assert store.get_item(second.id).status == "open"
+    executor.begin_session([f"Please {action} {first.id}"])
+    result = executor.execute(ToolCall("clarified", "item_store", json.dumps({
+        "action": action, "id": first.id, "status": "done",
+    })))
+    assert result.success
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_chat_reports_multiple_ids_need_clarification(tmp_path, stream):
+    path = str(tmp_path / "items.db")
+    with ItemStore(path) as store:
+        first = store.add_item("First", "task")
+        second = store.add_item("Second", "task")
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.side_effect = [
+        {"content": "", "tool_calls": [{"id": "wrong", "name": "item_store",
+         "arguments": json.dumps({"action": "delete", "id": second.id})}], "usage": {}},
+        {"content": "Deleted.", "tool_calls": [], "usage": {}},
+    ]
+    config = JarvisConfig()
+    config.capture.enabled = False
+    config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(path)])
+    app = create_app(engine, "test-model", agent=agent, config=config)
+    with TestClient(app) as client:
+        response = client.post("/v1/chat/completions", json={
+            "model": "test-model", "stream": stream,
+            "messages": [{"role": "user", "content": f"Delete {first.id}, not {second.id}"}],
+        })
+    assert "Please specify one item ID per change" in response.text
+    assert "Deleted." not in response.text
+    with ItemStore(path) as store:
+        assert len(store.list_items()) == 2
+
+
 @pytest.mark.parametrize("stream", [False, True])
 def test_chat_reports_when_agent_selected_wrong_explicit_id(tmp_path, stream):
     path = str(tmp_path / "items.db")

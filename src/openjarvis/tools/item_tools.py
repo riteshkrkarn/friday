@@ -115,6 +115,13 @@ class ItemStoreTool(BaseTool):
                         re.IGNORECASE,
                     ))
                     mentioned_ids = {value.lower() for value in mentioned_ids}
+                    if len(mentioned_ids) > 1:
+                        return ToolResult(
+                            tool_name=self.tool_id,
+                            content="The request mentions multiple item IDs. Ask the user to select one.",
+                            success=False,
+                            metadata={"multiple_explicit_ids": True},
+                        )
                     if len(mentioned_ids) == 1 and item_id.lower() not in mentioned_ids:
                         return ToolResult(
                             tool_name=self.tool_id,
