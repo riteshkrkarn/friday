@@ -13,6 +13,7 @@ import hashlib
 import json
 import logging
 import queue
+import re
 import threading
 import time
 import uuid
@@ -28,6 +29,28 @@ logger = logging.getLogger(__name__)
 _MAX_TOOL_WORKERS = 8
 _MAX_PENDING_TOOL_CALLS = 8
 _STOP_WORKER = object()
+
+_DUPLICATE_COUNT = re.compile(
+    r"\b(two|three|four|five|2|3|4|5)\s+(?:"
+    r"(?:identical|duplicate|matching)\s+(?:items|tasks|projects|hackathons|achievements)"
+    r"|(?:identical\s+)?copies)\b",
+    re.IGNORECASE,
+)
+_DUPLICATE_NEGATION = re.compile(
+    r"\b(?:not|never|avoid|without|no|except|don't|dont|do not)\b", re.IGNORECASE
+)
+
+
+def _requested_identical_item_count(text: Optional[str]) -> int:
+    """Recognize an explicit, bounded request for identical records."""
+    if not text or _DUPLICATE_NEGATION.search(text):
+        return 1
+    match = _DUPLICATE_COUNT.search(text)
+    if not match:
+        return 1
+    return {"two": 2, "three": 3, "four": 4, "five": 5}.get(
+        match.group(1).lower(), int(match.group(1)) if match.group(1).isdigit() else 1
+    )
 
 
 class _BoundedToolRunner:
@@ -220,6 +243,7 @@ class ToolExecutor:
         self._item_create_results: Dict[str, ToolResult] = {}
         self._item_create_sequence = 0
         self._item_create_counts: Dict[str, int] = {}
+        self._item_create_confirmed: Dict[str, int] = {}
         self._cancel_event: Optional[threading.Event] = None
         self._progress_callback: Optional[Callable[[str, Dict[str, Any]], None]] = None
         self._request_id: Optional[str] = None
@@ -255,6 +279,7 @@ class ToolExecutor:
             self._item_create_results.clear()
             self._item_create_sequence = 0
             self._item_create_counts.clear()
+            self._item_create_confirmed.clear()
         self._session_user_text = str(content[-1]) if content else None
         try:
             from openjarvis.security.taint import TaintSet, auto_detect_taint
@@ -318,7 +343,11 @@ class ToolExecutor:
                     ensure_ascii=False,
                 )
                 with self._item_create_lock:
-                    allow_duplicate = params.get("allow_duplicate") is True
+                    duplicate_limit = _requested_identical_item_count(self._session_user_text)
+                    allow_duplicate = (
+                        params.get("allow_duplicate") is True
+                        and self._item_create_confirmed.get(key, 0) < duplicate_limit
+                    )
                     if not allow_duplicate and key in self._item_create_results:
                         cached = self._item_create_results[key]
                         return replace(
@@ -345,8 +374,9 @@ class ToolExecutor:
                         tool_call, item_create_key=durable_key, legacy_item_create_key=legacy_key,
                         item_request_scope=request_scope, item_request_attempt=request_attempt,
                     )
-                    if not allow_duplicate and (result.success or result.metadata.get("outcome_unknown")):
-                        self._item_create_results[key] = result
+                    if result.success or result.metadata.get("outcome_unknown"):
+                        self._item_create_confirmed[key] = self._item_create_confirmed.get(key, 0) + 1
+                        self._item_create_results.setdefault(key, result)
                     return result
         return self._execute(tool_call)
 

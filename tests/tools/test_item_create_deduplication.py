@@ -35,13 +35,43 @@ def test_repeated_and_concurrent_creates_are_reused_within_one_run(tmp_path):
 def test_explicit_duplicates_and_different_items_are_allowed(tmp_path):
     path = str(tmp_path / "items.db")
     executor = ToolExecutor([ItemStoreTool(path)])
-    executor.begin_session()
+    executor.begin_session(["Create two identical tasks and another task with different notes"])
     args = {"action": "add", "title": "Demo", "item_type": "task"}
     assert executor.execute(_call(args)).success
     assert executor.execute(_call({**args, "allow_duplicate": True})).success
     assert executor.execute(_call({**args, "notes": "Different"})).success
     with ItemStore(path) as store:
         assert len(store.list_items()) == 3
+
+
+def test_model_cannot_authorize_its_own_duplicate_or_exceed_requested_count(tmp_path):
+    path = str(tmp_path / "items.db")
+    executor = ToolExecutor([ItemStoreTool(path)])
+    args = {"action": "add", "title": "Demo", "item_type": "task", "allow_duplicate": True}
+    executor.begin_session(["Save my task"])
+    first = executor.execute(_call(args, "a"))
+    second = executor.execute(_call(args, "b"))
+    assert first.success and second.success and second.metadata["deduplicated"]
+    with ItemStore(path) as store:
+        assert len(store.list_items()) == 1
+
+    executor.begin_session(["Create two identical tasks"])
+    results = [executor.execute(_call(args, str(index))) for index in range(3)]
+    assert all(result.success for result in results)
+    assert results[2].metadata["deduplicated"]
+    with ItemStore(path) as store:
+        assert len(store.list_items()) == 3
+
+
+def test_negated_duplicate_request_does_not_authorize_another_item(tmp_path):
+    path = str(tmp_path / "items.db")
+    executor = ToolExecutor([ItemStoreTool(path)])
+    executor.begin_session(["Do not create two identical tasks; save one task"])
+    args = {"action": "add", "title": "Demo", "allow_duplicate": True}
+    assert executor.execute(_call(args, "a")).success
+    assert executor.execute(_call(args, "b")).metadata["deduplicated"]
+    with ItemStore(path) as store:
+        assert len(store.list_items()) == 1
 
 
 def test_failed_validation_can_be_retried(tmp_path):

@@ -17,7 +17,7 @@ from openjarvis.tools.item_store import ItemStore
 from openjarvis.tools.item_tools import ItemStoreTool
 
 
-def send_request(path, agent_cls, request_id, *, stream=False, duplicate=False, title="Demo"):
+def send_request(path, agent_cls, request_id, *, stream=False, duplicate=False, title="Demo", user_text="Save my task"):
     engine = MagicMock()
     engine.engine_id = "mock"
     calls = [{"id": "one", "name": "item_store", "arguments": json.dumps({
@@ -41,7 +41,7 @@ def send_request(path, agent_cls, request_id, *, stream=False, duplicate=False, 
         return client.post("/v1/chat/completions", json={
             "model": "test-model", "stream": stream,
             "request_id": request_id,
-            "messages": [{"role": "user", "content": "Save my task"}],
+            "messages": [{"role": "user", "content": user_text}],
         })
 
 
@@ -65,18 +65,29 @@ def test_retries_reuse_creation_across_agent_and_server_restarts(tmp_path, agent
 
 def test_explicit_duplicates_survive_retries_without_multiplying(tmp_path):
     path = str(tmp_path / "items.db")
-    first = send_request(path, NativeOpenHandsAgent, "request-1", duplicate=True)
-    retry = send_request(path, NativeOpenHandsAgent, "request-1", duplicate=True)
+    user_text = "Create two identical tasks"
+    first = send_request(path, NativeOpenHandsAgent, "request-1", duplicate=True, user_text=user_text)
+    retry = send_request(path, NativeOpenHandsAgent, "request-1", duplicate=True, user_text=user_text)
     assert first.status_code == retry.status_code == 200
     assert [entry["reused"] for entry in retry.json()["tool_outcomes"]] == [True, True]
     with ItemStore(path) as store:
         assert len(store.list_items()) == 2
 
 
+def test_agent_cannot_request_duplicate_on_users_behalf(tmp_path):
+    path = str(tmp_path / "items.db")
+    response = send_request(path, NativeOpenHandsAgent, "request-1", duplicate=True)
+    assert response.status_code == 200
+    assert [entry["reused"] for entry in response.json()["tool_outcomes"]] == [False, True]
+    with ItemStore(path) as store:
+        assert len(store.list_items()) == 1
+
+
 def test_retry_does_not_add_an_extra_item_not_in_the_original_attempt(tmp_path):
     path = str(tmp_path / "items.db")
-    first = send_request(path, NativeOpenHandsAgent, "request-1")
-    retry = send_request(path, NativeOpenHandsAgent, "request-1", duplicate=True)
+    user_text = "Create two identical tasks"
+    first = send_request(path, NativeOpenHandsAgent, "request-1", user_text=user_text)
+    retry = send_request(path, NativeOpenHandsAgent, "request-1", duplicate=True, user_text=user_text)
     assert first.status_code == retry.status_code == 200
     outcomes = retry.json()["tool_outcomes"]
     assert outcomes[0]["reused"] is True
