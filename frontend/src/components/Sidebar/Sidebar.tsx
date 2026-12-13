@@ -63,7 +63,7 @@ export function Sidebar() {
         `}
         style={{ ['--station-fill' as string]: 'var(--strip-bg)' }}
       >
-        <div className="flex flex-col h-full w-[232px]">
+        <div className="flex flex-col h-full w-[232px] overflow-y-auto">
           <div className="flex items-center justify-between pl-5 pr-3 h-16 shrink-0">
             <button
               onClick={() => navigate('/')}
@@ -76,26 +76,6 @@ export function Sidebar() {
               <PanelLeftClose size={16} />
             </button>
           </div>
-
-          <nav aria-label="Primary" className="pt-3 pb-5 flex flex-col gap-7 shrink-0">
-            {NAV_GROUPS.map((group) => (
-              <div key={group.label} className="flex flex-col">
-                <h2 className="tn-strip-label tn-strip-label-ruled pl-5 pr-5 pb-2">{group.label}</h2>
-                {group.items.map((item) => (
-                  <button
-                    key={item.path}
-                    onClick={() => navigate(item.path)}
-                    className="tn-strip-row"
-                    aria-current={location.pathname === item.path ? 'page' : undefined}
-                  >
-                    <span className="truncate">{item.label}</span>
-                  </button>
-                ))}
-              </div>
-            ))}
-          </nav>
-
-          <div aria-hidden="true" className="mx-5 shrink-0" style={{ height: 1, background: 'var(--strip-rule)' }} />
 
           <div className="px-5 pt-4 pb-2 shrink-0 flex flex-col gap-2.5">
             <div className="flex items-center justify-between">
@@ -128,9 +108,29 @@ export function Sidebar() {
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto pb-2 min-h-0">
+          <div className="flex-1 overflow-y-auto pb-2 min-h-[96px]">
             <ConversationList searchQuery={searchQuery} />
           </div>
+
+          <div aria-hidden="true" className="mx-5 shrink-0" style={{ height: 1, background: 'var(--strip-rule)' }} />
+
+          <nav aria-label="Primary" className="pt-4 pb-3 flex flex-col gap-3 shrink-0">
+            {NAV_GROUPS.map((group) => (
+              <div key={group.label} className="flex flex-col">
+                <h2 className="tn-strip-label tn-strip-label-ruled pl-5 pr-5 pb-1">{group.label}</h2>
+                {group.items.map((item) => (
+                  <button
+                    key={item.path}
+                    onClick={() => navigate(item.path)}
+                    className="tn-strip-row"
+                    aria-current={location.pathname === item.path ? 'page' : undefined}
+                  >
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                ))}
+              </div>
+            ))}
+          </nav>
 
           <div className="shrink-0 px-3 py-2 flex items-center" style={{ borderTop: '1px solid var(--strip-rule)' }}>
             <button
