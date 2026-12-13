@@ -189,6 +189,37 @@ fn home_dir() -> String {
         .unwrap_or_default()
 }
 
+/// Resolve the same runtime root used by the Python backend. Keeping desktop
+/// setup and backend configuration together is essential for relocated data.
+fn runtime_root_from(
+    home: &std::path::Path,
+    explicit: Option<&std::ffi::OsStr>,
+    xdg_data: Option<&std::ffi::OsStr>,
+) -> std::path::PathBuf {
+    fn expand_home(path: &std::path::Path, home: &std::path::Path) -> std::path::PathBuf {
+        match path.strip_prefix("~") {
+            Ok(rest) => home.join(rest),
+            Err(_) => path.to_path_buf(),
+        }
+    }
+
+    if let Some(path) = explicit.filter(|value| !value.is_empty()) {
+        return expand_home(std::path::Path::new(path), home);
+    }
+    if let Some(path) = xdg_data.filter(|value| !value.is_empty()) {
+        return expand_home(std::path::Path::new(path), home).join("openjarvis");
+    }
+    home.join(".openjarvis")
+}
+
+fn runtime_root() -> std::path::PathBuf {
+    runtime_root_from(
+        std::path::Path::new(&home_dir()),
+        std::env::var_os("OPENJARVIS_HOME").as_deref(),
+        std::env::var_os("XDG_DATA_HOME").as_deref(),
+    )
+}
+
 /// Resolve full path to a binary by checking common locations.
 /// macOS .app bundles don't inherit the shell PATH, so we probe manually.
 fn resolve_bin(name: &str) -> String {
@@ -2183,10 +2214,7 @@ const MANAGED_CLOUD_KEY_NAMES: &[&str] = &[
 
 /// Legacy path used by older desktop builds. New saves never write here.
 fn legacy_cloud_keys_path() -> std::path::PathBuf {
-    let home = home_dir();
-    std::path::PathBuf::from(home)
-        .join(".openjarvis")
-        .join("cloud-keys.env")
+    runtime_root().join("cloud-keys.env")
 }
 
 fn validate_cloud_key_name(key_name: &str) -> Result<(), String> {
@@ -2582,9 +2610,7 @@ fn legacy_config_is_confirmed() -> bool {
 
 /// Path to the inference-source config (~/.openjarvis/inference.json).
 fn inference_config_path() -> std::path::PathBuf {
-    std::path::PathBuf::from(home_dir())
-        .join(".openjarvis")
-        .join("inference.json")
+    runtime_root().join("inference.json")
 }
 
 fn remove_inference_config_at(path: &std::path::Path) -> Result<(), String> {
@@ -2911,9 +2937,7 @@ fn upsert_engine_host(existing: &str, engine: &str, host: &str) -> Result<String
 /// The `<ENGINE>_HOST` env var is unreliable: it is shadowed by the engine's
 /// non-empty default host in the Python layer: so config.toml is the override.
 fn set_engine_host_in_config(engine: &str, host: &str) -> Result<(), String> {
-    let path = std::path::PathBuf::from(home_dir())
-        .join(".openjarvis")
-        .join("config.toml");
+    let path = runtime_root().join("config.toml");
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
@@ -3000,9 +3024,7 @@ mod native_overlay {
     // ------------------------------------------------------------------
 
     fn conversation_path() -> std::path::PathBuf {
-        std::path::PathBuf::from(super::home_dir())
-            .join(".openjarvis")
-            .join("overlay-conversation.json")
+        super::runtime_root().join("overlay-conversation.json")
     }
 
     pub fn load_conversation() -> String {
@@ -3524,6 +3546,38 @@ mod tests {
     use std::collections::HashMap;
     use std::path::Path;
     use std::sync::Mutex as StdMutex;
+
+    #[test]
+    fn runtime_root_prefers_explicit_then_xdg_then_default() {
+        use std::ffi::OsStr;
+        let home = Path::new("test-home");
+        assert_eq!(
+            super::runtime_root_from(home, Some(OsStr::new("custom")), Some(OsStr::new("xdg"))),
+            Path::new("custom")
+        );
+        assert_eq!(
+            super::runtime_root_from(home, Some(OsStr::new("")), Some(OsStr::new("xdg"))),
+            Path::new("xdg").join("openjarvis")
+        );
+        assert_eq!(
+            super::runtime_root_from(home, None, None),
+            home.join(".openjarvis")
+        );
+    }
+
+    #[test]
+    fn runtime_root_expands_home_prefix_in_overrides() {
+        use std::ffi::OsStr;
+        let home = Path::new("test-home");
+        assert_eq!(
+            super::runtime_root_from(home, Some(OsStr::new("~/friday")), None),
+            home.join("friday")
+        );
+        assert_eq!(
+            super::runtime_root_from(home, None, Some(OsStr::new("~/data"))),
+            home.join("data").join("openjarvis")
+        );
+    }
 
     #[test]
     fn atlas_cloud_key_is_loaded_with_managed_desktop_keys() {
