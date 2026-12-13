@@ -304,6 +304,107 @@ async def test_closing_stream_after_progress_stops_later_actions(tmp_path):
         assert [item.title for item in store.list_items()] == ["First"]
 
 
+@pytest.mark.asyncio
+async def test_concurrent_streams_do_not_receive_each_others_progress(tmp_path):
+    from openjarvis.server.models import ChatCompletionRequest
+    from openjarvis.server.routes import _handle_agent_stream
+
+    entered = threading.Event()
+    release = threading.Event()
+    path = str(tmp_path / "items.db")
+
+    class SlowItemTool(ItemStoreTool):
+        def execute(self, **kwargs):
+            entered.set()
+            release.wait(timeout=5)
+            return super().execute(**kwargs)
+
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    def generate(*args, **kwargs):
+        if engine.generate.call_count in (1, 3):
+            return {"content": "", "tool_calls": [{"id": "call", "name": "item_store",
+                    "arguments": json.dumps({"action": "add", "title": str(engine.generate.call_count)})}], "usage": {}}
+        return {"content": "Saved.", "tool_calls": [], "usage": {}}
+    engine.generate.side_effect = generate
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[SlowItemTool(path)])
+    request = ChatCompletionRequest(model="test-model", messages=[
+        {"role": "user", "content": "Save my task"},
+    ], stream=True)
+    first = (await _handle_agent_stream(agent, "test-model", request)).body_iterator
+    second = (await _handle_agent_stream(agent, "test-model", request)).body_iterator
+    second_progress = None
+    try:
+        await anext(first)
+        await anext(second)
+        start_first = await asyncio.wait_for(anext(first), 5)
+        assert start_first.startswith("event: tool_call_start\n")
+        assert await asyncio.to_thread(entered.wait, 5)
+        second_progress = asyncio.create_task(anext(second))
+        with pytest.raises(asyncio.TimeoutError):
+            await asyncio.wait_for(asyncio.shield(second_progress), 0.1)
+        release.set()
+        start_second = await asyncio.wait_for(second_progress, 5)
+        assert start_second.startswith("event: tool_call_start\n")
+        id_first = json.loads(start_first.split("\ndata: ", 1)[1])["id"]
+        id_second = json.loads(start_second.split("\ndata: ", 1)[1])["id"]
+        assert id_first != id_second
+        rest_first = [frame async for frame in first]
+        rest_second = [frame async for frame in second]
+        assert any(id_first in frame for frame in rest_first)
+        assert all(id_second not in frame for frame in rest_first)
+        assert any(id_second in frame for frame in rest_second)
+        assert all(id_first not in frame for frame in rest_second)
+    finally:
+        release.set()
+        if second_progress is not None and not second_progress.done():
+            second_progress.cancel()
+        await first.aclose()
+        await second.aclose()
+
+
+@pytest.mark.asyncio
+async def test_timeout_after_tool_start_keeps_its_outcome_unknown(tmp_path, monkeypatch):
+    from openjarvis.server import routes
+    from openjarvis.server.models import ChatCompletionRequest
+
+    monkeypatch.setattr(routes, "_AGENT_STREAM_TIMEOUT_SECONDS", 1.0)
+    entered = threading.Event()
+    release = threading.Event()
+    path = str(tmp_path / "items.db")
+
+    class SlowItemTool(ItemStoreTool):
+        def execute(self, **kwargs):
+            entered.set()
+            release.wait(timeout=5)
+            return super().execute(**kwargs)
+
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.side_effect = [
+        {"content": "", "tool_calls": [{"id": "1", "name": "item_store",
+         "arguments": json.dumps({"action": "add", "title": "Demo"})}], "usage": {}},
+        {"content": "Saved.", "tool_calls": [], "usage": {}},
+    ]
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[SlowItemTool(path)])
+    request = ChatCompletionRequest(model="test-model", messages=[
+        {"role": "user", "content": "Save my task"},
+    ], stream=True)
+    iterator = (await routes._handle_agent_stream(agent, "test-model", request)).body_iterator
+    try:
+        await anext(iterator)
+        start = await asyncio.wait_for(anext(iterator), 5)
+        assert start.startswith("event: tool_call_start\n")
+        assert await asyncio.to_thread(entered.wait, 5)
+        frames = [frame async for frame in iterator]
+        assert any(frame.startswith("event: request_interrupted\n") for frame in frames)
+        assert all(not frame.startswith("event: tool_result\n") for frame in frames)
+        assert any("may still be running" in frame for frame in frames)
+    finally:
+        release.set()
+        await iterator.aclose()
+
+
 @pytest.mark.parametrize("stream", [False, True])
 def test_error_after_action_warns_before_retry(tmp_path, monkeypatch, stream):
     from openjarvis.server import routes
