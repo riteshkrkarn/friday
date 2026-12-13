@@ -261,6 +261,10 @@ def _verified_agent_content(result, input_text: str = "") -> str:
         message += " Your request contains multiple item IDs. Please specify one item ID per change."
     if any(item.metadata.get("action_negated") for item in failures):
         message += " Your request says not to perform that action, so it was not performed."
+    if any(item.metadata.get("title_mismatch") for item in failures):
+        message += " The selected item did not match the quoted title in your request, so it was not changed."
+    if any(item.metadata.get("multiple_named_items") for item in failures):
+        message += " Your request references multiple saved item titles. Please specify one item ID per change."
     # Report known input errors without exposing arbitrary provider or tool
     # exception text, which may include credentials or untrusted content.
     safe_item_errors = {

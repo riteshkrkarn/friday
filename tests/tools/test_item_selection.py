@@ -132,6 +132,83 @@ def test_explicitly_negated_item_creation_is_not_performed(tmp_path, instruction
         assert store.list_items() == []
 
 
+@pytest.mark.parametrize("action", ["update", "delete"])
+def test_quoted_item_title_cannot_be_swapped_for_another(tmp_path, action):
+    path = str(tmp_path / "items.db")
+    with ItemStore(path) as store:
+        intended = store.add_item("Alpha", "task")
+        other = store.add_item("Beta", "task")
+    executor = ToolExecutor([ItemStoreTool(path)])
+    executor.begin_session([f'{action} "ALPHA"'])
+    result = executor.execute(ToolCall("bad", "item_store", json.dumps({
+        "action": action, "id": other.id, "status": "done",
+    })))
+    assert not result.success and result.metadata["title_mismatch"]
+    with ItemStore(path) as store:
+        assert store.get_item(intended.id).status == "open"
+        assert store.get_item(other.id).status == "open"
+
+
+def test_multiple_quoted_item_titles_require_clarification(tmp_path):
+    path = str(tmp_path / "items.db")
+    with ItemStore(path) as store:
+        first = store.add_item("Alpha", "task")
+        store.add_item("Beta", "task")
+    executor = ToolExecutor([ItemStoreTool(path)])
+    executor.begin_session(["Delete 'Alpha', not 'Beta'"])
+    result = executor.execute(ToolCall("bad", "item_store", json.dumps({
+        "action": "delete", "id": first.id,
+    })))
+    assert not result.success and result.metadata["multiple_named_items"]
+    with ItemStore(path) as store:
+        assert len(store.list_items()) == 2
+
+
+def test_explicit_id_takes_precedence_over_quoted_new_title(tmp_path):
+    path = str(tmp_path / "items.db")
+    with ItemStore(path) as store:
+        first = store.add_item("Alpha", "task")
+        store.add_item("Beta", "task")
+    executor = ToolExecutor([ItemStoreTool(path)])
+    executor.begin_session([f'Update item {first.id} title to "Beta"'])
+    result = executor.execute(ToolCall("good", "item_store", json.dumps({
+        "action": "update", "id": first.id, "title": "Beta",
+    })))
+    assert result.success
+    with ItemStore(path) as store:
+        assert store.get_item(first.id).title == "Beta"
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_chat_reports_when_quoted_title_does_not_match(tmp_path, stream):
+    path = str(tmp_path / "items.db")
+    with ItemStore(path) as store:
+        store.add_item("Alpha", "task")
+        other = store.add_item("Beta", "task")
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.side_effect = [
+        {"content": "", "tool_calls": [{"id": "bad", "name": "item_store",
+         "arguments": json.dumps({"action": "delete", "id": other.id})}], "usage": {}},
+        {"content": "Deleted.", "tool_calls": [], "usage": {}},
+    ]
+    config = JarvisConfig()
+    config.capture.enabled = False
+    config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(path)])
+    app = create_app(engine, "test-model", agent=agent, config=config)
+    with TestClient(app) as client:
+        response = client.post("/v1/chat/completions", json={
+            "model": "test-model", "stream": stream,
+            "messages": [{"role": "user", "content": "Delete 'Alpha'"}],
+        })
+    assert "did not match the quoted title" in response.text
+    assert "Deleted." not in response.text
+    with ItemStore(path) as store:
+        assert len(store.list_items()) == 2
+
+
 @pytest.mark.parametrize("stream", [False, True])
 def test_chat_reports_a_negated_action_was_not_performed(tmp_path, stream):
     path = str(tmp_path / "items.db")

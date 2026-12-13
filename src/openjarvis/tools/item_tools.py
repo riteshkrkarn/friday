@@ -27,6 +27,7 @@ _NEGATED_ITEM_ACTIONS = {
         r"(?:ever\s+)?(?:delete|remove|erase)\b", re.IGNORECASE,
     ),
 }
+_QUOTED_TITLE = re.compile(r'''"([^"\n]{1,200})"|(?<!\w)'([^'\n]{1,200})'(?!\w)''')
 
 
 @ToolRegistry.register("item_store")
@@ -155,6 +156,33 @@ class ItemStoreTool(BaseTool):
                             metadata={"selection_mismatch": True},
                         )
                     item = store.get_item(item_id)
+                    if not mentioned_ids and item:
+                        quoted_titles = set()
+                        for index, match in enumerate(_QUOTED_TITLE.finditer(selection_text)):
+                            if index >= 20:
+                                return ToolResult(
+                                    tool_name=self.tool_id,
+                                    content="Too many quoted references to select an item safely.",
+                                    success=False,
+                                    metadata={"multiple_named_items": True},
+                                )
+                            title = (match.group(1) or match.group(2)).strip()
+                            if title and store.find_items_with_title(title, limit=1):
+                                quoted_titles.add(title.casefold())
+                        if len(quoted_titles) > 1:
+                            return ToolResult(
+                                tool_name=self.tool_id,
+                                content="The request mentions multiple saved item titles.",
+                                success=False,
+                                metadata={"multiple_named_items": True},
+                            )
+                        if quoted_titles and item.title.casefold() not in quoted_titles:
+                            return ToolResult(
+                                tool_name=self.tool_id,
+                                content="The selected item does not match the quoted title.",
+                                success=False,
+                                metadata={"title_mismatch": True},
+                            )
                     matches = store.find_items_with_title(item.title) if item else []
                     id_mentioned = bool(re.search(
                         rf"(?<![a-zA-Z0-9]){re.escape(item_id)}(?![a-zA-Z0-9])",
