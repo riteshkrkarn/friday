@@ -109,6 +109,19 @@ class ItemStoreTool(BaseTool):
                 if action in ("update", "delete") and isinstance(selection_text, str):
                     store.lock_for_selection()
                     item_id = str(kwargs.get("id", "")).strip()
+                    mentioned_ids = set(re.findall(
+                        r"(?<![a-zA-Z0-9])[0-9a-f]{12}(?![a-zA-Z0-9])",
+                        selection_text,
+                        re.IGNORECASE,
+                    ))
+                    mentioned_ids = {value.lower() for value in mentioned_ids}
+                    if len(mentioned_ids) == 1 and item_id.lower() not in mentioned_ids:
+                        return ToolResult(
+                            tool_name=self.tool_id,
+                            content="The selected item ID does not match the user's request.",
+                            success=False,
+                            metadata={"selection_mismatch": True},
+                        )
                     item = store.get_item(item_id)
                     matches = store.find_items_with_title(item.title) if item else []
                     id_mentioned = bool(re.search(

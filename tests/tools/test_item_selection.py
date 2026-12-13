@@ -54,6 +54,58 @@ def test_model_cannot_supply_its_own_selection_context(tmp_path):
         assert store.get_item(first.id) is not None
 
 
+@pytest.mark.parametrize("action", ["update", "delete"])
+def test_explicit_user_id_cannot_be_swapped_for_another_item(tmp_path, action):
+    path = str(tmp_path / "items.db")
+    with ItemStore(path) as store:
+        intended = store.add_item("First", "task")
+        other = store.add_item("Second", "task")
+    executor = ToolExecutor([ItemStoreTool(path)])
+    executor.begin_session([f"Please {action} item {intended.id}"])
+    wrong = executor.execute(ToolCall("a", "item_store", json.dumps({
+        "action": action, "id": other.id, "status": "done",
+    })))
+    assert not wrong.success and wrong.metadata["selection_mismatch"]
+    with ItemStore(path) as store:
+        assert store.get_item(intended.id).status == "open"
+        assert store.get_item(other.id).status == "open"
+    executor.begin_session([f"Please {action} item {intended.id}"])
+    correct = executor.execute(ToolCall("b", "item_store", json.dumps({
+        "action": action, "id": intended.id, "status": "done",
+    })))
+    assert correct.success
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_chat_reports_when_agent_selected_wrong_explicit_id(tmp_path, stream):
+    path = str(tmp_path / "items.db")
+    with ItemStore(path) as store:
+        intended = store.add_item("First", "task")
+        other = store.add_item("Second", "task")
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.side_effect = [
+        {"content": "", "tool_calls": [{"id": "wrong", "name": "item_store",
+         "arguments": json.dumps({"action": "delete", "id": other.id})}], "usage": {}},
+        {"content": "Deleted.", "tool_calls": [], "usage": {}},
+    ]
+    config = JarvisConfig()
+    config.capture.enabled = False
+    config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(path)])
+    app = create_app(engine, "test-model", agent=agent, config=config)
+    with TestClient(app) as client:
+        response = client.post("/v1/chat/completions", json={
+            "model": "test-model", "stream": stream,
+            "messages": [{"role": "user", "content": f"Delete item {intended.id}"}],
+        })
+    assert "did not match your request" in response.text
+    assert "Deleted." not in response.text
+    with ItemStore(path) as store:
+        assert len(store.list_items()) == 2
+
+
 @pytest.mark.parametrize("agent_cls", [NativeOpenHandsAgent, OrchestratorAgent])
 @pytest.mark.parametrize("stream", [False, True])
 def test_chat_asks_which_duplicate_item_without_mutation(tmp_path, agent_cls, stream):
