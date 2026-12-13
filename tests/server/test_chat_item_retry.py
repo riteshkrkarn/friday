@@ -71,6 +71,19 @@ def test_explicit_duplicates_survive_retries_without_multiplying(tmp_path):
         assert len(store.list_items()) == 2
 
 
+def test_retry_does_not_add_an_extra_item_not_in_the_original_attempt(tmp_path):
+    path = str(tmp_path / "items.db")
+    first = send_request(path, NativeOpenHandsAgent, "request-1")
+    retry = send_request(path, NativeOpenHandsAgent, "request-1", duplicate=True)
+    assert first.status_code == retry.status_code == 200
+    outcomes = retry.json()["tool_outcomes"]
+    assert outcomes[0]["reused"] is True
+    assert outcomes[1]["status"] == "failure"
+    assert "A new item was not created during the retry" in retry.text
+    with ItemStore(path) as store:
+        assert len(store.list_items()) == 1
+
+
 def test_deleted_item_is_not_recreated_by_retry(tmp_path):
     path = str(tmp_path / "items.db")
     send_request(path, NativeOpenHandsAgent, "request-1")

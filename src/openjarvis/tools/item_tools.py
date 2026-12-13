@@ -140,6 +140,8 @@ class ItemStoreTool(BaseTool):
                         notes=str(kwargs.get("notes", "")),
                         idempotency_key=kwargs.get("_item_create_key"),
                         legacy_idempotency_key=kwargs.get("_legacy_item_create_key"),
+                        request_scope=kwargs.get("_item_request_scope"),
+                        request_attempt=kwargs.get("_item_request_attempt"),
                     )
                     result = self._ok(item.to_dict())
                     if item._idempotency_reused:

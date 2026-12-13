@@ -117,6 +117,9 @@ def _verified_agent_content(result, input_text: str = "") -> str:
         "Idempotency key has already been used for different item data": (
             "Item details differ from the earlier attempt"
         ),
+        "New item creation is not allowed during a retry": (
+            "A new item was not created during the retry; check your items before sending a new request"
+        ),
     }
     reasons = sorted({
         safe_item_errors[item.content] for item in failures
@@ -839,12 +842,14 @@ def _handle_agent(
         previous_cancel_event = getattr(executor, "_cancel_event", None)
         previous_progress_callback = getattr(executor, "_progress_callback", None)
         previous_request_id = getattr(executor, "_request_id", None)
+        previous_attempt_id = getattr(executor, "_request_attempt_id", None)
         if executor is not None and hasattr(executor, "_cancel_event"):
             executor._cancel_event = cancel_event
         if executor is not None and hasattr(executor, "_progress_callback"):
             executor._progress_callback = progress_callback
         if executor is not None and hasattr(executor, "_request_id"):
             executor._request_id = req.request_id
+            executor._request_attempt_id = uuid.uuid4().hex if req.request_id else None
         has_max_tokens = hasattr(agent, "_max_tokens")
         has_temperature = hasattr(agent, "_temperature")
         original_max_tokens = getattr(agent, "_max_tokens", None)
@@ -880,6 +885,7 @@ def _handle_agent(
                 executor._progress_callback = previous_progress_callback
             if executor is not None and hasattr(executor, "_request_id"):
                 executor._request_id = previous_request_id
+                executor._request_attempt_id = previous_attempt_id
             agent._model = original_model
             if has_max_tokens:
                 agent._max_tokens = original_max_tokens

@@ -26,7 +26,8 @@ Friday should distinguish a proposed action, a completed action, and an action w
 - [x] Support an explicit `request_id` for retrying identical agent-backed chat item-creation calls across requests and server restarts, including intentionally repeated identical items.
 - [x] Offer an explicit chat retry after an interrupted or uncertain request, preserving its request ID and original model input within the browser session.
 - [x] For item creations tracked with the current request ID format, reject changed details at the same position on retry; preserve compatibility with the earlier retry key for unchanged items.
-- [ ] Extend retry protection to other operations and reconcile changes in the number or order of model-generated actions. The interface asks users to check results first.
+- [x] Once an item creation has been recorded for a request, prevent a later attempt from introducing additional item creations; report that the new action was not performed.
+- [ ] Extend retry protection to other operations and improve reconciliation when the order of model-generated actions changes. Earlier retry records without an attempt owner have weaker protection. The interface asks users to check results first.
 - [x] Stream request-scoped tool attempts and outcomes during supported agent-backed chat runs; show unfinished attempts as unknown when the stream stops.
 - [ ] Represent progress and incomplete results across other action paths and integrations.
 - [ ] Extend verification, idempotency and ambiguity handling to applicable supported action paths; define their limits explicitly.

@@ -167,6 +167,12 @@ class ItemStore:
                 result_json TEXT NOT NULL
             )"""
         )
+        self._conn.execute(
+            """CREATE TABLE IF NOT EXISTS chat_item_request_attempts (
+                request_scope TEXT PRIMARY KEY,
+                first_attempt TEXT NOT NULL
+            )"""
+        )
 
     def add_item(
         self,
@@ -179,6 +185,8 @@ class ItemStore:
         notes: str = "",
         idempotency_key: Optional[str] = None,
         legacy_idempotency_key: Optional[str] = None,
+        request_scope: Optional[str] = None,
+        request_attempt: Optional[str] = None,
     ) -> Item:
         clean_title = title.strip()
         if not clean_title:
@@ -208,6 +216,8 @@ class ItemStore:
         legacy_key = (legacy_idempotency_key or "").strip()
         if legacy_idempotency_key is not None and (not legacy_key or len(legacy_key) > 256 or not key):
             raise ValueError("Legacy idempotency key requires a valid primary key")
+        if (request_scope or request_attempt) and not (key and request_scope and request_attempt):
+            raise ValueError("Chat item requests require a scope, attempt and idempotency key")
         fingerprint = hashlib.sha256(
             json.dumps(
                 {
@@ -231,6 +241,18 @@ class ItemStore:
                     (request_key,),
                 ).fetchone() for request_key in keys]
                 previous = next((row for row in matches if row), None)
+                if request_scope and request_attempt:
+                    owner = self._conn.execute(
+                        "SELECT first_attempt FROM chat_item_request_attempts WHERE request_scope = ?",
+                        (request_scope,),
+                    ).fetchone()
+                    if owner is None:
+                        self._conn.execute(
+                            "INSERT INTO chat_item_request_attempts (request_scope, first_attempt) VALUES (?, ?)",
+                            (request_scope, request_attempt),
+                        )
+                    elif owner[0] != request_attempt and previous is None:
+                        raise IdempotencyConflict("New item creation is not allowed during a retry")
                 if previous:
                     if any(row and (row[0] != fingerprint or row[1] != previous[1]) for row in matches):
                         raise IdempotencyConflict(

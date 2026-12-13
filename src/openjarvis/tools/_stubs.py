@@ -223,6 +223,7 @@ class ToolExecutor:
         self._cancel_event: Optional[threading.Event] = None
         self._progress_callback: Optional[Callable[[str, Dict[str, Any]], None]] = None
         self._request_id: Optional[str] = None
+        self._request_attempt_id: Optional[str] = None
         self._session_user_text: Optional[str] = None
         # Running taint accumulated across this executor's tool calls. Data
         # detected as PII/secret in one tool's output taints every later call,
@@ -327,12 +328,20 @@ class ToolExecutor:
                     self._item_create_counts[key] = legacy_occurrence + 1
                     durable_key = None
                     legacy_key = None
+                    request_scope = None
+                    request_attempt = None
                     if self._request_id:
                         scope = json.dumps([self._request_id, occurrence], ensure_ascii=False)
                         durable_key = "chat:" + hashlib.sha256(scope.encode("utf-8")).hexdigest()
                         legacy_scope = json.dumps([self._request_id, key, legacy_occurrence], ensure_ascii=False)
                         legacy_key = "chat:" + hashlib.sha256(legacy_scope.encode("utf-8")).hexdigest()
-                    result = self._execute(tool_call, item_create_key=durable_key, legacy_item_create_key=legacy_key)
+                        if self._request_attempt_id:
+                            request_scope = hashlib.sha256(self._request_id.encode("utf-8")).hexdigest()
+                            request_attempt = self._request_attempt_id
+                    result = self._execute(
+                        tool_call, item_create_key=durable_key, legacy_item_create_key=legacy_key,
+                        item_request_scope=request_scope, item_request_attempt=request_attempt,
+                    )
                     if not allow_duplicate and (result.success or result.metadata.get("outcome_unknown")):
                         self._item_create_results[key] = result
                     return result
@@ -341,6 +350,7 @@ class ToolExecutor:
     def _execute(
         self, tool_call: ToolCall, *, item_create_key: Optional[str] = None,
         legacy_item_create_key: Optional[str] = None,
+        item_request_scope: Optional[str] = None, item_request_attempt: Optional[str] = None,
     ) -> ToolResult:
         """Execute one uncached tool call."""
         cancel_event = self._cancel_event
@@ -502,6 +512,8 @@ class ToolExecutor:
         params.pop("_selection_text", None)
         params.pop("_item_create_key", None)
         params.pop("_legacy_item_create_key", None)
+        params.pop("_item_request_scope", None)
+        params.pop("_item_request_attempt", None)
 
         # Confirmation check for sensitive tools
         if tool.spec.requires_confirmation:
@@ -562,6 +574,8 @@ class ToolExecutor:
                     if item_create_key:
                         call_params["_item_create_key"] = item_create_key
                         call_params["_legacy_item_create_key"] = legacy_item_create_key
+                        call_params["_item_request_scope"] = item_request_scope
+                        call_params["_item_request_attempt"] = item_request_attempt
             return tool.execute(**call_params)
 
         future = _TOOL_RUNNER.submit(invoke_tool)
