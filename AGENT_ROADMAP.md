@@ -38,6 +38,8 @@ Friday should distinguish a proposed action, a completed action, and an action w
 
 Existing safeguards cover specified item and chat paths; an already-running action may still finish after cancellation. Other integrations may have different guarantees.
 
+A direct synthetic provider smoke test received HTTP 200 and the expected item-create tool call from Groq `openai/gpt-oss-20b` and NIM `nvidia/nemotron-3-ultra-550b-a55b`, using Friday's item-tool schema. It did not execute the tool or test Friday's end-to-end chat or packaged desktop application.
+
 ## 4. Context management and multi-step reasoning — planned
 
 Preserve the user's original objective, relevant prior turns, active entities and unresolved questions across links and follow-ups. Plan dependent steps when needed, verify each result, and protect important instructions when compressing context. Keep simple requests lightweight.
