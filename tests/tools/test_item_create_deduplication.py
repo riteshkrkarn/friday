@@ -74,6 +74,24 @@ def test_negated_duplicate_request_does_not_authorize_another_item(tmp_path):
         assert len(store.list_items()) == 1
 
 
+def test_duplicate_authorization_is_limited_to_requested_category_and_one_group(tmp_path):
+    path = str(tmp_path / "items.db")
+    executor = ToolExecutor([ItemStoreTool(path)])
+    executor.begin_session(["Create two identical tasks"])
+    project = {"action": "add", "title": "Project", "item_type": "project", "allow_duplicate": True}
+    task_a = {"action": "add", "title": "Task A", "item_type": "task", "allow_duplicate": True}
+    task_b = {"action": "add", "title": "Task B", "item_type": "task", "allow_duplicate": True}
+    assert executor.execute(_call(project, "p1")).success
+    assert executor.execute(_call(project, "p2")).metadata["deduplicated"]
+    assert executor.execute(_call(task_a, "a1")).success
+    assert executor.execute(_call(task_a, "a2")).success
+    assert executor.execute(_call(task_b, "b1")).success
+    assert executor.execute(_call(task_b, "b2")).metadata["deduplicated"]
+    with ItemStore(path) as store:
+        assert len(store.list_items(item_type="project")) == 1
+        assert len(store.list_items(item_type="task")) == 3
+
+
 def test_failed_validation_can_be_retried(tmp_path):
     path = str(tmp_path / "items.db")
     executor = ToolExecutor([ItemStoreTool(path)])
