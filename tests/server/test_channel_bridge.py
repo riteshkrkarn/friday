@@ -118,6 +118,19 @@ class TestBackwardCompatible:
 
 
 class TestCommandParsing:
+    def test_capture_uses_message_metadata_when_available(self, bridge, monkeypatch):
+        from openjarvis.capture.telegram_fallback import capture_message_key
+
+        handler = MagicMock(return_value="Saved")
+        monkeypatch.setattr("openjarvis.capture.telegram_fallback.handle_telegram_capture", handler)
+        assert bridge.handle_incoming(
+            "user1", "/capture a task", "telegram",
+            metadata={"conversation_id": "chat-1", "message_id": "message-1"},
+        ) == "Saved"
+        handler.assert_called_once_with(
+            "/capture a task", idempotency_key=capture_message_key("telegram", "chat-1", "message-1")
+        )
+
     def test_help_command(self, bridge):
         reply = bridge.handle_incoming("user1", "/help", "fake")
         assert "agents" in reply.lower()

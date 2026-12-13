@@ -21,6 +21,7 @@ from openjarvis.capture.quick_capture import (
     transcribe_audio,
 )
 from openjarvis.capture.telegram_fallback import (
+    capture_message_key,
     handle_telegram_capture,
     register_telegram_capture_handler,
 )
@@ -195,6 +196,29 @@ def test_telegram_capture_and_handler(store):
     assert sent[0][1].startswith("Saved [task]:")
 
 
+def test_telegram_redelivery_deduplicates_only_the_same_chat_message(store):
+    callbacks = []
+    replies = []
+
+    class FakeChannel:
+        def on_message(self, callback):
+            callbacks.append(callback)
+
+        def send(self, destination, text, **kwargs):
+            replies.append((destination, text))
+
+    register_telegram_capture_handler(FakeChannel(), store=store)
+    def deliver(chat, message):
+        callbacks[0](SimpleNamespace(channel="telegram", conversation_id=chat,
+                                     message_id=message, content="/capture Save my task"))
+    deliver("chat-1", "message-1")
+    deliver("chat-1", "message-1")
+    deliver("chat-1", "message-2")
+    deliver("chat-2", "message-1")
+    assert len(store.list_items()) == 3
+    assert len(replies) == 4
+
+
 def test_capture_text_route(tmp_path, monkeypatch):
     db_file = str(tmp_path / "route_capture.db")
     monkeypatch.setattr(item_routes, "_open_store", lambda: ItemStore(db_file))
@@ -323,9 +347,39 @@ def test_telegram_capture_is_routed_by_connected_system(tmp_path, monkeypatch):
         conversation_id="chat-123", message_id="message-456",
     ))
 
-    handler.assert_called_once_with("/capture Submit demo", engine=engine, model="test-model")
+    handler.assert_called_once_with(
+        "/capture Submit demo", engine=engine, model="test-model",
+        idempotency_key=capture_message_key("telegram", "chat-123", "message-456"),
+    )
     system.ask.assert_not_called()
     channel.send.assert_called_once_with(
         "chat-123", "Saved [task]: Submit demo", conversation_id="message-456"
     )
+    system.session_store.close()
+
+
+def test_connected_telegram_capture_reuses_redelivered_message(tmp_path, monkeypatch):
+    from openjarvis.channels._stubs import ChannelMessage
+    from openjarvis.channels.telegram import TelegramChannel
+    from openjarvis.core.config import JarvisConfig
+    from openjarvis.core.events import EventBus
+    from openjarvis.system import JarvisSystem
+
+    monkeypatch.setenv("OPENJARVIS_HOME", str(tmp_path / "home"))
+    config = JarvisConfig()
+    config.sessions.db_path = str(tmp_path / "sessions.db")
+    engine = MagicMock()
+    engine.generate.return_value = {"content": '{"title":"Demo","item_type":"task"}'}
+    system = JarvisSystem(config, EventBus(), engine, "mock", "test-model")
+    channel = TelegramChannel(bot_token="test")
+    channel.send = MagicMock(return_value=True)
+    system.wire_channel(channel)
+    message = ChannelMessage(channel="telegram", sender="user", content="/capture Submit demo",
+                             conversation_id="chat-123", message_id="message-456")
+    channel._handlers[0](message)
+    channel._handlers[0](message)
+    with ItemStore(str(tmp_path / "home" / "items.db")) as store:
+        assert len(store.list_items()) == 1
+    assert engine.generate.call_count == 1
+    assert channel.send.call_count == 2
     system.session_store.close()

@@ -2,10 +2,20 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from typing import Any, Optional
 
 from openjarvis.capture.quick_capture import CaptureResult, capture_text
 from openjarvis.tools.item_store import ItemStore
+
+
+def capture_message_key(channel: str, conversation_id: str, message_id: str) -> Optional[str]:
+    """Use a channel message's stable identity only when all parts are present."""
+    if not channel or not conversation_id or not message_id:
+        return None
+    material = json.dumps([channel, conversation_id, message_id], ensure_ascii=False)
+    return "message:" + hashlib.sha256(material.encode("utf-8")).hexdigest()
 
 
 def format_capture_confirmation(result: CaptureResult) -> str:
@@ -20,6 +30,7 @@ def handle_telegram_capture(
     store: Optional[ItemStore] = None,
     engine: Any = None,
     model: Optional[str] = None,
+    idempotency_key: Optional[str] = None,
 ) -> str:
     """Parse and save a Telegram capture message, returning a confirmation reply."""
     cleaned = text.strip()
@@ -28,7 +39,7 @@ def handle_telegram_capture(
     if not cleaned:
         return "Usage: /capture <note, deadline, hackathon, project, or achievement>"
 
-    result = capture_text(cleaned, store=store, engine=engine, model=model)
+    result = capture_text(cleaned, store=store, engine=engine, model=model, idempotency_key=idempotency_key)
     return format_capture_confirmation(result)
 
 
@@ -50,6 +61,11 @@ def register_telegram_capture_handler(
             store=store,
             engine=engine,
             model=model,
+            idempotency_key=capture_message_key(
+                str(getattr(msg, "channel", "telegram") or "telegram"),
+                str(getattr(msg, "conversation_id", "") or ""),
+                str(getattr(msg, "message_id", "") or ""),
+            ),
         )
         destination = getattr(msg, "conversation_id", "")
         if destination:

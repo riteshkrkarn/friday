@@ -127,7 +127,7 @@ class ChannelBridge:
         # Command routing
         stripped = content.strip()
         if stripped.startswith("/"):
-            result = self._handle_command(sender_id, stripped, channel_type)
+            result = self._handle_command(sender_id, stripped, channel_type, metadata=metadata)
             if result is not None:
                 return result
 
@@ -143,6 +143,7 @@ class ChannelBridge:
         sender_id: str,
         content: str,
         channel_type: str,
+        metadata: Optional[Dict[str, Any]] = None,
     ) -> Optional[str]:
         parts = content.split(None, 2)
         cmd = parts[0].lower()
@@ -172,9 +173,15 @@ class ChannelBridge:
             return self._handle_agent_command(agent_id, rest)
 
         if cmd == "/capture":
-            from openjarvis.capture.telegram_fallback import handle_telegram_capture
+            from openjarvis.capture.telegram_fallback import capture_message_key, handle_telegram_capture
 
-            return handle_telegram_capture(content)
+            info = metadata or {}
+            key = capture_message_key(
+                channel_type,
+                str(info.get("conversation_id") or ""),
+                str(info.get("message_id") or ""),
+            )
+            return handle_telegram_capture(content, idempotency_key=key)
 
         # Unknown command — fall through to chat
         return None
