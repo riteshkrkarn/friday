@@ -139,6 +139,7 @@ class ItemStoreTool(BaseTool):
                         needs_update=kwargs.get("needs_update"),
                         notes=str(kwargs.get("notes", "")),
                         idempotency_key=kwargs.get("_item_create_key"),
+                        legacy_idempotency_key=kwargs.get("_legacy_item_create_key"),
                     )
                     result = self._ok(item.to_dict())
                     if item._idempotency_reused:

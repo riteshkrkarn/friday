@@ -178,6 +178,7 @@ class ItemStore:
         needs_update: Optional[bool] = None,
         notes: str = "",
         idempotency_key: Optional[str] = None,
+        legacy_idempotency_key: Optional[str] = None,
     ) -> Item:
         clean_title = title.strip()
         if not clean_title:
@@ -204,6 +205,9 @@ class ItemStore:
         key = (idempotency_key or "").strip()
         if idempotency_key is not None and (not key or len(key) > 256):
             raise ValueError("Idempotency key must contain 1 to 256 characters")
+        legacy_key = (legacy_idempotency_key or "").strip()
+        if legacy_idempotency_key is not None and (not legacy_key or len(legacy_key) > 256 or not key):
+            raise ValueError("Legacy idempotency key requires a valid primary key")
         fingerprint = hashlib.sha256(
             json.dumps(
                 {
@@ -221,12 +225,14 @@ class ItemStore:
         try:
             if key:
                 self._conn.execute("BEGIN IMMEDIATE")
-                previous = self._conn.execute(
+                keys = list(dict.fromkeys([key] + ([legacy_key] if legacy_key else [])))
+                matches = [self._conn.execute(
                     "SELECT fingerprint, result_json FROM item_create_requests WHERE request_key = ?",
-                    (key,),
-                ).fetchone()
+                    (request_key,),
+                ).fetchone() for request_key in keys]
+                previous = next((row for row in matches if row), None)
                 if previous:
-                    if previous[0] != fingerprint:
+                    if any(row and (row[0] != fingerprint or row[1] != previous[1]) for row in matches):
                         raise IdempotencyConflict(
                             "Idempotency key has already been used for different item data"
                         )
@@ -235,6 +241,12 @@ class ItemStore:
                         raise IdempotencyResultGone(
                             "The item created by this request was subsequently deleted"
                         )
+                    for request_key, row in zip(keys, matches):
+                        if row is None:
+                            self._conn.execute(
+                                "INSERT INTO item_create_requests (request_key, fingerprint, result_json) VALUES (?, ?, ?)",
+                                (request_key, previous[0], previous[1]),
+                            )
                     self._conn.commit()
                     original._idempotency_reused = True
                     return original
@@ -257,10 +269,11 @@ class ItemStore:
                 ),
             )
             if key:
-                self._conn.execute(
-                    "INSERT INTO item_create_requests (request_key, fingerprint, result_json) VALUES (?, ?, ?)",
-                    (key, fingerprint, json.dumps(item.to_dict())),
-                )
+                for request_key in keys:
+                    self._conn.execute(
+                        "INSERT INTO item_create_requests (request_key, fingerprint, result_json) VALUES (?, ?, ?)",
+                        (request_key, fingerprint, json.dumps(item.to_dict())),
+                    )
             self._conn.commit()
         except Exception:
             self._conn.rollback()

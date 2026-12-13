@@ -1,5 +1,6 @@
 """Explicitly identified chat retries must reuse the same item creations."""
 
+import hashlib
 import json
 from unittest.mock import MagicMock
 
@@ -14,11 +15,11 @@ from openjarvis.tools.item_store import ItemStore
 from openjarvis.tools.item_tools import ItemStoreTool
 
 
-def send_request(path, agent_cls, request_id, *, stream=False, duplicate=False):
+def send_request(path, agent_cls, request_id, *, stream=False, duplicate=False, title="Demo"):
     engine = MagicMock()
     engine.engine_id = "mock"
     calls = [{"id": "one", "name": "item_store", "arguments": json.dumps({
-        "action": "add", "title": "Demo", "item_type": "task",
+        "action": "add", "title": title, "item_type": "task",
     })}]
     if duplicate:
         calls.append({"id": "two", "name": "item_store", "arguments": json.dumps({
@@ -79,3 +80,46 @@ def test_deleted_item_is_not_recreated_by_retry(tmp_path):
     assert "could not confirm" in retry.text
     with ItemStore(path) as store:
         assert store.list_items() == []
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_changed_item_details_conflict_on_retry_instead_of_creating_another(tmp_path, stream):
+    path = str(tmp_path / "items.db")
+    first = send_request(path, NativeOpenHandsAgent, "request-1", stream=stream)
+    retry = send_request(path, NativeOpenHandsAgent, "request-1", stream=stream, title="Other")
+    assert first.status_code == retry.status_code == 200
+    assert "Item details differ from the earlier attempt" in retry.text
+    with ItemStore(path) as store:
+        assert [item.title for item in store.list_items()] == ["Demo"]
+
+
+def test_retry_reuses_a_record_created_with_previous_key_format(tmp_path):
+    path = str(tmp_path / "items.db")
+    payload = json.dumps({
+        "title": "Demo", "item_type": "task", "due_date": None,
+        "status": "open", "needs_update": None, "notes": "",
+    }, sort_keys=True, ensure_ascii=False)
+    old_scope = json.dumps(["request-1", payload, 0], ensure_ascii=False)
+    old_key = "chat:" + hashlib.sha256(old_scope.encode("utf-8")).hexdigest()
+    with ItemStore(path) as store:
+        first = store.add_item("Demo", "task", idempotency_key=old_key)
+    retry = send_request(path, NativeOpenHandsAgent, "request-1")
+    assert retry.json()["tool_outcomes"][0]["reused"] is True
+    with ItemStore(path) as store:
+        assert [item.id for item in store.list_items()] == [first.id]
+
+
+def test_previous_key_format_can_retry_an_item_created_with_new_format(tmp_path):
+    path = str(tmp_path / "items.db")
+    send_request(path, NativeOpenHandsAgent, "request-1")
+    payload = json.dumps({
+        "title": "Demo", "item_type": "task", "due_date": None,
+        "status": "open", "needs_update": None, "notes": "",
+    }, sort_keys=True, ensure_ascii=False)
+    old_scope = json.dumps(["request-1", payload, 0], ensure_ascii=False)
+    old_key = "chat:" + hashlib.sha256(old_scope.encode("utf-8")).hexdigest()
+    with ItemStore(path) as store:
+        first = store.list_items()[0]
+        retry = store.add_item("Demo", "task", idempotency_key=old_key)
+        assert retry.id == first.id
+        assert len(store.list_items()) == 1

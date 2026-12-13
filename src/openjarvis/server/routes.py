@@ -111,12 +111,15 @@ def _verified_agent_content(result, input_text: str = "") -> str:
     # Report known input errors without exposing arbitrary provider or tool
     # exception text, which may include credentials or untrusted content.
     safe_item_errors = {
-        "Item title must not be empty",
-        "Due date must be a date in YYYY-MM-DD format",
-        "Due date must be a valid date in YYYY-MM-DD format",
+        "Item title must not be empty": "Item title must not be empty",
+        "Due date must be a date in YYYY-MM-DD format": "Due date must be a date in YYYY-MM-DD format",
+        "Due date must be a valid date in YYYY-MM-DD format": "Due date must be a valid date in YYYY-MM-DD format",
+        "Idempotency key has already been used for different item data": (
+            "Item details differ from the earlier attempt"
+        ),
     }
     reasons = sorted({
-        item.content for item in failures
+        safe_item_errors[item.content] for item in failures
         if item.tool_name == "item_store" and item.content in safe_item_errors
     })
     if reasons:
