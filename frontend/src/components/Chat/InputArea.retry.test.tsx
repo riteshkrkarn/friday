@@ -1,0 +1,60 @@
+// @vitest-environment happy-dom
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const sent = vi.hoisted(() => ({ requests: [] as any[] }));
+vi.mock('../../lib/sse', () => ({
+  async *streamChat(request: any) {
+    sent.requests.push(request);
+    if (sent.requests.length === 1) {
+      yield { event: 'request_interrupted', data: '{"reason":"timeout"}' };
+    }
+    yield { data: '{"choices":[{"delta":{"content":"Response"},"finish_reason":"stop"}]}' };
+  },
+  async *streamResearch() { /* not used */ },
+}));
+vi.mock('../../lib/api', () => ({
+  fetchSavings: vi.fn(async () => ({})),
+  getBase: () => '',
+  authHeaders: () => ({}),
+}));
+vi.mock('../../hooks/useSpeech', () => ({
+  useSpeech: () => ({ state: 'idle', error: null, available: false,
+    startRecording: vi.fn(), stopRecording: vi.fn() }),
+}));
+
+import { useAppStore } from '../../lib/store';
+import { InputArea } from './InputArea';
+
+afterEach(() => {
+  sessionStorage.clear();
+  localStorage.clear();
+  sent.requests.length = 0;
+});
+
+describe('chat retry control', () => {
+  it('retries an interrupted request with the original identity and messages', async () => {
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    useAppStore.setState({ selectedModel: 'cloud-model', modelLoading: false, deepResearch: false });
+    await act(async () => root.render(<InputArea />));
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('friday:compose', { detail: 'Save my task' }));
+    });
+    await act(async () => {
+      (container.querySelector('[aria-label="Send message"]') as HTMLButtonElement).click();
+    });
+    const retry = [...container.querySelectorAll('button')].find((button) => button.textContent?.includes('Retry request'));
+    expect(retry).toBeDefined();
+    await act(async () => retry!.click());
+    expect(sent.requests).toHaveLength(2);
+    expect(sent.requests[1].request_id).toBe(sent.requests[0].request_id);
+    expect(sent.requests[1].messages).toEqual(sent.requests[0].messages);
+    expect([...container.querySelectorAll('button')].some((button) => button.textContent?.includes('Retry request'))).toBe(false);
+    await act(async () => root.unmount());
+    container.remove();
+  });
+});

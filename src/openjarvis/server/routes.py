@@ -1022,6 +1022,7 @@ async def _handle_agent_stream(
             cancel_event.set()
             worker.cancel()
             logger.error("[AGENT-STREAM] Timed out after 120s waiting for agent (model=%s)", model)
+            yield 'event: request_interrupted\ndata: {"reason":"timeout"}\n\n'
             error_chunk = ChatCompletionChunk(
                 id=chunk_id,
                 model=model,
@@ -1053,6 +1054,7 @@ async def _handle_agent_stream(
                 exc,
                 exc_info=True,
             )
+            yield 'event: request_interrupted\ndata: {"reason":"error"}\n\n'
             error_chunk = ChatCompletionChunk(
                 id=chunk_id,
                 model=model,

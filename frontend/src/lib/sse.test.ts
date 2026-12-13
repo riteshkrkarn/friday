@@ -12,6 +12,25 @@ import { streamChat } from './sse';
 afterEach(() => vi.unstubAllGlobals());
 
 describe('chat event stream', () => {
+  it('sends the supplied request identity to the chat API', async () => {
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('data: [DONE]\n\n'));
+        controller.close();
+      },
+    });
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => new Response(body, { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    for await (const _event of streamChat({
+      model: 'test', messages: [{ role: 'user', content: 'Save my task' }],
+      stream: true, request_id: 'request-1',
+    })) { /* consume */ }
+    expect(JSON.parse(fetchMock.mock.calls[0][1]?.body as string)).toMatchObject({
+      request_id: 'request-1',
+      messages: [{ role: 'user', content: 'Save my task' }],
+    });
+  });
+
   it('retains event names and data when a frame crosses network chunks', async () => {
     const encoder = new TextEncoder();
     const chunks = [

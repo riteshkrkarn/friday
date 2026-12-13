@@ -24,7 +24,8 @@ Friday should distinguish a proposed action, a completed action, and an action w
 - [x] Guard common item-save success claims in agent-backed chat when no successful item-creation result was reported, even if a read-only tool succeeded.
 - [ ] Extend action verification beyond recognizable item-save claims and match successful operations to the user's actual requested outcome.
 - [x] Support an explicit `request_id` for retrying identical agent-backed chat item-creation calls across requests and server restarts, including intentionally repeated identical items.
-- [ ] Connect the chat interface to that retry identity and extend retry protection to other operations. Changed model-generated item arguments may still create another record.
+- [x] Offer an explicit chat retry after an interrupted or uncertain request, preserving its request ID and original model input within the browser session.
+- [ ] Extend retry protection to other operations. Changed model-generated item arguments may still create another record, so the interface asks users to check results first.
 - [x] Stream request-scoped tool attempts and outcomes during supported agent-backed chat runs; show unfinished attempts as unknown when the stream stops.
 - [ ] Represent progress and incomplete results across other action paths and integrations.
 - [ ] Extend verification, idempotency and ambiguity handling to applicable supported action paths; define their limits explicitly.

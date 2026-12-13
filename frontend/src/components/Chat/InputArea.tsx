@@ -5,6 +5,10 @@ import { toast } from 'sonner';
 import { useAppStore, generateId } from '../../lib/store';
 import { streamChat, streamResearch } from '../../lib/sse';
 import { interruptedChatMessage } from '../../lib/chat-interruption';
+import {
+  clearPendingChatRetry, readPendingChatRetry, savePendingChatRetry,
+  type PendingChatRetry,
+} from '../../lib/chat-retry';
 import { fetchSavings, getBase, authHeaders } from '../../lib/api';
 import { listConnectors, getSyncStatus } from '../../lib/connectors-api';
 import { serializeToolCallArguments } from '../../lib/tool-call';
@@ -84,6 +88,7 @@ function useResearchCorpusSync(enabled: boolean): {
 
 export function InputArea() {
   const [input, setInput] = useState('');
+  const [pendingRetry, setPendingRetry] = useState<PendingChatRetry | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -124,11 +129,15 @@ export function InputArea() {
         clearInterval(timerRef.current);
         timerRef.current = null;
       }
-      resetStream();
-      abortRef.current = null;
     }
     prevModelRef.current = selectedModel;
-  }, [selectedModel, streamState.isStreaming, resetStream]);
+  }, [selectedModel, streamState.isStreaming]);
+
+  useEffect(() => {
+    setPendingRetry((current) => current?.conversationId === activeId
+      ? current
+      : activeId ? readPendingChatRetry(activeId) : null);
+  }, [activeId]);
 
   const micDisabled = !speechEnabled || !speechAvailable || streamState.isStreaming;
   const micReason: 'not-enabled' | 'no-backend' | 'streaming' | undefined =
@@ -189,22 +198,24 @@ export function InputArea() {
       clearInterval(timerRef.current);
       timerRef.current = null;
     }
-    resetStream();
-  }, [resetStream]);
+  }, []);
 
-  const sendMessage = useCallback(async () => {
-    const content = input.trim();
+  const sendMessage = useCallback(async (retry?: PendingChatRetry) => {
+    const content = retry?.content ?? input.trim();
+    const requestModel = retry?.model ?? selectedModel;
+    const isResearch = !retry && deepResearch;
+    if (retry && retry.conversationId !== activeId) return;
     if (!content || streamState.isStreaming) return;
-    if (!selectedModel) {
+    if (!requestModel) {
       toast.error('Pick a model first (⌘K)');
       return;
     }
 
-    setInput('');
+    if (!retry) setInput('');
 
     let convId = activeId;
     if (!convId) {
-      convId = createConversation(selectedModel);
+      convId = createConversation(requestModel);
     }
 
     const userMsg: ChatMessage = {
@@ -217,17 +228,30 @@ export function InputArea() {
 
     // Build API messages before adding assistant placeholder
     const currentMessages = useAppStore.getState().messages;
-    const apiMessages = currentMessages.map((m) => ({
+    const apiMessages = retry?.messages ?? currentMessages.map((m) => ({
       role: m.role,
       content: m.content,
     }));
+    const pending: PendingChatRetry | null = isResearch ? null : retry ?? {
+      conversationId: convId,
+      requestId: crypto.randomUUID(),
+      content,
+      model: requestModel,
+      messages: apiMessages,
+      temperature,
+      maxTokens,
+    };
+    if (pending) {
+      savePendingChatRetry(pending);
+      setPendingRetry(pending);
+    }
 
     const assistantMsg: ChatMessage = {
       id: generateId(),
       role: 'assistant',
       content: '',
       timestamp: Date.now(),
-      isResearch: deepResearch || undefined,
+      isResearch: isResearch || undefined,
     };
     addMessage(convId, assistantMsg);
 
@@ -245,7 +269,8 @@ export function InputArea() {
     let usage: TokenUsage | undefined;
     let complexity: { score: number; tier: string; suggested_max_tokens: number } | undefined;
     let routedEngine: string | undefined;
-    let routedModel = selectedModel;
+    let routedModel = requestModel;
+    let uncertainOutcome = false;
     const toolCalls: ToolCallInfo[] = [];
     const researchTraces: ResearchSearchTrace[] = [];
     const researchSourcesByRef = new Map<number, ResearchSource>();
@@ -257,7 +282,7 @@ export function InputArea() {
     setStreamState({
       conversationId: convId,
       isStreaming: true,
-      phase: deepResearch ? 'Researching...' : 'Generating...',
+      phase: isResearch ? 'Researching...' : 'Generating...',
       elapsedMs: 0,
       activeToolCalls: [],
       content: '',
@@ -266,16 +291,16 @@ export function InputArea() {
       timestamp: Date.now(),
       level: 'info',
       category: 'chat',
-      message: deepResearch
+      message: isResearch
         ? `Research: "${content.slice(0, 80)}${content.length > 80 ? '...' : ''}"`
-        : `Request: "${content.slice(0, 80)}${content.length > 80 ? '...' : ''}" → ${selectedModel}`,
+        : `Request: "${content.slice(0, 80)}${content.length > 80 ? '...' : ''}" → ${requestModel}`,
     });
 
     try {
-      if (deepResearch) {
+      if (isResearch) {
         for await (const ev of streamResearch(
           content,
-          selectedModel,
+          requestModel,
           controller.signal,
         )) {
           if (ev.type === 'search_call') {
@@ -398,7 +423,8 @@ export function InputArea() {
         }
       } else {
       for await (const sseEvent of streamChat(
-        { model: selectedModel, messages: apiMessages, stream: true, temperature, max_tokens: maxTokens },
+        { model: requestModel, messages: apiMessages, stream: true,
+          temperature: pending!.temperature, max_tokens: pending!.maxTokens, request_id: pending!.requestId },
         controller.signal,
       )) {
         const eventName = sseEvent.event;
@@ -409,7 +435,7 @@ export function InputArea() {
           setStreamState({ phase: 'Generating...' });
           useAppStore.getState().addLogEntry({
             timestamp: Date.now(), level: 'info', category: 'chat',
-            message: `Generating with ${selectedModel}...`,
+            message: `Generating with ${requestModel}...`,
           });
         } else if (eventName === 'tool_call_start') {
           try {
@@ -431,12 +457,15 @@ export function InputArea() {
               message: `Calling ${data.tool}(${serializeToolCallArguments(data.arguments)})`,
             });
           } catch {}
+        } else if (eventName === 'request_interrupted') {
+          uncertainOutcome = true;
         } else if (eventName === 'tool_result') {
           try {
             const data = JSON.parse(sseEvent.data);
             if (typeof data.tool !== 'string' || !['success', 'failure', 'unknown'].includes(data.status)) {
               continue;
             }
+            if (data.status !== 'success') uncertainOutcome = true;
             const tc = toolCalls.find((call) =>
               typeof data.id === 'string' && call.id === data.id && call.status === 'running',
             );
@@ -506,14 +535,15 @@ export function InputArea() {
       }
       }
     } catch (err: any) {
+      uncertainOutcome = true;
       if (err.name === 'AbortError') {
-        accumulatedContent = interruptedChatMessage(accumulatedContent, true, deepResearch);
+        accumulatedContent = interruptedChatMessage(accumulatedContent, true, isResearch);
       } else {
         const errMsg = err?.message || String(err);
         accumulatedContent = interruptedChatMessage(
           accumulatedContent || `Error: ${errMsg}`,
           false,
-          deepResearch,
+          isResearch,
         );
         useAppStore.getState().addLogEntry({
           timestamp: Date.now(), level: 'error', category: 'chat',
@@ -526,20 +556,25 @@ export function InputArea() {
     } finally {
       for (const call of toolCalls) {
         if (call.status === 'running') {
+          uncertainOutcome = true;
           call.status = 'error';
           call.result = 'The final outcome is unknown. Check the result before retrying.';
         }
+      }
+      if (pending && !uncertainOutcome) {
+        clearPendingChatRetry(convId);
+        if (useAppStore.getState().activeId === convId) setPendingRetry(null);
       }
       if (!accumulatedContent) {
         accumulatedContent = 'No response was generated. Please try again.';
       }
       const totalMs = Date.now() - startTime;
       const appState = useAppStore.getState();
-      const selectedOwner = appState.models.find((m) => m.id === selectedModel)?.owned_by;
+      const selectedOwner = appState.models.find((m) => m.id === requestModel)?.owned_by;
       const engineLabel = resolveChatEngine({
         routedEngine,
         serverEngine: appState.serverInfo?.engine,
-        selectedModel,
+        selectedModel: requestModel,
         selectedOwner,
       });
       const telemetry: MessageTelemetry = {
@@ -596,7 +631,7 @@ export function InputArea() {
       // `done` event's usage payload: re-fetching here would overwrite
       // it with a potentially stale snapshot if the server's research
       // telemetry hasn't been merged into /v1/savings yet.
-      if (!deepResearch) {
+      if (!isResearch) {
         fetchSavings()
           .then((data) => useAppStore.getState().setSavings(data))
           .catch(() => {});
@@ -636,6 +671,15 @@ export function InputArea() {
             {corpusSync.itemsSynced.toLocaleString()}
           </span>{' '}
           items, sync in progress.
+        </div>
+      )}
+      {pendingRetry && pendingRetry.conversationId === activeId && !streamState.isStreaming && (
+        <div className="mb-2 flex items-center gap-2 text-[12px]" style={{ color: 'var(--color-text-secondary)' }}>
+          <span>Check results first. Retry protection covers only identical agent item creations.</span>
+          <button type="button" className="tn-btn tn-btn-sm" disabled={modelLoading}
+            onClick={() => void sendMessage(pendingRetry)}>
+            Retry request
+          </button>
         </div>
       )}
       <div className="tn-composer">
@@ -688,7 +732,7 @@ export function InputArea() {
           ) : (
             <button
               type="button"
-              onClick={sendMessage}
+              onClick={() => void sendMessage()}
               disabled={streamState.isStreaming || !input.trim() || modelLoading || !selectedModel}
               title={selectedModel ? 'Send message' : 'Pick a model first (⌘K)'}
               className="tn-btn tn-btn-primary shrink-0"

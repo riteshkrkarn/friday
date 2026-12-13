@@ -295,6 +295,8 @@ def test_error_after_action_warns_before_retry(tmp_path, monkeypatch, stream):
             "stream": stream,
         })
     assert response.status_code == (200 if stream else 500)
+    if stream:
+        assert 'event: request_interrupted\ndata: {"reason":"error"}' in response.text
     assert "action may already have completed" in response.text
     assert "Check your results before retrying" in response.text
     assert "private failure details" not in response.text
@@ -351,6 +353,7 @@ def test_stream_timeout_prevents_later_tool_calls(tmp_path, monkeypatch):
             )
             assert started.is_set()
             assert "Some actions may still be running" in response.text
+            assert 'event: request_interrupted\ndata: {"reason":"timeout"}' in response.text
             assert "Check your results before retrying" in response.text
             release.set()
             assert finished.wait(timeout=5)
