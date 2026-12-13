@@ -739,7 +739,7 @@
     max-width: 100%;
   }
   @container (max-width: 1000px) {
-    .tn-topbar-capture { display: none; }
+    .tn-topbar-capture { display: none !important; }
   }
   @container (max-width: 700px) {
     .tn-live-stop[data-stop="device"],
