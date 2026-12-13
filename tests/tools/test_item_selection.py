@@ -100,6 +100,54 @@ def test_multiple_explicit_ids_require_one_clear_selection(tmp_path, action):
     assert result.success
 
 
+@pytest.mark.parametrize("action,instruction", [
+    ("delete", "Do not delete item {id}"),
+    ("delete", "Never remove item {id}"),
+    ("update", "Please don't update item {id}"),
+])
+def test_explicitly_negated_item_action_is_not_performed(tmp_path, action, instruction):
+    path = str(tmp_path / "items.db")
+    with ItemStore(path) as store:
+        item = store.add_item("Demo", "task")
+    executor = ToolExecutor([ItemStoreTool(path)])
+    executor.begin_session([instruction.format(id=item.id)])
+    result = executor.execute(ToolCall("bad", "item_store", json.dumps({
+        "action": action, "id": item.id, "status": "done",
+    })))
+    assert not result.success and result.metadata["action_negated"]
+    with ItemStore(path) as store:
+        assert store.get_item(item.id).status == "open"
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_chat_reports_a_negated_action_was_not_performed(tmp_path, stream):
+    path = str(tmp_path / "items.db")
+    with ItemStore(path) as store:
+        item = store.add_item("Demo", "task")
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.side_effect = [
+        {"content": "", "tool_calls": [{"id": "bad", "name": "item_store",
+         "arguments": json.dumps({"action": "delete", "id": item.id})}], "usage": {}},
+        {"content": "Deleted.", "tool_calls": [], "usage": {}},
+    ]
+    config = JarvisConfig()
+    config.capture.enabled = False
+    config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(path)])
+    app = create_app(engine, "test-model", agent=agent, config=config)
+    with TestClient(app) as client:
+        response = client.post("/v1/chat/completions", json={
+            "model": "test-model", "stream": stream,
+            "messages": [{"role": "user", "content": f"Do not delete item {item.id}"}],
+        })
+    assert "your request says not" in response.text.lower()
+    assert "Deleted." not in response.text
+    with ItemStore(path) as store:
+        assert store.get_item(item.id) is not None
+
+
 @pytest.mark.parametrize("stream", [False, True])
 def test_chat_reports_multiple_ids_need_clarification(tmp_path, stream):
     path = str(tmp_path / "items.db")

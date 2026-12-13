@@ -12,6 +12,18 @@ from openjarvis.tools._stubs import BaseTool, ToolSpec
 from openjarvis.tools.item_store import ITEM_STATUSES, ITEM_TYPES, ItemStore
 
 
+_NEGATED_ITEM_ACTIONS = {
+    "update": re.compile(
+        r"\b(?:do\s+not|don['’]?t|never|must\s+not|should\s+not|not\s+to)\s+"
+        r"(?:ever\s+)?(?:update|change|modify|mark|move)\b", re.IGNORECASE,
+    ),
+    "delete": re.compile(
+        r"\b(?:do\s+not|don['’]?t|never|must\s+not|should\s+not|not\s+to)\s+"
+        r"(?:ever\s+)?(?:delete|remove|erase)\b", re.IGNORECASE,
+    ),
+}
+
+
 @ToolRegistry.register("item_store")
 class ItemStoreTool(BaseTool):
     """Create, search, filter, update, and delete personal items."""
@@ -107,6 +119,13 @@ class ItemStoreTool(BaseTool):
             with ItemStore(self._db_path) as store:
                 selection_text = kwargs.get("_selection_text")
                 if action in ("update", "delete") and isinstance(selection_text, str):
+                    if _NEGATED_ITEM_ACTIONS[action].search(selection_text):
+                        return ToolResult(
+                            tool_name=self.tool_id,
+                            content="The user's request negates this item action.",
+                            success=False,
+                            metadata={"action_negated": True},
+                        )
                     store.lock_for_selection()
                     item_id = str(kwargs.get("id", "")).strip()
                     mentioned_ids = set(re.findall(

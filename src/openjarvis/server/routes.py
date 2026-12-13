@@ -259,6 +259,8 @@ def _verified_agent_content(result, input_text: str = "") -> str:
         message += " The item ID selected by the assistant did not match your request, so that item was not changed."
     if any(item.metadata.get("multiple_explicit_ids") for item in failures):
         message += " Your request contains multiple item IDs. Please specify one item ID per change."
+    if any(item.metadata.get("action_negated") for item in failures):
+        message += " Your request says not to perform that action, so it was not performed."
     # Report known input errors without exposing arbitrary provider or tool
     # exception text, which may include credentials or untrusted content.
     safe_item_errors = {
