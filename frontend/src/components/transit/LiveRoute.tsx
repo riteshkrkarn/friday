@@ -55,7 +55,7 @@ export function LiveRoute({ stops, label = 'Current route', className = '' }: Li
         );
         return (
           <Fragment key={stop.id}>
-            <li className="tn-live-stop">
+            <li className="tn-live-stop" data-stop={stop.id}>
               {stop.onClick ? (
                 <button type="button" className="tn-live-btn" onClick={stop.onClick} title={stop.title}>
                   {body}
@@ -68,6 +68,7 @@ export function LiveRoute({ stops, label = 'Current route', className = '' }: Li
             {next && (
               <li
                 aria-hidden="true"
+                data-after-stop={stop.id}
                 className={`tn-live-seg ${pending ? 'tn-live-seg-pending' : ''}`}
                 style={pending ? undefined : { background: lineColor(next.line) }}
               />

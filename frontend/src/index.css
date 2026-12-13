@@ -681,6 +681,9 @@
   }
 
   /* Top bar: conversation title and the live route. */
+  .tn-main {
+    container-type: inline-size;
+  }
   .tn-topbar {
     height: 64px;
     flex-shrink: 0;
@@ -727,6 +730,27 @@
   }
   .tn-live-stop:last-child .tn-live-label {
     max-width: min(280px, 22vw);
+  }
+  .tn-live-stop:last-child {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .tn-live-stop:last-child .tn-live-btn {
+    max-width: 100%;
+  }
+  @container (max-width: 1000px) {
+    .tn-topbar-capture { display: none; }
+  }
+  @container (max-width: 700px) {
+    .tn-live-stop[data-stop="device"],
+    .tn-live-stop[data-stop="engine"],
+    .tn-live-seg[data-after-stop="device"],
+    .tn-live-seg[data-after-stop="engine"] { display: none; }
+  }
+  @container (max-width: 480px) {
+    .tn-topbar-title, .tn-topbar-divider, .tn-topbar-configure { display: none; }
+    .tn-live-stop:last-child .tn-live-label { max-width: none; }
+    .tn-live-detail { display: none; }
   }
   .tn-live-btn {
     display: inline-flex;

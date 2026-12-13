@@ -95,7 +95,7 @@ export function Layout() {
             onClick={() => useAppStore.getState().setSidebarOpen(false)}
           />
         )}
-        <main className="flex-1 flex flex-col min-w-0 h-full relative overflow-hidden" style={{ background: 'var(--color-bg)' }}>
+        <main className="tn-main flex-1 flex flex-col min-w-0 h-full relative overflow-hidden" style={{ background: 'var(--color-bg)' }}>
           <header
             className={`tn-topbar ${!sidebarOpen ? 'pl-14' : 'pl-5 md:pl-8'}`}
             data-offline={offline || undefined}
@@ -107,12 +107,12 @@ export function Layout() {
               </>
             )}
 
-            <LiveRoute stops={stops} className={conversationTitle ? 'hidden md:flex' : ''} />
+            <LiveRoute stops={stops} />
 
             {offline && (
               <button
                 onClick={() => navigate('/settings#connection')}
-                className="tn-link text-[13px] font-medium shrink-0 whitespace-nowrap"
+                className="tn-topbar-configure tn-link text-[13px] font-medium shrink-0 whitespace-nowrap"
               >
                 Configure endpoint
               </button>
@@ -121,7 +121,7 @@ export function Layout() {
             <div className="flex items-center gap-1.5 ml-auto shrink-0">
               <button
                 onClick={() => navigate('/today')}
-                className="tn-btn tn-btn-ghost tn-btn-sm hidden xl:inline-flex"
+                className="tn-topbar-capture tn-btn tn-btn-ghost tn-btn-sm hidden xl:inline-flex"
                 style={{ color: 'var(--color-text-secondary)' }}
                 title="Open Today and Quick Capture"
               >
