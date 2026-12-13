@@ -119,6 +119,57 @@ _ITEM_ACTION_INTENTS = (
     (re.compile(r"\b(?:update|change|mark|move|complete|finish|reopen)\b", re.I), "update", "updated", "update"),
     (re.compile(r"\b(?:delete|remove|erase)\b", re.I), "delete", "deleted", "deletion"),
 )
+_DIRECT_ACTION_REQUEST = re.compile(
+    r"^\s*(?:friday\s*[,!:]\s*)?(?:please\s+|(?:can|could|would) you\s+|"
+    r"(?:can|could|would) you please\s+)?"
+    r"(?:save|add|create|record|update|change|mark|move|complete|finish|reopen|delete|remove|erase)\b",
+    re.I,
+)
+_DIRECT_REMINDER_REQUEST = re.compile(
+    r"^\s*(?:friday\s*[,!:]\s*)?(?:please\s+|(?:can|could|would) you\s+|"
+    r"(?:can|could|would) you please\s+)?(?:remind\s+me|set\s+(?:a\s+)?reminder)\b",
+    re.I,
+)
+_DIRECT_INFORMATIONAL_ARTIFACT = re.compile(
+    r"\b(?:item|task|project|hackathon|achievement)\s+"
+    r"(?:plan|description|idea|template|example|list|summary|proposal|outline|report)\b",
+    re.I,
+)
+
+
+def _unavailable_direct_action(input_text: str) -> str:
+    """Respond to clear action requests when this chat has no server tools."""
+    if _DIRECT_REMINDER_REQUEST.search(input_text):
+        return (
+            "I cannot schedule a reminder from this chat because no action tools are available. "
+            "No reminder was scheduled."
+        )
+    if (_ITEM_REQUEST.search(input_text) and _DIRECT_ACTION_REQUEST.search(input_text)
+            and not _DIRECT_INFORMATIONAL_ARTIFACT.search(input_text)):
+        return (
+            "I cannot change your items from this chat because no item tools are available. "
+            "No item was saved or changed. You can manage items in Today."
+        )
+    return ""
+
+
+def _stream_unavailable_action(model: str, content: str) -> StreamingResponse:
+    """Return an OpenAI-compatible stream without invoking the model."""
+    chunk_id = f"chatcmpl-{uuid.uuid4().hex[:12]}"
+
+    async def generate():
+        for delta, finish in (
+            (DeltaMessage(role="assistant"), None),
+            (DeltaMessage(content=content), None),
+            (DeltaMessage(), "stop"),
+        ):
+            chunk = ChatCompletionChunk(
+                id=chunk_id, model=model, choices=[StreamChoice(delta=delta, finish_reason=finish)]
+            )
+            yield f"data: {chunk.model_dump_json()}\n\n"
+        yield "data: [DONE]\n\n"
+
+    return StreamingResponse(generate(), media_type="text/event-stream")
 
 
 def _item_write_reported(tool_results, action: str) -> bool:
@@ -497,6 +548,18 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
             logging.getLogger("openjarvis.server").debug(
                 "Complexity analysis failed",
                 exc_info=True,
+            )
+
+    if not use_server_agent and not request_body.tools and not caller_supplied_system:
+        unavailable = _unavailable_direct_action(query_text_for_complexity)
+        if unavailable:
+            if request_body.stream:
+                return _stream_unavailable_action(model, unavailable)
+            return ChatCompletionResponse(
+                model=model,
+                choices=[Choice(message=ChoiceMessage(role="assistant", content=unavailable))],
+                usage=UsageInfo(),
+                complexity=complexity_info,
             )
 
     if request_body.stream:
