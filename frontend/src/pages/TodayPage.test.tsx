@@ -217,6 +217,27 @@ describe('Today item persistence', () => {
     expect(toast.error).toHaveBeenCalledOnce();
   });
 
+  it('warns about an uncertain delete and reconciles it on refresh', async () => {
+    let serverItems: unknown[] = [savedItem];
+    mockRequests();
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((path, init) => {
+      if (path.startsWith('/v1/items?')) return Promise.resolve(json({ items: serverItems }));
+      if (init?.method === 'DELETE') {
+        serverItems = [];
+        return Promise.reject(new Error('response lost after deletion'));
+      }
+      return base(path, init);
+    });
+    await mount();
+    const button = container.querySelector<HTMLButtonElement>('button[aria-label="Remove Submit demo"]')!;
+    await act(async () => { button.click(); });
+    expect(container.textContent).toContain('Submit demo');
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('may have completed'));
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    expect(container.textContent).not.toContain('Submit demo');
+  });
+
   it('refreshes items captured outside the page when the window regains focus', async () => {
     mockRequests();
     await mount();

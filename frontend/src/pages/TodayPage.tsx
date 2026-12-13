@@ -353,7 +353,7 @@ export function TodayPage() {
     try {
       await change();
     } catch {
-      toast.error('Could not save the change. Please check the connection and try again.');
+      toast.error('Could not confirm the change. It may have completed; refresh your items before retrying.');
     } finally {
       busyRef.current = false;
       setBusy(false);
