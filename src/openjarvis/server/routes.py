@@ -895,8 +895,12 @@ def _handle_agent(
         previous_request_id = getattr(executor, "_request_id", None)
         previous_attempt_id = getattr(executor, "_request_attempt_id", None)
         previous_retry_state = getattr(executor, "_is_retry", False)
+        previous_request_scope = getattr(executor, "_request_scope", None)
+        previous_journal_path = getattr(executor, "_request_journal_path", None)
         attempt_id = uuid.uuid4().hex if req.request_id else None
         is_retry = False
+        scope = None
+        db_path = None
         if req.request_id and executor is not None and hasattr(executor, "_request_id"):
             from openjarvis.tools.item_store import ItemStore
             from openjarvis.tools.item_tools import ItemStoreTool
@@ -914,6 +918,8 @@ def _handle_agent(
             executor._request_id = req.request_id
             executor._request_attempt_id = attempt_id
             executor._is_retry = is_retry
+            executor._request_scope = scope
+            executor._request_journal_path = db_path
         has_max_tokens = hasattr(agent, "_max_tokens")
         has_temperature = hasattr(agent, "_temperature")
         original_max_tokens = getattr(agent, "_max_tokens", None)
@@ -951,6 +957,8 @@ def _handle_agent(
                 executor._request_id = previous_request_id
                 executor._request_attempt_id = previous_attempt_id
                 executor._is_retry = previous_retry_state
+                executor._request_scope = previous_request_scope
+                executor._request_journal_path = previous_journal_path
             agent._model = original_model
             if has_max_tokens:
                 agent._max_tokens = original_max_tokens

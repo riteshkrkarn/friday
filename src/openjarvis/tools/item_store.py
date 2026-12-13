@@ -173,6 +173,12 @@ class ItemStore:
                 first_attempt TEXT NOT NULL
             )"""
         )
+        self._conn.execute(
+            """CREATE TABLE IF NOT EXISTS chat_request_action_state (
+                request_scope TEXT PRIMARY KEY,
+                has_action INTEGER NOT NULL
+            )"""
+        )
 
     def begin_chat_attempt(self, request_scope: str, attempt: str) -> bool:
         """Record the first attempt atomically; return whether this is a retry."""
@@ -187,8 +193,45 @@ class ItemStore:
                     "INSERT INTO chat_item_request_attempts (request_scope, first_attempt) VALUES (?, ?)",
                     (request_scope, attempt),
                 )
+                self._conn.execute(
+                    "INSERT INTO chat_request_action_state (request_scope, has_action) VALUES (?, 0)",
+                    (request_scope,),
+                )
+            elif owner[0] != attempt:
+                state = self._conn.execute(
+                    "SELECT has_action FROM chat_request_action_state WHERE request_scope = ?",
+                    (request_scope,),
+                ).fetchone()
+                if state is not None and not state[0]:
+                    self._conn.execute(
+                        "UPDATE chat_item_request_attempts SET first_attempt = ? WHERE request_scope = ?",
+                        (attempt, request_scope),
+                    )
+                    owner = None
             self._conn.commit()
             return owner is not None and owner[0] != attempt
+        except Exception:
+            self._conn.rollback()
+            raise
+
+    def mark_chat_action(self, request_scope: str, attempt: str) -> bool:
+        """Record possible side effects before execution, if this attempt owns the request."""
+        try:
+            self._conn.execute("BEGIN IMMEDIATE")
+            owner = self._conn.execute(
+                "SELECT first_attempt FROM chat_item_request_attempts WHERE request_scope = ?",
+                (request_scope,),
+            ).fetchone()
+            if owner is None or owner[0] != attempt:
+                self._conn.rollback()
+                return False
+            self._conn.execute(
+                "INSERT INTO chat_request_action_state (request_scope, has_action) VALUES (?, 1) "
+                "ON CONFLICT(request_scope) DO UPDATE SET has_action = 1",
+                (request_scope,),
+            )
+            self._conn.commit()
+            return True
         except Exception:
             self._conn.rollback()
             raise

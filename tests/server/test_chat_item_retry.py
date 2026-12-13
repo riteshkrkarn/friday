@@ -86,6 +86,30 @@ def test_retry_does_not_add_an_extra_item_not_in_the_original_attempt(tmp_path):
         assert len(store.list_items()) == 1
 
 
+def test_retry_can_create_item_if_first_attempt_fails_before_any_action(tmp_path):
+    path = str(tmp_path / "items.db")
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.side_effect = RuntimeError("provider unavailable")
+    config = JarvisConfig()
+    config.capture.enabled = False
+    config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(path)])
+    app = create_app(engine, "test-model", agent=agent, config=config)
+    with TestClient(app) as client:
+        first = client.post("/v1/chat/completions", json={
+            "model": "test-model", "request_id": "request-1",
+            "messages": [{"role": "user", "content": "Save my task"}],
+        })
+    assert first.status_code == 500
+    retry = send_request(path, NativeOpenHandsAgent, "request-1")
+    assert retry.status_code == 200
+    assert retry.json()["tool_outcomes"][0]["status"] == "success"
+    with ItemStore(path) as store:
+        assert [item.title for item in store.list_items()] == ["Demo"]
+
+
 def test_deleted_item_is_not_recreated_by_retry(tmp_path):
     path = str(tmp_path / "items.db")
     send_request(path, NativeOpenHandsAgent, "request-1")

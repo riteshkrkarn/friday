@@ -225,6 +225,8 @@ class ToolExecutor:
         self._request_id: Optional[str] = None
         self._request_attempt_id: Optional[str] = None
         self._is_retry = False
+        self._request_scope: Optional[str] = None
+        self._request_journal_path: Optional[str] = None
         self._session_user_text: Optional[str] = None
         # Running taint accumulated across this executor's tool calls. Data
         # detected as PII/secret in one tool's output taints every later call,
@@ -389,32 +391,31 @@ class ToolExecutor:
                 success=False,
             )
 
-        if self._is_retry:
-            # Only built-in read-only tools and the idempotent item-create
-            # path may run again without an independently verified outcome.
-            builtin_reads = {
-                ("think", "openjarvis.tools.think"),
-                ("calculator", "openjarvis.tools.calculator"),
-                ("file_read", "openjarvis.tools.file_read"),
-                ("web_search", "openjarvis.tools.web_search"),
-            }
-            safe = (tool_call.name, type(tool).__module__) in builtin_reads
-            if tool_call.name == "item_store":
-                from openjarvis.tools.item_tools import ItemStoreTool
+        builtin_reads = {
+            ("think", "openjarvis.tools.think"),
+            ("calculator", "openjarvis.tools.calculator"),
+            ("file_read", "openjarvis.tools.file_read"),
+            ("web_search", "openjarvis.tools.web_search"),
+        }
+        read_only = (tool_call.name, type(tool).__module__) in builtin_reads
+        protected_create = False
+        if tool_call.name == "item_store":
+            from openjarvis.tools.item_tools import ItemStoreTool
 
-                safe = isinstance(tool, ItemStoreTool) and str(params.get("action", "")).strip().lower() in {
-                    "add", "get", "list", "upcoming", "pending_updates",
-                }
-            if not safe:
-                return ToolResult(
-                    tool_name=tool_call.name,
-                    content=(
-                        "The tool was not run on retry because its previous outcome "
-                        "cannot be verified. Check results before sending a new request."
-                    ),
-                    success=False,
-                    metadata={"retry_blocked": True},
-                )
+            action = str(params.get("action", "")).strip().lower()
+            is_item_tool = isinstance(tool, ItemStoreTool)
+            read_only = is_item_tool and action in {"get", "list", "upcoming", "pending_updates"}
+            protected_create = is_item_tool and action == "add"
+        if self._is_retry and not (read_only or protected_create):
+            return ToolResult(
+                tool_name=tool_call.name,
+                content=(
+                    "The tool was not run on retry because its previous outcome "
+                    "cannot be verified. Check results before sending a new request."
+                ),
+                success=False,
+                metadata={"retry_blocked": True},
+            )
 
         # Rate limiting — checked before any other gate so a hammering
         # agent/skill can't burn through boundary/capability/taint checks.
@@ -563,6 +564,27 @@ class ToolExecutor:
                     success=False,
                 )
 
+        if self._request_scope and self._request_attempt_id and not self._is_retry and not read_only:
+            try:
+                from openjarvis.tools.item_store import ItemStore
+
+                with ItemStore(self._request_journal_path or "") as store:
+                    owns_request = store.mark_chat_action(self._request_scope, self._request_attempt_id)
+                if not owns_request:
+                    return ToolResult(
+                        tool_name=tool_call.name,
+                        content="Another attempt took ownership before this action started.",
+                        success=False,
+                        metadata={"retry_blocked": True},
+                    )
+            except Exception:
+                logger.exception("Could not record the chat action before execution")
+                return ToolResult(
+                    tool_name=tool_call.name,
+                    content="The action was not run because its retry state could not be recorded.",
+                    success=False,
+                    metadata={"retry_blocked": True},
+                )
         # Emit start event. ``agent`` carries the managed-agent UUID so the
         # AgentExecutor's trace subscriber (which filters by agent_id) can
         # actually match this event — without it, every tool call is silently
