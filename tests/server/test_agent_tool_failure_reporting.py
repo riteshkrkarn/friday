@@ -34,6 +34,60 @@ def test_ordinary_advice_is_not_treated_as_an_action_claim():
     assert _verified_agent_content(result, "How do I save my task?") == result.content
 
 
+def test_partial_action_receipts_exclude_untrusted_or_unknown_results():
+    from openjarvis.core.types import ToolResult
+    from openjarvis.server.routes import _successful_item_receipts
+
+    arguments = {"action": "add"}
+    results = [
+        ToolResult("item_store", json.dumps({"id": "bad`\nsecret"}), metadata={"arguments": arguments}),
+        ToolResult("item_store", json.dumps({"id": "abcdef123456"}), metadata={
+            "arguments": arguments, "outcome_unknown": True,
+        }),
+        ToolResult("item_store", json.dumps({"id": "123456abcdef"}), metadata={
+            "arguments": arguments, "deduplicated": True,
+        }),
+    ]
+    assert _successful_item_receipts(results) == ["- Reused a previous save for item `123456abcdef`."]
+
+
+@pytest.mark.parametrize("agent_cls", [NativeOpenHandsAgent, OrchestratorAgent])
+@pytest.mark.parametrize("stream", [False, True])
+def test_partial_item_failure_reports_the_successful_item(tmp_path, agent_cls, stream):
+    db_path = str(tmp_path / "items.db")
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.side_effect = [
+        {"content": "", "tool_calls": [
+            {"id": "ok", "name": "item_store", "arguments": json.dumps({
+                "action": "add", "title": "Saved", "item_type": "task",
+            })},
+            {"id": "bad", "name": "item_store", "arguments": json.dumps({
+                "action": "add", "title": "Invalid", "item_type": "task", "due_date": "bad",
+            })},
+        ], "usage": {}},
+        {"content": "Everything was saved.", "tool_calls": [], "usage": {}},
+    ]
+    config = JarvisConfig()
+    config.capture.enabled = False
+    config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    agent = agent_cls(engine, "test-model", tools=[ItemStoreTool(db_path)])
+    app = create_app(engine, "test-model", agent=agent, config=config)
+    with TestClient(app) as client:
+        response = client.post("/v1/chat/completions", json={
+            "model": "test-model", "stream": stream,
+            "messages": [{"role": "user", "content": "Save these tasks"}],
+        })
+    with ItemStore(db_path) as store:
+        items = store.list_items()
+        assert len(items) == 1 and items[0].title == "Saved"
+        item_id = items[0].id
+    assert f"Saved item `{item_id}`" in response.text
+    assert "Due date must be a valid date" in response.text
+    assert "Everything was saved" not in response.text
+
+
 @pytest.mark.parametrize("agent_cls", [NativeOpenHandsAgent, OrchestratorAgent])
 @pytest.mark.parametrize("stream", [False, True])
 @pytest.mark.parametrize("save_item", [False, True])

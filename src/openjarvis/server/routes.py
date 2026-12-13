@@ -112,6 +112,34 @@ _REMINDER_CLAIM = re.compile(
 )
 
 
+def _successful_item_receipts(tool_results) -> list[str]:
+    """Describe verified item writes without exposing arbitrary tool output."""
+    receipts = []
+    for item in tool_results:
+        args = item.metadata.get("arguments")
+        if (not item.success or item.metadata.get("outcome_unknown")
+                or item.tool_name != "item_store" or not isinstance(args, dict)):
+            continue
+        action = str(args.get("action", "")).strip().lower()
+        if action not in {"add", "update", "delete"}:
+            continue
+        try:
+            payload = json.loads(item.content)
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(payload, dict):
+            continue
+        item_id = payload.get("deleted" if action == "delete" else "id")
+        if not isinstance(item_id, str) or not re.fullmatch(r"[a-fA-F0-9]{12}", item_id):
+            continue
+        if action == "add" and item.metadata.get("deduplicated"):
+            description = "reused a previous save for"
+        else:
+            description = {"add": "saved", "update": "updated", "delete": "deleted"}[action]
+        receipts.append(f"- {description.capitalize()} item `{item_id}`.")
+    return receipts
+
+
 def _verified_agent_content(result, input_text: str = "") -> str:
     """Do not relay an unverified success claim after a tool reports failure."""
     failures = [item for item in result.tool_results if not item.success]
@@ -194,6 +222,9 @@ def _verified_agent_content(result, input_text: str = "") -> str:
         )
         if any(item.metadata.get("more_matches") for item in failures):
             message += "\nMore matches exist; please refine your request."
+    receipts = _successful_item_receipts(result.tool_results)
+    if receipts:
+        message += "\n\nThe item store reported these results:\n" + "\n".join(receipts)
     if successful:
         message += (
             " Other tool calls succeeded, but I cannot confirm whether they "
