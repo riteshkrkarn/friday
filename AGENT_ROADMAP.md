@@ -60,7 +60,11 @@ The Phase III regression run passed 124 tests, with three opt-in cloud tests ski
 
 Preserve the user's original objective, relevant prior turns, active entities and unresolved questions across links and follow-ups. Plan dependent steps when needed, verify each result, and protect important instructions when compressing context. Keep simple requests lightweight.
 
-Product question from web testing: when a user asks to create a task with only a title, consider when Friday should create it immediately and when it should ask for useful missing context, such as a description or deadline. Avoid requiring extra details for every simple request. Evaluate this behavior with realistic, multi-turn assistant scenarios alongside the action-safety checks.
+Phases IV and V share a [context and memory design](CONTEXT_AND_MEMORY.md). Build the context selection and recovery behavior against existing sources first. Phase V will add long-term sources through the same selection process.
+
+- [ ] Track the active objective, constraints, selected entities and unresolved questions per conversation. Preserve them through link lookups, tool calls and context compression.
+- [ ] Keep quick task capture lightweight. Offer optional details after a title-only save. Ask before acting if the missing detail changes the target or outcome, such as a reminder with no known deadline.
+- [ ] Route simple requests to direct lookups without an extra cloud classification call. Combine sources when useful and limit the prompt to relevant, authorized evidence within a token budget.
 
 - [ ] Extend action verification beyond recognizable claims and match successful operations to the user's actual requested outcome, including unquoted references and intentional multi-item changes.
 - [ ] Make long, cloud-backed workflows resumable after a timeout, provider error or failed tool call. Persist the original objective, completed steps and usable results, source references, failed or unfinished steps, and action outcomes at appropriate checkpoints. Show the user what is known and offer to resume from the last reliable checkpoint instead of starting the entire workflow over.
@@ -69,9 +73,25 @@ Product question from web testing: when a user asks to create a task with only a
 
 The current agent-backed chat stream has a 120-second overall timeout, and chat retry retains the original request rather than resuming a general multi-tool workflow from a durable checkpoint. Either the application deadline, a provider limit, a tool or the network could contribute to a timeout; the cause of the user's reported request has not been established. Resume and cloud fallback across an interrupted workflow are planned, not implemented guarantees.
 
+**Completion check.** Test a follow-up after a link, a corrected instruction after compression and a mixed-success research request interrupted by a timeout. After restart, Friday should retain the objective and valid findings, resume unfinished work and avoid repeating uncertain writes.
+
 ## 5. Personal memory, retrieval and preference management — planned
 
 Make memory behavior and controls explicit and server-authoritative. Retrieve relevant, trusted context; support inspection, correction and deletion; prevent outdated facts from resurfacing. Treat cloud transmission and automatic fact extraction as visible choices.
+
+Follow the [nine implementation steps and evaluation plan](CONTEXT_AND_MEMORY.md). Enforce privacy and scope from the first step, including when switching cloud providers.
+
+- [ ] 5.1 — Introduce stable IDs, provenance and retention rules for local memory. Preserve existing items and trusted facts.
+- [ ] 5.2 — Extract and deduplicate useful facts and events in the background when enabled.
+- [ ] 5.3 — Combine indexed text search with optional semantic search. Preserve local lookup during cloud outages.
+- [ ] 5.4 — Link people, events, projects, tasks and decisions without forcing each record into a single category.
+- [ ] 5.5 — Track changes over time, resolve conflicting evidence and distinguish current facts from historical ones.
+- [ ] 5.6 — Build incremental daily through yearly summaries with references to underlying records.
+- [ ] 5.7 — Rank a limited set of relevant memories by evidence, time, relationships and trust.
+- [ ] 5.8 — Provide inspection, correction, deletion and sharing controls that also cover derived records.
+- [ ] 5.9 — Evaluate two weeks, six months and one year of synthetic history for accuracy, latency, cloud usage and privacy.
+
+**Completion check.** Friday should retrieve older relevant facts, distinguish same-name entities, respect corrections and deletion, and say when evidence is missing. Verify bounded prompt size and continuity across model changes.
 
 ## 6. Unify Friday's existing features — planned
 

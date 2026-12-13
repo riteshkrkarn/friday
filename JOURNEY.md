@@ -1,6 +1,6 @@
 # Friday's journey
 
-This is a living record of why Friday exists, how its direction has changed, and what we have learned while building it. It describes the state at the start of the identity and capability-awareness work. [PLAN.md](PLAN.md) records the initial product scope, while [README.md](README.md) explains how to run the project.
+This is a living record of why Friday exists, how its direction has changed, and what we have learned while building it. [PLAN.md](PLAN.md) records the original scope and current direction, [AGENT_ROADMAP.md](AGENT_ROADMAP.md) tracks delivery, and [README.md](README.md) explains how to run the project.
 
 ## Where we started
 
@@ -46,7 +46,7 @@ The product was renamed Friday throughout the main user-facing application, with
 
 The first implementation emphasized getting the planned features in place. As we used and reviewed the system, the priority became whether Friday knows those features exist, has the right context, and reliably follows through. The original discussion and schedule-generation ideas remain product choices to revisit, not completed features.
 
-## Where we are now
+## At the end of Phase I
 
 Friday is a prototype with useful building blocks and several working personal workflows. The owner can configure cloud models, track items, view a brief, and use supported capture and reminder paths. Some features require credentials, operating-system support, a running backend, or explicit configuration. The available experience varies with the startup path and active agent.
 
@@ -54,7 +54,7 @@ An architecture review found that the default agent in the documented setup rece
 
 Phase 1 addressed a cloud reliability issue where NIM streaming errors masked HTTP status codes. The targeted architecture baseline subsequently passed 377 tests with mocked providers. This is useful evidence for the covered paths, but it is not an end-to-end assessment of live cloud providers or all desktop integrations.
 
-## What we are thinking about next
+## Direction at the start of Phase II
 
 The current direction is to make Friday a coherent personal assistant that understands its identity, knows its available capabilities, retains relevant context, uses tools deliberately, and reports what actually happened. The next phase focuses on identity and capability awareness. Later work will address verified actions, context, personal memory, connected services, and carefully controlled proactive behavior.
 
@@ -101,3 +101,13 @@ Phase 3 work has continued across chat, Today and capture. The item tool now han
 Duplicate authorization is also limited to the requested item category and one identical-item group in a request. This avoids treating a request for two identical tasks as permission for the model to duplicate projects or multiple unrelated groups. More complex duplicate requests may need separate messages.
 
 Recognizable counted item-creation requests now compare a completion claim with the number of distinct matching item IDs the store reported. This improves partial-completion reporting for that narrow case; more general multi-step intent and verification still need work.
+
+### 14 December 2026 — from reliable actions to useful recall
+
+Phase III closed for the chat and personal-item prototype after automated API checks, limited live cloud scenarios and user-reported web testing. Desktop release validation and visible progress still need follow-up.
+
+Two experiences shaped the next plan. Friday saved a task from a title alone, raising the question of when to ask for a deadline. A longer website research request timed out after some calls succeeded, showing why Friday should preserve useful findings and resume unfinished work.
+
+Daily use also raises a longer-term question. How can Friday remember a useful detail from last year without searching every conversation for each reply? We considered a growing tree of categories. A hackathon conversation can connect a person, a project and a commitment, so we will use categories as search hints, link related records and organize summaries by time.
+
+The [context and memory plan](CONTEXT_AND_MEMORY.md) pairs Phase IV’s conversation context and recovery with Phase V’s searchable personal history. The design keeps local data independent of the cloud provider and gives the user control over what Friday remembers and shares. Both phases remain planned.

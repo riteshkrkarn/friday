@@ -3,6 +3,17 @@
 ## Goal
 A personal assistant that sits beside you. It remembers your projects, hackathons, deadlines, and achievements. It reminds you about what is due, what needs updating, and what you keep repeating.
 
+## Current direction after the Phase III prototype
+
+Friday should understand what you are working on now and recall useful details months later. A short follow-up like “make that due Friday” should refer to the right task. A question about a past decision should bring back its source and distinguish the original decision from later changes.
+
+The [eight-phase roadmap](AGENT_ROADMAP.md) tracks delivery. The [context and memory plan](CONTEXT_AND_MEMORY.md) explains the next two phases and their acceptance tests.
+
+- **Phase IV** will track the active goal, ask for missing details when they matter, select relevant context and resume interrupted work safely.
+- **Phase V** will build searchable personal history with linked people, projects and events, time-aware facts and user controls. Friday will keep storage and indexing local and use cloud models for permitted processing. Switching providers should preserve personal history.
+
+The sections below record the original product scope and early choices. The current design requires no local language model.
+
 ## Base
 - OpenJarvis (open source, Apache 2.0), running on your Windows laptop.
 - Cloud model: NVIDIA NIM (your current setup).
@@ -71,7 +82,7 @@ A personal assistant that sits beside you. It remembers your projects, hackathon
 
 - Telegram bot setup: needs a bot token from BotFather when we build the fallback.
 
-## Next Steps
+## Original implementation sequence
 
 1. Write tests for the cloud key setup (backend).
 2. Design and build the item store (SQLite table, tool, and API).
