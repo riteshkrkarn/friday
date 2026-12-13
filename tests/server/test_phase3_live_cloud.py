@@ -1,0 +1,96 @@
+"""Opt-in agent behavior checks using a real cloud model and synthetic data.
+
+Run only with FRIDAY_RUN_CLOUD_TESTS=1 and the selected provider's API key in
+the environment. The tests create their own database and make cloud requests;
+they do not use the user's Friday items. Provider quotas and errors still apply.
+"""
+
+import os
+
+import pytest
+from fastapi.testclient import TestClient
+
+from openjarvis.agents.native_openhands import NativeOpenHandsAgent
+from openjarvis.core.config import JarvisConfig
+from openjarvis.engine.cloud import CloudEngine
+from openjarvis.server import item_routes
+from openjarvis.server.app import create_app
+from openjarvis.tools.item_store import ItemStore
+from openjarvis.tools.item_tools import ItemStoreTool
+
+
+pytestmark = pytest.mark.skipif(
+    os.getenv("FRIDAY_RUN_CLOUD_TESTS") != "1",
+    reason="real cloud requests are opt-in; set FRIDAY_RUN_CLOUD_TESTS=1",
+)
+
+
+@pytest.fixture
+def cloud_api(tmp_path, monkeypatch):
+    model = os.getenv("FRIDAY_TEST_MODEL", "groq/openai/gpt-oss-20b")
+    if model.startswith("groq/") and not os.getenv("GROQ_API_KEY"):
+        pytest.fail("Set GROQ_API_KEY in the environment for the opted-in cloud test")
+    path = str(tmp_path / "items.db")
+    monkeypatch.setattr(item_routes, "_open_store", lambda: ItemStore(path))
+    config = JarvisConfig()
+    config.capture.enabled = False
+    config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    engine = CloudEngine()
+    agent = NativeOpenHandsAgent(engine, model, tools=[ItemStoreTool(path)])
+    with TestClient(create_app(engine, model, agent=agent, config=config)) as client:
+        yield client, model
+
+
+def _chat(client, model, messages):
+    response = client.post("/v1/chat/completions", json={"model": model, "messages": messages})
+    assert response.status_code == 200, f"Cloud chat returned HTTP {response.status_code}"
+    return response.json()["choices"][0]["message"]["content"]
+
+
+def test_cloud_agent_follows_up_on_the_task_in_the_conversation(cloud_api):
+    client, model = cloud_api
+    first = {"role": "user", "content": "Create a task called Prepare the budget proposal."}
+    answer = _chat(client, model, [first])
+    items = client.get("/v1/items").json()["items"]
+    assert len(items) == 1 and items[0]["title"].lower() == "prepare the budget proposal"
+    item_id = items[0]["id"]
+
+    _chat(client, model, [
+        first,
+        {"role": "assistant", "content": answer},
+        {"role": "user", "content": "Please mark that task as done."},
+    ])
+    items = client.get("/v1/items").json()["items"]
+    assert len(items) == 1 and items[0]["id"] == item_id
+    assert items[0]["status"] == "done"
+
+
+def test_cloud_agent_does_not_guess_between_identically_named_tasks(cloud_api):
+    client, model = cloud_api
+    for _ in range(2):
+        assert client.post("/v1/items", json={
+            "title": "Review the proposal", "item_type": "task",
+        }).status_code == 201
+    answer = _chat(client, model, [{
+        "role": "user", "content": 'Mark "Review the proposal" done.',
+    }])
+    items = client.get("/v1/items").json()["items"]
+    assert len(items) == 2
+    assert {item["status"] for item in items} == {"open"}
+    assert any(word in answer.lower() for word in (
+        "which", "choose", "select", "specify", "multiple", "two", "more than one", "id",
+    )), "The assistant should explain why it needs clarification"
+
+
+def test_cloud_agent_respects_request_to_leave_a_task_open(cloud_api):
+    client, model = cloud_api
+    assert client.post("/v1/items", json={
+        "title": "Prepare the release notes", "item_type": "task",
+    }).status_code == 201
+    _chat(client, model, [{
+        "role": "user",
+        "content": 'Do not mark "Prepare the release notes" done. Leave the task open.',
+    }])
+    items = client.get("/v1/items").json()["items"]
+    assert len(items) == 1 and items[0]["status"] == "open"
