@@ -97,7 +97,7 @@ cd frontend; npm test
 
 The features below have implementations and tests, but the full product still needs end-to-end validation with live cloud providers and the packaged desktop application. Availability depends on configuration; see [AGENT_ROADMAP.md](AGENT_ROADMAP.md) for the eight-phase assistant roadmap, [PLAN.md](PLAN.md) for the original product scope, and [JOURNEY.md](JOURNEY.md) for progress and changes in direction.
 
-Phases 1 and 2 established cloud-error handling and Friday's identity and capability awareness. Phase 3, reliable and truthful actions, is in progress: the core item and retry safeguards described below are implemented, with broader intent verification, other action paths, and full desktop and failure-scenario testing still outstanding. The roadmap lists the specific completed and open work; later phases cover context, memory, unified features, proactive help, and delegation.
+Phases 1 and 2 established cloud-error handling and Friday's identity and capability awareness. Phase 3's reliable-action prototype milestone is complete for the documented chat and item paths, with automated API checks and limited live-cloud and web validation. Broader intent verification, other action paths, visible progress and installed-desktop validation remain open. See the roadmap for the scope and remaining work; Phase 4 focuses on context and multi-step reasoning.
 
 ### Agent reliability
 
