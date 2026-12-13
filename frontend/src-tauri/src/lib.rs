@@ -8,7 +8,23 @@ use tauri_plugin_autostart::MacosLauncher;
 use tokio::sync::Mutex;
 
 const OLLAMA_PORT: u16 = 11434;
-const JARVIS_PORT: u16 = 8005;
+const DEFAULT_JARVIS_PORT: u16 = 8005;
+
+fn parse_jarvis_port(value: Option<&str>) -> Result<u16, String> {
+    match value {
+        None => Ok(DEFAULT_JARVIS_PORT),
+        Some(raw) => raw
+            .parse::<u16>()
+            .ok()
+            .filter(|port| *port != 0)
+            .ok_or_else(|| "FRIDAY_API_PORT must be a port number from 1 to 65535".into()),
+    }
+}
+
+fn jarvis_port() -> u16 {
+    let configured = std::env::var("FRIDAY_API_PORT").ok();
+    parse_jarvis_port(configured.as_deref()).expect("invalid FRIDAY_API_PORT")
+}
 #[cfg(not(all(target_os = "windows", target_arch = "aarch64")))]
 const DESKTOP_UV_SYNC_COMMAND: &str =
     "uv sync --extra desktop --extra inference-cloud --extra inference-google --group desktop-native";
@@ -1066,9 +1082,9 @@ async fn verify_openjarvis_rust_extension(
 
 fn port_owner_hint() -> String {
     if cfg!(target_os = "windows") {
-        format!("netstat -ano | findstr :{}", JARVIS_PORT)
+        format!("netstat -ano | findstr :{}", jarvis_port())
     } else {
-        format!("lsof -i :{}", JARVIS_PORT)
+        format!("lsof -i :{}", jarvis_port())
     }
 }
 
@@ -1083,12 +1099,12 @@ fn format_port_unavailable(port: u16, reason: &str) -> String {
 }
 
 fn check_jarvis_port_available() -> Result<(), String> {
-    match std::net::TcpListener::bind(("127.0.0.1", JARVIS_PORT)) {
+    match std::net::TcpListener::bind(("127.0.0.1", jarvis_port())) {
         Ok(listener) => {
             drop(listener);
             Ok(())
         }
-        Err(err) => Err(format_port_unavailable(JARVIS_PORT, &err.to_string())),
+        Err(err) => Err(format_port_unavailable(jarvis_port(), &err.to_string())),
     }
 }
 
@@ -1434,15 +1450,14 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
     //   * Err (conn refused): nothing is listening. Proceed to spawn.
     //
     // TODO(#455 follow-up): validate /health response body before attaching
-    // so a multi-user host can't trivially spoof us. Also accept a port
-    // override from config instead of hard-coding JARVIS_PORT.
+    // so a multi-user host can't trivially spoof us.
     {
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(2))
             .build()
             .unwrap();
         match client
-            .get(format!("http://127.0.0.1:{}/health", JARVIS_PORT))
+            .get(format!("http://127.0.0.1:{}/health", jarvis_port()))
             .send()
             .await
         {
@@ -1453,7 +1468,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                 // snapshot. Small sleep between to give the server room.
                 tokio::time::sleep(Duration::from_millis(500)).await;
                 let confirm = client
-                    .get(format!("http://127.0.0.1:{}/health", JARVIS_PORT))
+                    .get(format!("http://127.0.0.1:{}/health", jarvis_port()))
                     .send()
                     .await
                     .map(|r| r.status().is_success())
@@ -1473,7 +1488,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                             let mut s = status.lock().await;
                             s.error = Some(format!(
                                 "An API server is already running on port {}, but Friday cannot securely apply your new inference API key to a server it did not start. Stop that server, then try setup again.",
-                                JARVIS_PORT,
+                                jarvis_port(),
                             ));
                             return;
                         }
@@ -1499,7 +1514,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                     let mut s = status.lock().await;
                     s.phase = "ready".into();
                     s.detail =
-                        format!("Connected to existing API server on port {}.", JARVIS_PORT,);
+                        format!("Connected to existing API server on port {}.", jarvis_port(),);
                     s.server_ready = true;
                     s.model_ready = true;
                     s.ollama_ready = true;
@@ -1513,7 +1528,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                      inference engine isn't ready (HTTP 503). If this is your \
                      `jarvis serve`, wait for it to finish loading and relaunch. \
                      Otherwise, stop that service or change the port.",
-                    JARVIS_PORT,
+                    jarvis_port(),
                 ));
                 return;
             }
@@ -1526,7 +1541,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                     "Port {} is already in use by another service (it answered \
                      /health with HTTP {}). Stop that service or change the \
                      Friday port, then relaunch.\n\nTo identify it:\n  {}",
-                    JARVIS_PORT,
+                    jarvis_port(),
                     resp.status(),
                     port_owner_hint(),
                 ));
@@ -1631,7 +1646,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         "jarvis".into(),
         "serve".into(),
         "--port".into(),
-        JARVIS_PORT.to_string(),
+        jarvis_port().to_string(),
     ];
     serve_argv.extend(plan.serve_args.iter().cloned());
     // If the Ollama pull fell back to a different tag than planned, serve the
@@ -1690,7 +1705,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         }
     }
 
-    let server_url = format!("http://127.0.0.1:{}/health", JARVIS_PORT);
+    let server_url = format!("http://127.0.0.1:{}/health", jarvis_port());
     match wait_for_jarvis_health(&server_url, Duration::from_secs(600), &backend).await {
         JarvisStartResult::Ready => {}
         JarvisStartResult::ServiceUnavailable(body) => {
@@ -1701,7 +1716,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                  Check the server logs, or run 'uv run jarvis serve --port {}{}' \
                  from {} to see the engine error.\n\n\
                  Server response:\n{}",
-                JARVIS_PORT,
+                jarvis_port(),
                 // Show the args actually passed (after `serve --port <port>`),
                 // including any post-fallback `--model` override.
                 match serve_argv.get(5..) {
@@ -1791,7 +1806,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
 // ---------------------------------------------------------------------------
 
 fn api_base() -> String {
-    format!("http://127.0.0.1:{}", JARVIS_PORT)
+    format!("http://127.0.0.1:{}", jarvis_port())
 }
 
 #[tauri::command]
@@ -2068,7 +2083,7 @@ async fn run_jarvis_command(args: Vec<String>) -> Result<String, String> {
         .timeout(Duration::from_secs(2))
         .build()
         .map_err(|e| format!("Failed to build HTTP client: {}", e))?;
-    let url = format!("http://127.0.0.1:{}/health", JARVIS_PORT);
+    let url = format!("http://127.0.0.1:{}/health", jarvis_port());
     let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
 
     loop {
@@ -2088,14 +2103,14 @@ async fn run_jarvis_command(args: Vec<String>) -> Result<String, String> {
                 // kill_on_drop defaults to false); `stop` tears it down.
                 return Ok(format!(
                     "jarvis serve is ready on http://127.0.0.1:{}",
-                    JARVIS_PORT
+                    jarvis_port()
                 ));
             }
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!(
                 "jarvis serve did not become healthy on port {} within 120s.",
-                JARVIS_PORT
+                jarvis_port()
             ));
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
@@ -2426,7 +2441,7 @@ async fn reload_cloud_keys_for_owned_backend(
     status: &SharedStatus,
     keys: Vec<(String, String)>,
 ) {
-    let reload_url = format!("http://127.0.0.1:{}/v1/cloud/reload", JARVIS_PORT);
+    let reload_url = format!("http://127.0.0.1:{}/v1/cloud/reload", jarvis_port());
     reload_cloud_keys_for_owned_backend_at(backend, status, keys, &reload_url).await;
 }
 
@@ -3362,6 +3377,10 @@ async fn hide_overlay() -> Result<(), String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    if let Err(err) = parse_jarvis_port(std::env::var("FRIDAY_API_PORT").ok().as_deref()) {
+        eprintln!("Cannot start Friday: {err}");
+        return;
+    }
     let backend: SharedBackend = Arc::new(Mutex::new(BackendManager::default()));
     let configured_at_launch = match read_configured_inference_config() {
         Some(cfg) if cfg.confirmed => {
@@ -3450,7 +3469,7 @@ pub fn run() {
             // Create native macOS overlay panel
             #[cfg(target_os = "macos")]
             unsafe {
-                native_overlay::create(include_str!("overlay.html"), JARVIS_PORT);
+                native_overlay::create(include_str!("overlay.html"), jarvis_port());
             }
 
             // Register Cmd+Shift+Space to toggle the overlay
@@ -3546,6 +3565,15 @@ mod tests {
     use std::collections::HashMap;
     use std::path::Path;
     use std::sync::Mutex as StdMutex;
+
+    #[test]
+    fn desktop_port_override_rejects_invalid_values() {
+        assert_eq!(super::parse_jarvis_port(None), Ok(8005));
+        assert_eq!(super::parse_jarvis_port(Some("18005")), Ok(18005));
+        for invalid in ["", "0", "65536", "not-a-port"] {
+            assert!(super::parse_jarvis_port(Some(invalid)).is_err());
+        }
+    }
 
     #[test]
     fn runtime_root_prefers_explicit_then_xdg_then_default() {

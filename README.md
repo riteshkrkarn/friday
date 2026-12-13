@@ -54,6 +54,8 @@ uv run --extra server jarvis serve
 This selects Friday's checked-in configuration for the current PowerShell session. Omit the environment variable to use your existing OpenJarvis configuration instead.
 By default, the API server starts on `http://127.0.0.1:8005` with live request and engine telemetry logs. The active configuration or `--port` can override this.
 
+The desktop app also defaults to port 8005. If that port is occupied, set `FRIDAY_API_PORT` to an unused port before starting the app; its desktop-managed backend will use the same port. If connecting to a separately started backend, start it on that port as well. The value must be between 1 and 65535.
+
 ### 3. Start the Frontend (Dev Mode)
 ```powershell
 cd frontend
