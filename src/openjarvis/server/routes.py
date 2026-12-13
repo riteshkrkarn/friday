@@ -7,6 +7,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import threading
 import time
 import uuid
@@ -69,10 +70,36 @@ def _to_messages(chat_messages) -> list[Message]:
     return messages
 
 
-def _verified_agent_content(result) -> str:
+_ITEM_REQUEST = re.compile(r"\b(?:items?|tasks?|projects?|hackathons?|achievements?)\b", re.I)
+_ITEM_CREATE_CLAIM = re.compile(
+    r"(?:^\s*(?:saved|created|added)(?:\s+successfully)?[.!]?\s*$"
+    r"|\b(?:i(?:'ve| have)?|we(?:'ve| have)?)\s+"
+    r"(?:successfully\s+)?(?:saved|created|added)\s+"
+    r"(?:it|that|this|(?:your|the|a|an|this)\s+"
+    r"(?:item|task|project|hackathon|achievement))\b"
+    r"|\b(?:your|the|this)\s+(?:item|task|project|hackathon|achievement)\s+"
+    r"(?:has been|was|is)\s+(?:successfully\s+)?(?:saved|created|added)\b)",
+    re.I,
+)
+
+
+def _verified_agent_content(result, input_text: str = "") -> str:
     """Do not relay an unverified success claim after a tool reports failure."""
     failures = [item for item in result.tool_results if not item.success]
     if not failures:
+        if _ITEM_REQUEST.search(input_text) and _ITEM_CREATE_CLAIM.search(result.content or ""):
+            created = any(
+                item.success
+                and item.tool_name == "item_store"
+                and str(item.metadata.get("arguments", {}).get("action", "")).lower() == "add"
+                for item in result.tool_results
+                if isinstance(item.metadata.get("arguments", {}), dict)
+            )
+            if not created:
+                return (
+                    "I could not confirm that the item was saved: no successful "
+                    "item creation was reported. Check your items before retrying."
+                )
         return result.content
 
     names = sorted({item.tool_name or "unknown tool" for item in failures})
@@ -874,7 +901,7 @@ def _handle_agent(
             Choice(
                 message=ChoiceMessage(
                     role="assistant",
-                    content=_verified_agent_content(result),
+                    content=_verified_agent_content(result, input_text),
                     audio=audio_meta,
                 ),
                 finish_reason="stop",

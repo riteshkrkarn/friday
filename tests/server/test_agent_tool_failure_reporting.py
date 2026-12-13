@@ -3,6 +3,7 @@
 import asyncio
 import json
 import threading
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -24,6 +25,47 @@ def _streamed_outcomes(response):
             value.pop("id", None)
             outcomes.append(value)
     return outcomes
+
+
+def test_ordinary_advice_is_not_treated_as_an_action_claim():
+    from openjarvis.server.routes import _verified_agent_content
+
+    result = SimpleNamespace(content="You can save your task from Today.", tool_results=[])
+    assert _verified_agent_content(result, "How do I save my task?") == result.content
+
+
+@pytest.mark.parametrize("agent_cls", [NativeOpenHandsAgent, OrchestratorAgent])
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("lookup_first", [False, True])
+def test_unverified_item_save_claim_is_not_reported(tmp_path, agent_cls, stream, lookup_first):
+    db_path = str(tmp_path / "items.db")
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    responses = []
+    if lookup_first:
+        responses.append({"content": "", "tool_calls": [{
+            "id": "lookup", "name": "item_store",
+            "arguments": json.dumps({"action": "list"}),
+        }], "usage": {}})
+    responses.append({"content": "I've saved your task.", "tool_calls": [], "usage": {}})
+    engine.generate.side_effect = responses
+    config = JarvisConfig()
+    config.capture.enabled = False
+    config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    agent = agent_cls(engine, "test-model", tools=[ItemStoreTool(db_path)])
+    app = create_app(engine, "test-model", agent=agent, config=config)
+    with TestClient(app) as client:
+        response = client.post("/v1/chat/completions", json={
+            "model": "test-model",
+            "messages": [{"role": "user", "content": "Save my task"}],
+            "stream": stream,
+        })
+    assert response.status_code == 200
+    assert "could not confirm that the item was saved" in response.text
+    assert "I've saved your task" not in response.text
+    with ItemStore(db_path) as store:
+        assert store.list_items() == []
 
 
 @pytest.mark.parametrize("agent_cls", [NativeOpenHandsAgent, OrchestratorAgent])
