@@ -106,7 +106,10 @@ class HotkeyCaptureRunner:
                 result.transcription.backend_used if result.transcription else "unknown",
             )
             if self._on_captured is not None:
-                self._on_captured(result)
+                try:
+                    self._on_captured(result)
+                except Exception:
+                    logger.exception("Voice capture was saved, but its notification callback failed")
             return result
         except Exception as exc:
             logger.warning("Quick voice capture failed: %s", exc)

@@ -13,7 +13,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from openjarvis.capture.hotkey_listener import DoubleTapDetector
+from openjarvis.capture.hotkey_listener import DoubleTapDetector, HotkeyCaptureRunner
 from openjarvis.capture.quick_capture import (
     capture_audio,
     capture_text,
@@ -130,6 +130,22 @@ def test_capture_audio_saves_item_in_store(store):
     assert res.item.needs_update is True
     assert res.item.due_date == "2026-11-25"
     assert store.get_item(res.item.id) is not None
+
+
+def test_voice_notification_failure_does_not_report_a_saved_capture_as_failed(store, monkeypatch):
+    monkeypatch.setattr("openjarvis.capture.hotkey_listener.record_until_silence", lambda: b"audio")
+    monkeypatch.setattr(
+        "openjarvis.capture.hotkey_listener.capture_audio",
+        lambda *args, **kwargs: capture_text("Save my task", store=store),
+    )
+    notified = MagicMock(side_effect=RuntimeError("notification failed"))
+    on_error = MagicMock()
+    runner = HotkeyCaptureRunner(store=store, on_captured=notified, on_error=on_error)
+    result = runner._capture_once()
+    assert result is not None
+    assert store.get_item(result.item.id) is not None
+    assert len(store.list_items()) == 1
+    on_error.assert_not_called()
 
 
 # ---------------------------------------------------------------------------
