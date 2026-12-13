@@ -30,7 +30,7 @@ Friday is a prototype under active development. Its model inference is cloud-fir
   - **Groq** (`groq/openai/gpt-oss-120b`, `groq/qwen/qwen3.8-27b`, `groq/openai/gpt-oss-20b`, `groq/allam-2-7b`)
   - Swappable multi-engine router (`multi`) with automatic `.env` credential loading (`NIM_API_KEY`, `GROQ_API_KEY`).
 - **Backend Server (`src/openjarvis/server`):**
-  - FastAPI OpenAI-compatible API server (`jarvis serve`) with tool-calling agent loop (`orchestrator` / `native_openhands`), SSE streaming, SQLite persistence, and console request/latency logging. The `/v1/capabilities` endpoint reports capabilities and service status for the active configuration.
+  - FastAPI OpenAI-compatible API server (`friday serve`) with tool-calling agent loop (`orchestrator` / `native_openhands`), SSE streaming, SQLite persistence, and console request/latency logging. The `/v1/capabilities` endpoint reports capabilities and service status for the active configuration.
 - **Frontend (`frontend/`):**
   - React 19 + TypeScript + Vite + Tailwind CSS UI featuring a **Nordic Hardware** dark-first theme (with light mode toggle), top hardware telemetry strip, `⌘K` model & cloud key palette, Deep Research mode, Agents, Data Sources, Logs, and Dashboard.
 
@@ -49,7 +49,7 @@ GROQ_API_KEY=gsk_...
 ### 2. Start the Backend
 ```powershell
 $env:OPENJARVIS_CONFIG = Join-Path (Get-Location) 'configs\openjarvis\config.toml'
-uv run --extra server jarvis serve
+uv run --extra server friday serve
 ```
 This selects Friday's checked-in configuration for the current PowerShell session. Omit the environment variable to use your existing OpenJarvis configuration instead.
 By default, the API server starts on `http://127.0.0.1:8005` with live request and engine telemetry logs. The active configuration or `--port` can override this.
@@ -64,7 +64,7 @@ npm run dev
 ```
 Open `http://localhost:5173` in your browser (or run `npm run build` to bundle into `src/openjarvis/server/static/`).
 
-For Windows voice capture with Deepgram, configure `DEEPGRAM_API_KEY` and start the backend with `uv run --extra server --extra speech-cloud jarvis serve`. The hotkey defaults to double-tapping Right Ctrl. To use local Whisper instead, start it with `uv run --extra server --extra speech jarvis serve`. The Today page shows whether the hotkey listener started.
+For Windows voice capture with Deepgram, configure `DEEPGRAM_API_KEY` and start the backend with `uv run --extra server --extra speech-cloud friday serve`. The hotkey defaults to double-tapping Right Ctrl. To use local Whisper instead, start it with `uv run --extra server --extra speech friday serve`. The Today page shows whether the hotkey listener started.
 
 Daily reminders run at 8:00 AM in the computer's local time while the backend is running. If Friday starts later that day, it checks for missed reminders on startup. The time and deadline window can be changed in the active `[reminders]` configuration.
 
