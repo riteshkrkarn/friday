@@ -75,6 +75,51 @@ def test_generic_completion_requires_all_requested_actions():
     assert _verified_agent_content(result, "Save my task") == "All set!"
 
 
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("reply", ["Done.", "I saved both tasks."])
+def test_two_requested_tasks_are_not_confirmed_after_only_one_save(tmp_path, stream, reply):
+    path = str(tmp_path / "items.db")
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.side_effect = [
+        {"content": "", "tool_calls": [{"id": "one", "name": "item_store",
+         "arguments": json.dumps({"action": "add", "title": "First", "item_type": "task"})}], "usage": {}},
+        {"content": reply, "tool_calls": [], "usage": {}},
+    ]
+    config = JarvisConfig()
+    config.capture.enabled = False
+    config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(path)])
+    app = create_app(engine, "test-model", agent=agent, config=config)
+    with TestClient(app) as client:
+        response = client.post("/v1/chat/completions", json={
+            "model": "test-model", "stream": stream,
+            "messages": [{"role": "user", "content": "Create two tasks"}],
+        })
+    assert "confirm 1 task created; you requested 2" in response.text
+    assert reply not in response.text
+    with ItemStore(path) as store:
+        assert len(store.list_items()) == 1
+
+
+def test_counted_completion_requires_distinct_matching_item_ids():
+    from openjarvis.core.types import ToolResult
+    from openjarvis.server.routes import _verified_agent_content
+
+    def saved(item_id, item_type="task"):
+        return ToolResult("item_store", json.dumps({"id": item_id, "item_type": item_type}),
+                          metadata={"arguments": {"action": "add"}})
+
+    first = saved("abcdef123456")
+    duplicate = saved("abcdef123456")
+    project = saved("123456abcdef", "project")
+    result = SimpleNamespace(content="Done.", tool_results=[first, duplicate, project])
+    assert "confirm 1 task created; you requested 2" in _verified_agent_content(result, "Create two tasks")
+    result.tool_results.append(saved("123456789abc"))
+    assert _verified_agent_content(result, "Create two tasks") == "Done."
+
+
 def test_partial_action_receipts_exclude_untrusted_or_unknown_results():
     from openjarvis.core.types import ToolResult
     from openjarvis.server.routes import _successful_item_receipts

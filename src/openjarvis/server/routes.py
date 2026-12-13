@@ -114,6 +114,22 @@ _GENERIC_COMPLETION = re.compile(
     r"^\s*(?:done|all set|completed|finished|it(?:'s| is) done|that(?:'s| is) done)[.!]?\s*$",
     re.I,
 )
+_COUNTED_ITEM_REQUEST = re.compile(
+    r"\b(?:save|add|create|record)\s+(?:(?:exactly|my|the)\s+)?"
+    r"(two|three|four|five|both|2|3|4|5)\s+"
+    r"(?:(?:identical|matching|new|separate|different)\s+){0,3}"
+    r"(items|tasks|projects|hackathons|achievements)\b",
+    re.I,
+)
+_COUNTED_COMPLETION = re.compile(
+    r"(?:^\s*(?:done|all set|completed|finished)[.!]?(?:\s|$)"
+    r"|\b(?:saved|created|added)\s+(?:(?:both|all|the|your|two|three|four|five|2|3|4|5)\s+){0,3}"
+    r"(?:items|tasks|projects|hackathons|achievements|them)\b)",
+    re.I,
+)
+_COUNTED_UNCERTAIN_INTENT = re.compile(
+    r"\b(?:not|never|avoid|without|no|don't|dont|how|instructions|example|simulate)\b", re.I
+)
 _ITEM_ACTION_INTENTS = (
     (re.compile(r"\b(?:save|add|create|record)\b", re.I), "add", "saved", "creation"),
     (re.compile(r"\b(?:update|change|mark|move|complete|finish|reopen)\b", re.I), "update", "updated", "update"),
@@ -210,10 +226,46 @@ def _successful_item_receipts(tool_results) -> list[str]:
     return receipts
 
 
+def _count_confirmed_creations(tool_results, item_type: str) -> int:
+    ids = set()
+    for result in tool_results:
+        args = result.metadata.get("arguments")
+        if (not result.success or result.metadata.get("outcome_unknown")
+                or result.tool_name != "item_store" or not isinstance(args, dict)
+                or str(args.get("action", "")).strip().lower() != "add"):
+            continue
+        try:
+            payload = json.loads(result.content)
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(payload, dict):
+            continue
+        item_id = payload.get("id")
+        if (isinstance(item_id, str) and re.fullmatch(r"[a-fA-F0-9]{12}", item_id)
+                and (item_type == "item" or payload.get("item_type") == item_type)):
+            ids.add(item_id.lower())
+    return len(ids)
+
+
 def _verified_agent_content(result, input_text: str = "") -> str:
     """Do not relay an unverified success claim after a tool reports failure."""
     failures = [item for item in result.tool_results if not item.success]
     if not failures:
+        counted = None if _COUNTED_UNCERTAIN_INTENT.search(input_text) else _COUNTED_ITEM_REQUEST.search(input_text)
+        if counted and (_COUNTED_COMPLETION.search(result.content or "")
+                        or _ITEM_CREATE_CLAIM.search(result.content or "")):
+            count_text, plural = (value.lower() for value in counted.groups())
+            requested = {"two": 2, "both": 2, "three": 3, "four": 4, "five": 5}.get(
+                count_text, int(count_text) if count_text.isdigit() else 0
+            )
+            confirmed = _count_confirmed_creations(result.tool_results, plural[:-1])
+            if confirmed != requested:
+                noun = plural[:-1] if confirmed == 1 else plural
+                message = f"I could confirm {confirmed} {noun} created; you requested {requested}."
+                receipts = _successful_item_receipts(result.tool_results)
+                if receipts:
+                    message += "\n\nThe item store reported these results:\n" + "\n".join(receipts)
+                return message + " Please check your items before retrying."
         generic_completion = bool(_GENERIC_COMPLETION.match(result.content or ""))
         if _REMINDER_REQUEST.search(input_text) and (
             _REMINDER_CLAIM.search(result.content or "") or generic_completion
