@@ -535,6 +535,22 @@ class TestTruncation:
         result = agent._truncate_if_needed(messages, max_prompt_tokens=1000)
         assert result[0].content == system
 
+    def test_link_request_is_not_truncated_when_it_alone_exceeds_budget(self):
+        engine = MagicMock()
+        engine.engine_id = "mock"
+        agent = NativeOpenHandsAgent(engine, "test-model")
+        request = "Important details " * 300 + "Do not delete anything."
+        messages = [
+            Message(role=Role.SYSTEM, content="System prompt"),
+            Message(role=Role.USER, content=request + "\nFetched page text"),
+        ]
+        result = agent._truncate_if_needed(
+            messages, max_prompt_tokens=100, protected_user_text=request,
+        )
+        assert result[-1].content.startswith(request)
+        assert "Do not delete anything." in result[-1].content
+        assert "[Fetched content truncated to fit context window]" in result[-1].content
+
 
 # ---------------------------------------------------------------------------
 # URL expansion tests
@@ -574,6 +590,33 @@ class TestUrlExpansion:
         assert expanded is True
         assert "Page content" in text
         assert "Content from" in text
+
+    def test_link_fetch_keeps_following_instructions_when_context_is_long(self, monkeypatch):
+        from openjarvis.tools.web_search import WebSearchTool
+
+        monkeypatch.setattr(
+            "openjarvis.security.runtime.execute_secured_tool",
+            lambda *args, **kwargs: ToolResult(tool_name="web_search", content="source " * 900),
+        )
+
+        engine = MagicMock()
+        engine.engine_id = "mock"
+        engine.generate.return_value = _engine_response("Summary")
+        agent = NativeOpenHandsAgent(engine, "test-model", tools=[WebSearchTool()])
+        context = AgentContext()
+        context.conversation.add(Message(role=Role.USER, content="Earlier context " * 450))
+        request = (
+            "Read https://example.com/article and summarize it. " + "detail " * 500
+            + " Do not recommend paid services."
+        )
+
+        agent.run(request, context=context)
+
+        sent = engine.generate.call_args.args[0]
+        assert sent[-1].content.startswith(request)
+        assert "Do not recommend paid services." in sent[-1].content
+        assert "[Fetched content truncated to fit context window]" in sent[-1].content
+        assert "Earlier context" in sent[-2].content
 
     def test_url_expansion_failure_returns_false(self, monkeypatch):
         import httpx

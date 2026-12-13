@@ -123,7 +123,9 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             content = result.content[:4000]
             header = f"\n\n--- Content from {url} ---\n"
             footer = "\n--- End of content ---\n"
-            expanded = text.replace(url, f"{header}{content}{footer}")
+            # Keep the complete request in its original order. Page content is
+            # appended so a long page cannot displace instructions after a URL.
+            expanded = f"{text}{header}{content}{footer}"
             return expanded, True
         except Exception:
             return text, False
@@ -132,6 +134,8 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         self,
         messages: list[Message],
         max_prompt_tokens: int = 3000,
+        *,
+        protected_user_text: Optional[str] = None,
     ) -> list[Message]:
         """Truncate messages if estimated token count exceeds limit."""
         estimated_tokens = estimate_prompt_tokens(messages)
@@ -143,6 +147,19 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 excess_tokens = estimated_tokens - max_prompt_tokens
                 excess_chars = excess_tokens * 4
                 original = messages[i].content or ""
+                if protected_user_text is not None and original.startswith(protected_user_text):
+                    # Trim fetched page content, never the user's request. If
+                    # the request and prior context alone exceed this estimate,
+                    # leave them intact and let the provider report its limit.
+                    suffix = original[len(protected_user_text):]
+                    keep = max(0, len(suffix) - excess_chars - 64)
+                    if keep < len(suffix):
+                        messages[i] = Message(
+                            role=Role.USER,
+                            content=(protected_user_text + suffix[:keep]
+                                     + "\n\n[Fetched content truncated to fit context window]"),
+                        )
+                    break
                 if len(original) > excess_chars + 200:
                     truncated = original[: len(original) - excess_chars]
                     messages[i] = Message(
@@ -297,6 +314,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         )
 
         # Pre-fetch any URLs in the input so the LLM gets the content directly
+        original_input = input
         input, url_expanded = self._expand_urls(input)
 
         # If URL content was inlined, skip the tool loop -- just summarize directly
@@ -309,7 +327,9 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                     "request using the provided content. Do NOT include <think> tags."
                 ),
             )
-            direct_messages = self._truncate_if_needed(direct_messages)
+            direct_messages = self._truncate_if_needed(
+                direct_messages, protected_user_text=original_input,
+            )
             try:
                 result = self._generate(direct_messages)
             except Exception:
