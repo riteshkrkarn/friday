@@ -26,6 +26,7 @@ Friday should distinguish a proposed action, a completed action, and an action w
 - [x] Warn about uncertain outcomes on interruption, timeout and errors; stop queued tools from starting after cancellation.
 - [x] Guard common item-create, update and deletion claims in agent-backed chat when no corresponding successful item-store operation was reported, even if a read-only tool succeeded.
 - [x] Check generic responses such as “Done” for recognizable item-write and reminder requests; refuse clear item-write and reminder commands when ordinary chat has no server action tools.
+- [x] For recognizable requests to create two to five items of one category, compare completion claims with distinct item IDs actually reported by the store.
 - [x] Distinguish an item-store success from an unsupported reminder-scheduling claim in the common save-and-remind case.
 - [x] Include validated item IDs for successful item writes when another tool call fails, distinguishing reused saves.
 - [ ] Extend action verification beyond recognizable claims and match successful operations to the user's actual requested outcome, including unquoted references and intentional multi-item changes.
@@ -47,7 +48,7 @@ Friday should distinguish a proposed action, a completed action, and an action w
 
 Existing safeguards cover specified item and chat paths; an already-running action may still finish after cancellation. Other integrations may have different guarantees.
 
-Tool-less chat's deterministic refusal covers recognizable direct commands only and preserves caller-supplied system prompts and client-supplied tool calls. The item-reference and negation checks are intentionally narrow, not general natural-language understanding. Text-capture API callers must provide the same `Idempotency-Key` on retries; capture paths without stable message IDs and voice capture do not yet have equivalent retry identities.
+Tool-less chat's deterministic refusal covers recognizable direct commands only and preserves caller-supplied system prompts and client-supplied tool calls. The item-reference, counted-request and negation checks are intentionally narrow, not general natural-language understanding. Text-capture API callers must provide the same `Idempotency-Key` on retries; capture paths without stable message IDs and voice capture do not yet have equivalent retry identities.
 
 A direct synthetic provider smoke test received HTTP 200 and the expected item-create tool call from Groq `openai/gpt-oss-20b` and NIM `nvidia/nemotron-3-ultra-550b-a55b`, using Friday's item-tool schema. In isolated Friday agent-chat tests, both providers saved one synthetic item and reused it on a retry; the later NIM run also emitted streamed progress. An earlier NIM request returned HTTP 500 and its retry did not save the item; the cause was not established and the failure did not reproduce in the later run. These limited checks do not establish full cloud reliability or verify the packaged desktop application.
 

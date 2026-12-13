@@ -99,6 +99,7 @@ The features below have implementations and tests, but the full product still ne
 
 - Agent-backed chat reports tool failures conservatively and streams tool attempts and reported outcomes as the agent works.
 - Common item-create, update and deletion success claims are withheld if the agent did not report a corresponding successful item-store operation.
+- Recognizable requests to create two to five items of one category are checked against distinct item IDs before a completion claim is presented.
 - Clear item-change or reminder commands in ordinary tool-less chat receive an unavailable message. Common generic completion replies are checked against reported item writes and reminder support.
 - A saved item is not treated as proof that a separate reminder was scheduled. The current guard conservatively treats common reminder-scheduling claims as unverified in agent-backed chat.
 - Repeated identical item creations in a single agent run are deduplicated. The Today form and item API also support retry-safe item creation with an idempotency key.
