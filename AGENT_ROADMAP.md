@@ -1,0 +1,54 @@
+# Friday's agent architecture roadmap
+
+This document records the eight-phase working roadmap discussed for Friday's cloud-first personal assistant. The later phases are directional and may change as the product vision develops. [JOURNEY.md](JOURNEY.md) records the project's history; [PLAN.md](PLAN.md) describes the original product scope. A checked item refers to implemented and tested paths, not a guarantee for every agent, integration, or deployment.
+
+## 1. Cloud reliability — implemented, live validation pending
+
+- Preserve provider errors so configured fallbacks can respond appropriately, without restarting a partially delivered stream.
+- Verify the behavior with mocked-provider tests; still validate actual cloud providers and the packaged desktop application.
+
+## 2. Identity and capability awareness — implemented, live validation pending
+
+- Give the documented native agent Friday's identity, profile and time context.
+- Describe the tools and product features available in the running configuration, including reminder and automatic-memory service status.
+- Avoid promising tools that are not available. Check actual cloud answers and other startup paths separately.
+
+## 3. Reliable and truthful actions — in progress
+
+Friday should distinguish a proposed action, a completed action, and an action whose outcome is unknown. For a multi-step request it should say which parts succeeded and which remain unfinished.
+
+- [x] Prevent a failed reported tool call from being presented as successful in agent-backed chat; display reported outcomes after the run.
+- [x] Deduplicate identical item creations within one agent run; provide retry-safe item creation in the item API and Today form when the same idempotency key is reused.
+- [x] Ask for an item ID before modifying an item when multiple stored items have the same title.
+- [x] Warn about uncertain outcomes on interruption, timeout and errors; stop queued tools from starting after cancellation.
+- [ ] Ensure an action is not reported as complete without evidence of that action, including when the model makes no tool call.
+- [ ] Protect retries across separate chat requests and interruptions, while allowing intentional duplicates and avoiding changes to unrelated operations.
+- [ ] Stream accurate, request-scoped progress and individual outcomes while the agent works. Clearly represent incomplete and unknown results.
+- [ ] Extend verification, idempotency and ambiguity handling to applicable supported action paths; define their limits explicitly.
+- [ ] Exercise multi-step partial success, cancellation, retries, and failures end to end, including cloud and desktop smoke tests when available.
+
+Existing safeguards cover specified item and chat paths; an already-running action may still finish after cancellation. Other integrations may have different guarantees.
+
+## 4. Context management and multi-step reasoning — planned
+
+Preserve the user's original objective, relevant prior turns, active entities and unresolved questions across links and follow-ups. Plan dependent steps when needed, verify each result, and protect important instructions when compressing context. Keep simple requests lightweight.
+
+## 5. Personal memory, retrieval and preference management — planned
+
+Make memory behavior and controls explicit and server-authoritative. Retrieve relevant, trusted context; support inspection, correction and deletion; prevent outdated facts from resurfacing. Treat cloud transmission and automatic fact extraction as visible choices.
+
+## 6. Unify Friday's existing features — planned
+
+Connect supported items, briefs, reminders, capture and other configured capabilities into coherent assistant workflows. Distinguish features available in chat from those available elsewhere or requiring setup.
+
+## 7. Proactive assistance and learning — planned
+
+Use relevant events and repeated behavior to offer useful suggestions at the right time. Respect user preferences and existing approval decisions; distinguish proposals, attempts and completed actions.
+
+## 8. Specialized agent delegation — planned
+
+Delegate suitable, inspectable work to specialist agents, preserving the objective, context, permissions and verified outcomes. Keep Friday responsible for reporting results and unresolved work.
+
+## Working practice
+
+Implement one focused change at a time, run checks appropriate to that change, and commit it separately so it can be reviewed or reverted. Update this document as acceptance criteria are completed or the roadmap changes. Cloud-model and desktop smoke tests remain distinct from mocked tests.
