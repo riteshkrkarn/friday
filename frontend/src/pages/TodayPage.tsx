@@ -51,6 +51,12 @@ function loadPendingCreate(): PendingCreate | null {
   }
 }
 
+async function legacyRecoveryKey(itemId: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(itemId));
+  const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `legacy-item:${hex}`;
+}
+
 /** Item types are named in words; colour stays reserved for engine lines. */
 const TYPE_META: Record<ItemType, { label: string }> = {
   hackathon: { label: 'Hackathon' },
@@ -389,9 +395,10 @@ export function TodayPage() {
 
   const saveLegacyItem = async (item: FridayItem) => {
     await runChange(async () => {
+      const key = await legacyRecoveryKey(item.id);
       const res = await apiFetch('/v1/items', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
         body: JSON.stringify({ title: item.title, item_type: item.type, due_date: item.dueDate || null,
           status: item.status, needs_update: item.portfolioUpdated === undefined ? undefined : !item.portfolioUpdated,
           notes: item.notes || '' }),
@@ -399,7 +406,7 @@ export function TodayPage() {
       if (!res.ok) throw new Error('Save failed');
       const created = await res.json();
       if (!created?.id) throw new Error('Invalid save response');
-      persistItems(items.map((it) => it.id === item.id ? mapItem(created) : it));
+      persistItems([mapItem(created), ...items.filter((it) => it.id !== item.id && it.id !== String(created.id))]);
       toast.success('Saved to Friday');
     });
   };

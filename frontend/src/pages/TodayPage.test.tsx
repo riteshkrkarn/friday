@@ -148,6 +148,63 @@ describe('Today item persistence', () => {
     expect(JSON.parse(localStorage.getItem('friday-items-v1')!)[0].id).toBe('server-1');
   });
 
+  it('reuses the legacy recovery key after a lost response and page reload', async () => {
+    localStorage.setItem('friday-items-v1', JSON.stringify([{
+      id: 'item-123', title: 'Submit demo', type: 'task', status: 'open', createdAt: '2026-12-12',
+    }]));
+    let serverItems: unknown[] = [];
+    const keys: string[] = [];
+    mockRequests();
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((path, init) => {
+      if (path.startsWith('/v1/items?')) return Promise.resolve(json({ items: serverItems }));
+      if (path === '/v1/items' && init?.method === 'POST') {
+        keys.push((init.headers as Record<string, string>)['Idempotency-Key']);
+        serverItems = [savedItem];
+        return keys.length === 1 ? Promise.reject(new Error('response lost')) : Promise.resolve(json(savedItem, 201));
+      }
+      return base(path, init);
+    });
+    await mount();
+    let button = [...container.querySelectorAll('button')].find((el) => el.textContent?.includes('Save to Friday'))!;
+    await act(async () => { button.click(); });
+    expect(toast.error).toHaveBeenCalledOnce();
+    await act(async () => { root.unmount(); });
+    root = createRoot(container);
+    await mount();
+    button = [...container.querySelectorAll('button')].find((el) => el.textContent?.includes('Save to Friday'))!;
+    await act(async () => { button.click(); });
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+    expect(JSON.parse(localStorage.getItem('friday-items-v1')!)).toHaveLength(1);
+    expect(JSON.parse(localStorage.getItem('friday-items-v1')!)[0].id).toBe('server-1');
+  });
+
+  it('uses distinct recovery keys for different legacy items', async () => {
+    localStorage.setItem('friday-items-v1', JSON.stringify([
+      { id: 'item-123', title: 'First', type: 'task', status: 'open', createdAt: '2026-12-12' },
+      { id: 'item-456', title: 'Second', type: 'task', status: 'open', createdAt: '2026-12-12' },
+    ]));
+    mockRequests();
+    const base = fetchMock.getMockImplementation()!;
+    const keys: string[] = [];
+    fetchMock.mockImplementation((path, init) => {
+      if (path === '/v1/items' && init?.method === 'POST') {
+        keys.push((init.headers as Record<string, string>)['Idempotency-Key']);
+        return Promise.resolve(json({ ...savedItem, id: `server-${keys.length}` }, 201));
+      }
+      return base(path, init);
+    });
+    await mount();
+    for (let index = 0; index < 2; index++) {
+      const button = [...container.querySelectorAll('button')].find((el) => el.textContent?.includes('Save to Friday'))!;
+      await act(async () => { button.click(); });
+    }
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).not.toBe(keys[1]);
+  });
+
   it('does not change item status when the server rejects an update', async () => {
     mockRequests([savedItem]);
     const base = fetchMock.getMockImplementation()!;
