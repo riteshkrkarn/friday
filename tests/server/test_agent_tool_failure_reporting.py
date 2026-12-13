@@ -34,6 +34,47 @@ def test_ordinary_advice_is_not_treated_as_an_action_claim():
     assert _verified_agent_content(result, "How do I save my task?") == result.content
 
 
+@pytest.mark.parametrize("user_request,expected", [
+    ("Save my task", "saved"),
+    ("Mark my task done", "updated"),
+    ("Delete my task", "deleted"),
+])
+@pytest.mark.parametrize("stream", [False, True])
+def test_generic_done_does_not_claim_an_unperformed_item_write(tmp_path, user_request, expected, stream):
+    path = str(tmp_path / "items.db")
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.return_value = {"content": "Done.", "tool_calls": [], "usage": {}}
+    config = JarvisConfig()
+    config.capture.enabled = False
+    config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(path)])
+    app = create_app(engine, "test-model", agent=agent, config=config)
+    with TestClient(app) as client:
+        response = client.post("/v1/chat/completions", json={
+            "model": "test-model", "stream": stream,
+            "messages": [{"role": "user", "content": user_request}],
+        })
+    assert f"could not confirm that the item was {expected}" in response.text
+    assert "Done." not in response.text
+    with ItemStore(path) as store:
+        assert store.list_items() == []
+
+
+def test_generic_completion_requires_all_requested_actions():
+    from openjarvis.core.types import ToolResult
+    from openjarvis.server.routes import _verified_agent_content
+
+    saved = ToolResult("item_store", '{"id":"abcdef123456"}',
+                       metadata={"arguments": {"action": "add"}})
+    result = SimpleNamespace(content="All set!", tool_results=[saved])
+    response = _verified_agent_content(result, "Save my task and remind me tomorrow")
+    assert "could not confirm that a reminder was scheduled" in response
+    assert "An item was saved" in response
+    assert _verified_agent_content(result, "Save my task") == "All set!"
+
+
 def test_partial_action_receipts_exclude_untrusted_or_unknown_results():
     from openjarvis.core.types import ToolResult
     from openjarvis.server.routes import _successful_item_receipts

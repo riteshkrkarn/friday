@@ -110,6 +110,25 @@ _REMINDER_CLAIM = re.compile(
     r"|\bi(?:'ll| will)\s+remind\s+you\b)",
     re.I,
 )
+_GENERIC_COMPLETION = re.compile(
+    r"^\s*(?:done|all set|completed|finished|it(?:'s| is) done|that(?:'s| is) done)[.!]?\s*$",
+    re.I,
+)
+_ITEM_ACTION_INTENTS = (
+    (re.compile(r"\b(?:save|add|create|record)\b", re.I), "add", "saved", "creation"),
+    (re.compile(r"\b(?:update|change|mark|move|complete|finish|reopen)\b", re.I), "update", "updated", "update"),
+    (re.compile(r"\b(?:delete|remove|erase)\b", re.I), "delete", "deleted", "deletion"),
+)
+
+
+def _item_write_reported(tool_results, action: str) -> bool:
+    return any(
+        item.success and not item.metadata.get("outcome_unknown")
+        and item.tool_name == "item_store"
+        and isinstance(item.metadata.get("arguments"), dict)
+        and str(item.metadata["arguments"].get("action", "")).strip().lower() == action
+        for item in tool_results
+    )
 
 
 def _successful_item_receipts(tool_results) -> list[str]:
@@ -144,19 +163,24 @@ def _verified_agent_content(result, input_text: str = "") -> str:
     """Do not relay an unverified success claim after a tool reports failure."""
     failures = [item for item in result.tool_results if not item.success]
     if not failures:
-        if _REMINDER_REQUEST.search(input_text) and _REMINDER_CLAIM.search(result.content or ""):
-            item_created = any(
-                item.success and item.tool_name == "item_store"
-                and isinstance(item.metadata.get("arguments"), dict)
-                and str(item.metadata["arguments"].get("action", "")).lower() == "add"
-                for item in result.tool_results
-            )
+        generic_completion = bool(_GENERIC_COMPLETION.match(result.content or ""))
+        if _REMINDER_REQUEST.search(input_text) and (
+            _REMINDER_CLAIM.search(result.content or "") or generic_completion
+        ):
+            item_created = _item_write_reported(result.tool_results, "add")
             prefix = "An item was saved, but " if item_created else ""
             return (
                 prefix + "I could not confirm that a reminder was scheduled. "
                 "Please check your reminders."
             )
         if _ITEM_REQUEST.search(input_text):
+            if generic_completion:
+                for intent, action, verb, label in _ITEM_ACTION_INTENTS:
+                    if intent.search(input_text) and not _item_write_reported(result.tool_results, action):
+                        return (
+                            f"I could not confirm that the item was {verb}: no successful "
+                            f"item {label} was reported. Check your items before retrying."
+                        )
             for claim, action, verb, label in (
                 (_ITEM_CREATE_CLAIM, "add", "saved", "creation"),
                 (_ITEM_UPDATE_CLAIM, "update", "updated", "update"),
@@ -164,12 +188,7 @@ def _verified_agent_content(result, input_text: str = "") -> str:
             ):
                 if not claim.search(result.content or ""):
                     continue
-                verified = any(
-                    item.success and item.tool_name == "item_store"
-                    and isinstance(item.metadata.get("arguments"), dict)
-                    and str(item.metadata["arguments"].get("action", "")).lower() == action
-                    for item in result.tool_results
-                )
+                verified = _item_write_reported(result.tool_results, action)
                 if not verified:
                     return (
                         f"I could not confirm that the item was {verb}: no successful "
