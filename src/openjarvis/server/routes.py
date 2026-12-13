@@ -81,12 +81,34 @@ _ITEM_CREATE_CLAIM = re.compile(
     r"(?:has been|was|is)\s+(?:successfully\s+)?(?:saved|created|added)\b)",
     re.I,
 )
+_REMINDER_REQUEST = re.compile(r"\b(?:remind|reminder)s?\b", re.I)
+_REMINDER_CLAIM = re.compile(
+    r"(?:\b(?:i(?:'ve| have)?|we(?:'ve| have)?)\s+"
+    r"(?:successfully\s+)?(?:set|scheduled|created|added)\s+"
+    r"(?:(?:a|the|your|this)\s+)?reminder\b"
+    r"|\b(?:the|your|a|this)\s+reminder\s+(?:is|was|has been)\s+"
+    r"(?:successfully\s+)?(?:set|scheduled|created|added)\b"
+    r"|\bi(?:'ll| will)\s+remind\s+you\b)",
+    re.I,
+)
 
 
 def _verified_agent_content(result, input_text: str = "") -> str:
     """Do not relay an unverified success claim after a tool reports failure."""
     failures = [item for item in result.tool_results if not item.success]
     if not failures:
+        if _REMINDER_REQUEST.search(input_text) and _REMINDER_CLAIM.search(result.content or ""):
+            item_created = any(
+                item.success and item.tool_name == "item_store"
+                and isinstance(item.metadata.get("arguments"), dict)
+                and str(item.metadata["arguments"].get("action", "")).lower() == "add"
+                for item in result.tool_results
+            )
+            prefix = "An item was saved, but " if item_created else ""
+            return (
+                prefix + "I could not confirm that a reminder was scheduled. "
+                "Please check your reminders."
+            )
         if _ITEM_REQUEST.search(input_text) and _ITEM_CREATE_CLAIM.search(result.content or ""):
             created = any(
                 item.success

@@ -36,6 +36,42 @@ def test_ordinary_advice_is_not_treated_as_an_action_claim():
 
 @pytest.mark.parametrize("agent_cls", [NativeOpenHandsAgent, OrchestratorAgent])
 @pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("save_item", [False, True])
+def test_item_creation_does_not_prove_a_reminder_was_scheduled(tmp_path, agent_cls, stream, save_item):
+    db_path = str(tmp_path / "items.db")
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    replies = []
+    if save_item:
+        replies.append({"content": "", "tool_calls": [{
+            "id": "create", "name": "item_store", "arguments": json.dumps({
+                "action": "add", "title": "Demo", "item_type": "hackathon",
+            }),
+        }], "usage": {}})
+    replies.append({"content": "I saved your hackathon and I scheduled a reminder.",
+                    "tool_calls": [], "usage": {}})
+    engine.generate.side_effect = replies
+    config = JarvisConfig()
+    config.capture.enabled = False
+    config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    agent = agent_cls(engine, "test-model", tools=[ItemStoreTool(db_path)])
+    app = create_app(engine, "test-model", agent=agent, config=config)
+    with TestClient(app) as client:
+        response = client.post("/v1/chat/completions", json={
+            "model": "test-model", "stream": stream,
+            "messages": [{"role": "user", "content": "Save this hackathon and set a reminder"}],
+        })
+    assert response.status_code == 200
+    assert "could not confirm that a reminder was scheduled" in response.text
+    assert ("An item was saved" in response.text) is save_item
+    assert "I scheduled a reminder" not in response.text
+    with ItemStore(db_path) as store:
+        assert len(store.list_items()) == int(save_item)
+
+
+@pytest.mark.parametrize("agent_cls", [NativeOpenHandsAgent, OrchestratorAgent])
+@pytest.mark.parametrize("stream", [False, True])
 @pytest.mark.parametrize("lookup_first", [False, True])
 def test_unverified_item_save_claim_is_not_reported(tmp_path, agent_cls, stream, lookup_first):
     db_path = str(tmp_path / "items.db")
