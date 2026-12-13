@@ -63,6 +63,11 @@ Preserve the user's original objective, relevant prior turns, active entities an
 Product question from web testing: when a user asks to create a task with only a title, consider when Friday should create it immediately and when it should ask for useful missing context, such as a description or deadline. Avoid requiring extra details for every simple request. Evaluate this behavior with realistic, multi-turn assistant scenarios alongside the action-safety checks.
 
 - [ ] Extend action verification beyond recognizable claims and match successful operations to the user's actual requested outcome, including unquoted references and intentional multi-item changes.
+- [ ] Make long, cloud-backed workflows resumable after a timeout, provider error or failed tool call. Persist the original objective, completed steps and usable results, source references, failed or unfinished steps, and action outcomes at appropriate checkpoints. Show the user what is known and offer to resume from the last reliable checkpoint instead of starting the entire workflow over.
+- [ ] Resume without blindly repeating side effects: reuse verified results where appropriate, retain action identities, and require reconciliation when a prior action's outcome is unknown. Keep recovered context scoped to the conversation and handle sensitive data and retention deliberately. Do not rely on preserving hidden model reasoning.
+- [ ] Review request-wide versus per-step timeouts and bounded retries with backoff, and use a configured compatible cloud fallback when appropriate. A model or tool failure should not erase useful progress; if recovery is unavailable, return the partial results and explain what remains unfinished. Test interruption, restart, transient provider failure and mixed tool success end to end.
+
+The current agent-backed chat stream has a 120-second overall timeout, and chat retry retains the original request rather than resuming a general multi-tool workflow from a durable checkpoint. Either the application deadline, a provider limit, a tool or the network could contribute to a timeout; the cause of the user's reported request has not been established. Resume and cloud fallback across an interrupted workflow are planned, not implemented guarantees.
 
 ## 5. Personal memory, retrieval and preference management — planned
 
