@@ -21,7 +21,8 @@ def capture_message_key(channel: str, conversation_id: str, message_id: str) -> 
 def format_capture_confirmation(result: CaptureResult) -> str:
     """Format a concise confirmation message for a captured item."""
     due = f" (due {result.item.due_date})" if result.item.due_date else ""
-    return f"Saved [{result.item.item_type}]: {result.item.title}{due}"
+    status = "Already saved" if result.item._idempotency_reused else "Saved"
+    return f"{status} [{result.item.item_type}]: {result.item.title}{due}"
 
 
 def handle_telegram_capture(

@@ -233,6 +233,9 @@ def test_telegram_redelivery_deduplicates_only_the_same_chat_message(store):
     deliver("chat-2", "message-1")
     assert len(store.list_items()) == 3
     assert len(replies) == 4
+    assert replies[0][1].startswith("Saved [task]:")
+    assert replies[1][1].startswith("Already saved [task]:")
+    assert replies[2][1].startswith("Saved [task]:")
 
 
 def test_capture_text_route(tmp_path, monkeypatch):
