@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import sqlite3
 import uuid
 from dataclasses import dataclass, field
@@ -82,6 +83,7 @@ class Item:
     created_at: str = ""
     updated_at: str = ""
     _idempotency_reused: bool = field(default=False, repr=False, compare=False)
+    _capture_extractor: Optional[str] = field(default=None, repr=False, compare=False)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -168,6 +170,12 @@ class ItemStore:
             )"""
         )
         self._conn.execute(
+            """CREATE TABLE IF NOT EXISTS capture_request_extractors (
+                request_key TEXT PRIMARY KEY,
+                extractor TEXT NOT NULL
+            )"""
+        )
+        self._conn.execute(
             """CREATE TABLE IF NOT EXISTS chat_item_request_attempts (
                 request_scope TEXT PRIMARY KEY,
                 first_attempt TEXT NOT NULL
@@ -236,6 +244,26 @@ class ItemStore:
             self._conn.rollback()
             raise
 
+    def get_captured_item(self, key: str, fingerprint: str) -> Optional[Item]:
+        """Retrieve the original keyed capture without invoking extraction again."""
+        row = self._conn.execute(
+            """SELECT r.fingerprint, r.result_json, e.extractor
+               FROM item_create_requests r
+               LEFT JOIN capture_request_extractors e ON e.request_key = r.request_key
+               WHERE r.request_key = ?""",
+            (key,),
+        ).fetchone()
+        if row is None:
+            return None
+        if row[0] != fingerprint:
+            raise IdempotencyConflict("Idempotency key has already been used for different capture text")
+        item = Item(**json.loads(row[1]))
+        if self.get_item(item.id) is None:
+            raise IdempotencyResultGone("The item created by this request was subsequently deleted")
+        item._idempotency_reused = True
+        item._capture_extractor = row[2]
+        return item
+
     def add_item(
         self,
         title: str,
@@ -249,6 +277,8 @@ class ItemStore:
         legacy_idempotency_key: Optional[str] = None,
         request_scope: Optional[str] = None,
         request_attempt: Optional[str] = None,
+        idempotency_fingerprint: Optional[str] = None,
+        capture_extractor: Optional[str] = None,
     ) -> Item:
         clean_title = title.strip()
         if not clean_title:
@@ -280,6 +310,12 @@ class ItemStore:
             raise ValueError("Legacy idempotency key requires a valid primary key")
         if (request_scope or request_attempt) and not (key and request_scope and request_attempt):
             raise ValueError("Chat item requests require a scope, attempt and idempotency key")
+        if idempotency_fingerprint is not None and (
+            not key or not re.fullmatch(r"[0-9a-f]{64}", idempotency_fingerprint)
+        ):
+            raise ValueError("A valid idempotency fingerprint requires a key")
+        if capture_extractor is not None and not key:
+            raise ValueError("Capture extractor requires an idempotency key")
         fingerprint = hashlib.sha256(
             json.dumps(
                 {
@@ -294,6 +330,8 @@ class ItemStore:
                 ensure_ascii=False,
             ).encode("utf-8")
         ).hexdigest()
+        if idempotency_fingerprint is not None:
+            fingerprint = idempotency_fingerprint
         try:
             if key:
                 self._conn.execute("BEGIN IMMEDIATE")
@@ -331,6 +369,12 @@ class ItemStore:
                                 "INSERT INTO item_create_requests (request_key, fingerprint, result_json) VALUES (?, ?, ?)",
                                 (request_key, previous[0], previous[1]),
                             )
+                    if capture_extractor is not None:
+                        row = self._conn.execute(
+                            "SELECT extractor FROM capture_request_extractors WHERE request_key = ?",
+                            (key,),
+                        ).fetchone()
+                        original._capture_extractor = row[0] if row else None
                     self._conn.commit()
                     original._idempotency_reused = True
                     return original
@@ -357,6 +401,11 @@ class ItemStore:
                     self._conn.execute(
                         "INSERT INTO item_create_requests (request_key, fingerprint, result_json) VALUES (?, ?, ?)",
                         (request_key, fingerprint, json.dumps(item.to_dict())),
+                    )
+                if capture_extractor is not None:
+                    self._conn.execute(
+                        "INSERT INTO capture_request_extractors (request_key, extractor) VALUES (?, ?)",
+                        (key, capture_extractor),
                     )
             self._conn.commit()
         except Exception:

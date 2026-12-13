@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -250,24 +251,47 @@ def capture_text(
     engine: Any = None,
     model: Optional[str] = None,
     today: Optional[date] = None,
+    idempotency_key: Optional[str] = None,
 ) -> CaptureResult:
     """Extract item fields from text and persist to ItemStore."""
-    fields, extractor = extract_item_fields(
-        text,
-        engine=engine,
-        model=model,
-        today=today,
-    )
+    clean_text = text.strip()
+    if not clean_text:
+        raise ValueError("Capture text must not be empty")
+    if idempotency_key is not None and (not idempotency_key.strip() or len(idempotency_key.strip()) > 256):
+        raise ValueError("Idempotency key must contain 1 to 256 characters")
     owns_store = store is None
     target_store = store or ItemStore()
     try:
+        key = None
+        fingerprint = None
+        if idempotency_key is not None:
+            key = "capture:" + hashlib.sha256(idempotency_key.strip().encode("utf-8")).hexdigest()
+            fingerprint = hashlib.sha256(
+                json.dumps({"capture_text": clean_text}, sort_keys=True, ensure_ascii=False).encode("utf-8")
+            ).hexdigest()
+            previous = target_store.get_captured_item(key, fingerprint)
+            if previous is not None:
+                return CaptureResult(
+                    item=previous, raw_text=clean_text, extractor_used=previous._capture_extractor or "unknown",
+                )
+        fields, extractor = extract_item_fields(
+            text,
+            engine=engine,
+            model=model,
+            today=today,
+        )
         item = target_store.add_item(
             title=fields["title"],
             item_type=fields["item_type"],
             due_date=fields.get("due_date"),
             notes=fields.get("notes", ""),
+            idempotency_key=key,
+            idempotency_fingerprint=fingerprint,
+            capture_extractor=extractor if key else None,
         )
-        return CaptureResult(item=item, raw_text=text.strip(), extractor_used=extractor)
+        return CaptureResult(
+            item=item, raw_text=clean_text, extractor_used=item._capture_extractor or extractor,
+        )
     finally:
         if owns_store:
             target_store.close()

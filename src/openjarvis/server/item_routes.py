@@ -140,7 +140,9 @@ async def delete_item(item_id: str):
 
 
 @router.post("/capture", status_code=201)
-async def capture_item_text(body: CaptureTextRequest, request: Request):
+async def capture_item_text(
+    body: CaptureTextRequest, request: Request, idempotency_key: Optional[str] = Header(default=None)
+):
     """Extract structured fields from natural-language text and save to ItemStore."""
     from openjarvis.capture.quick_capture import capture_text
 
@@ -151,11 +153,16 @@ async def capture_item_text(body: CaptureTextRequest, request: Request):
                 store=store,
                 engine=getattr(request.app.state, "engine", None),
                 model=getattr(request.app.state, "model", None),
+                idempotency_key=idempotency_key,
             )
             return {
                 "item": res.item.to_dict(),
                 "raw_text": res.raw_text,
                 "extractor_used": res.extractor_used,
             }
+    except IdempotencyConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except IdempotencyResultGone as exc:
+        raise HTTPException(status_code=410, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

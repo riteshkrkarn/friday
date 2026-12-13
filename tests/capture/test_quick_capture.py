@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
+import json
+import threading
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -230,6 +233,69 @@ def test_capture_route_uses_server_model_for_natural_language(tmp_path, monkeypa
     assert response.json()["extractor_used"] == "llm"
     assert response.json()["item"]["due_date"] == "2026-12-15"
     assert app.state.engine.generate.call_args.kwargs["model"] == "test-model"
+
+
+def test_keyed_capture_reuses_original_response_and_rejects_changed_text(tmp_path, monkeypatch):
+    db_file = str(tmp_path / "route_keyed_capture.db")
+    monkeypatch.setattr(item_routes, "_open_store", lambda: ItemStore(db_file))
+    app = FastAPI()
+    app.include_router(item_routes.router)
+    app.state.model = "test-model"
+    app.state.engine = MagicMock()
+    app.state.engine.generate.return_value = {
+        "content": '{"title":"Demo","item_type":"task","due_date":null,"notes":""}'
+    }
+    with TestClient(app) as client:
+        headers = {"Idempotency-Key": "capture-1"}
+        first = client.post("/v1/items/capture", json={"text": "Save my demo"}, headers=headers)
+        retry = client.post("/v1/items/capture", json={"text": "Save my demo"}, headers=headers)
+        changed = client.post("/v1/items/capture", json={"text": "Save another task"}, headers=headers)
+        distinct = client.post("/v1/items/capture", json={"text": "Save my demo"}, headers={"Idempotency-Key": "capture-2"})
+        assert first.status_code == retry.status_code == distinct.status_code == 201
+        assert first.json() == retry.json()
+        assert changed.status_code == 409
+        assert distinct.json()["item"]["id"] != first.json()["item"]["id"]
+        assert app.state.engine.generate.call_count == 2
+        with ItemStore(db_file) as store:
+            assert store.delete_item(first.json()["item"]["id"])
+        deleted_retry = client.post("/v1/items/capture", json={"text": "Save my demo"}, headers=headers)
+        assert deleted_retry.status_code == 410
+        assert app.state.engine.generate.call_count == 2
+
+
+def test_concurrent_keyed_captures_reuse_first_saved_extraction(tmp_path):
+    path = str(tmp_path / "concurrent_capture.db")
+    with ItemStore(path):
+        pass
+    barrier = threading.Barrier(2)
+    count_lock = threading.Lock()
+    call_count = 0
+    engine = MagicMock()
+
+    def generate(*args, **kwargs):
+        nonlocal call_count
+        with count_lock:
+            call_count += 1
+            number = call_count
+        title = threading.current_thread().name
+        barrier.wait(timeout=5)
+        if number == 1:
+            return {"content": "{}"}  # Force one contender to use the heuristic.
+        return {"content": json.dumps({"title": title, "item_type": "task"})}
+
+    engine.generate.side_effect = generate
+    def capture():
+        with ItemStore(path) as store:
+            return capture_text("Save the task", store=store, engine=engine,
+                                model="test-model", idempotency_key="same-request")
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = list(pool.map(lambda _: capture(), range(2)))
+    assert first.item.id == second.item.id
+    assert first.item.title == second.item.title
+    assert first.extractor_used == second.extractor_used
+    assert first.extractor_used in {"llm", "heuristic"}
+    with ItemStore(path) as store:
+        assert len(store.list_items()) == 1
 
 
 def test_telegram_capture_is_routed_by_connected_system(tmp_path, monkeypatch):
