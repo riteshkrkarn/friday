@@ -119,6 +119,19 @@ def test_explicitly_negated_item_action_is_not_performed(tmp_path, action, instr
         assert store.get_item(item.id).status == "open"
 
 
+@pytest.mark.parametrize("instruction", ["Do not save this task", "Please don't create an item"])
+def test_explicitly_negated_item_creation_is_not_performed(tmp_path, instruction):
+    path = str(tmp_path / "items.db")
+    executor = ToolExecutor([ItemStoreTool(path)])
+    executor.begin_session([instruction])
+    result = executor.execute(ToolCall("bad", "item_store", json.dumps({
+        "action": "add", "title": "Demo",
+    })))
+    assert not result.success and result.metadata["action_negated"]
+    with ItemStore(path) as store:
+        assert store.list_items() == []
+
+
 @pytest.mark.parametrize("stream", [False, True])
 def test_chat_reports_a_negated_action_was_not_performed(tmp_path, stream):
     path = str(tmp_path / "items.db")

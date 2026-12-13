@@ -13,6 +13,11 @@ from openjarvis.tools.item_store import ITEM_STATUSES, ITEM_TYPES, ItemStore
 
 
 _NEGATED_ITEM_ACTIONS = {
+    "add": re.compile(
+        r"\b(?:do\s+not|don['’]?t|never|must\s+not|should\s+not|not\s+to)\s+"
+        r"(?:ever\s+)?(?:save|add|create|record)\b"
+        r"(?!\s+(?:two|three|four|five|[2-5])\b)", re.IGNORECASE,
+    ),
     "update": re.compile(
         r"\b(?:do\s+not|don['’]?t|never|must\s+not|should\s+not|not\s+to)\s+"
         r"(?:ever\s+)?(?:update|change|modify|mark|move)\b", re.IGNORECASE,
@@ -118,14 +123,15 @@ class ItemStoreTool(BaseTool):
         try:
             with ItemStore(self._db_path) as store:
                 selection_text = kwargs.get("_selection_text")
+                if (action in _NEGATED_ITEM_ACTIONS and isinstance(selection_text, str)
+                        and _NEGATED_ITEM_ACTIONS[action].search(selection_text)):
+                    return ToolResult(
+                        tool_name=self.tool_id,
+                        content="The user's request negates this item action.",
+                        success=False,
+                        metadata={"action_negated": True},
+                    )
                 if action in ("update", "delete") and isinstance(selection_text, str):
-                    if _NEGATED_ITEM_ACTIONS[action].search(selection_text):
-                        return ToolResult(
-                            tool_name=self.tool_id,
-                            content="The user's request negates this item action.",
-                            success=False,
-                            metadata={"action_negated": True},
-                        )
                     store.lock_for_selection()
                     item_id = str(kwargs.get("id", "")).strip()
                     mentioned_ids = set(re.findall(
