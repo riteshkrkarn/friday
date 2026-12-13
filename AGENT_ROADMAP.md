@@ -41,6 +41,8 @@ Existing safeguards cover specified item and chat paths; an already-running acti
 
 A direct synthetic provider smoke test received HTTP 200 and the expected item-create tool call from Groq `openai/gpt-oss-20b` and NIM `nvidia/nemotron-3-ultra-550b-a55b`, using Friday's item-tool schema. In isolated Friday agent-chat tests, both providers saved one synthetic item and reused it on a retry; the later NIM run also emitted streamed progress. An earlier NIM request returned HTTP 500 and its retry did not save the item; the cause was not established and the failure did not reproduce in the later run. These limited checks do not establish full cloud reliability or verify the packaged desktop application.
 
+After the pre-action retry checkpoint was added, another isolated agent-chat run with each model again saved one synthetic item and reused it on retry. The earlier NIM error remains unexplained.
+
 ## 4. Context management and multi-step reasoning — planned
 
 Preserve the user's original objective, relevant prior turns, active entities and unresolved questions across links and follow-ups. Plan dependent steps when needed, verify each result, and protect important instructions when compressing context. Keep simple requests lightweight.

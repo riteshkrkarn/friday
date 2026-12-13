@@ -93,3 +93,5 @@ A direct cloud smoke test used a synthetic request and Friday's item-tool schema
 Follow-up tests used Friday's actual agent-chat path with an isolated temporary database and synthetic requests. Groq saved one item and reused it on retry. An initial NIM run returned HTTP 500 and did not save the item on retry; the cause was not established. A later NIM run showed streamed tool progress, saved one item, and reused it on retry. The packaged desktop application and broader live failure scenarios remain unverified.
 
 The retry flow was subsequently adjusted so a request that failed before any action was recorded can be attempted again. A durable action checkpoint prevents an older attempt from starting an action after a replacement has taken ownership. Tests cover the pre-action provider failure and competing attempts; this does not explain the earlier NIM HTTP 500.
+
+After that change, a fresh isolated live agent-chat check with each of the same Groq and NIM models again saved one synthetic item and reused it on retry.
