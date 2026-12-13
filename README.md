@@ -99,15 +99,18 @@ The features below have implementations and tests, but the full product still ne
 
 - Agent-backed chat reports tool failures conservatively and streams tool attempts and reported outcomes as the agent works.
 - Common item-create, update and deletion success claims are withheld if the agent did not report a corresponding successful item-store operation.
+- Clear item-change or reminder commands in ordinary tool-less chat receive an unavailable message. Common generic completion replies are checked against reported item writes and reminder support.
 - A saved item is not treated as proof that a separate reminder was scheduled. The current guard conservatively treats common reminder-scheduling claims as unverified in agent-backed chat.
 - Repeated identical item creations in a single agent run are deduplicated. The Today form and item API also support retry-safe item creation with an idempotency key.
 - Agent-backed chat API callers can reuse a `request_id` when retrying the same request to deduplicate identical item-creation calls across requests. For creations tracked with the current key format, changed details at the same position are rejected, and later attempts cannot add new item creations after one has been recorded. The chat interface offers an explicit retry after an interrupted or uncertain request and preserves its original identity and input within the browser session. Use a new ID for a new request.
 - On keyed agent-chat retries, selected built-in read-only tools and protected item creation can run; other action tools are blocked when their previous outcomes cannot be verified. If no action was recorded, a replacement attempt can proceed. Review what happened before submitting a new request for unfinished actions.
 - When multiple saved items have the same title, agent-backed chat asks for an item ID before updating or deleting one.
 - When a request contains exactly one item-shaped ID, item updates and deletions are rejected if the agent selects a different ID.
+- Requests with multiple IDs or multiple quoted saved item titles require clarification. Common explicit negations of item creation, update and deletion are also checked before the item tool runs.
 - Chat warns when an interrupted or failed request may have already started an action. Cancellation prevents queued tools from starting, but an action already running can still finish.
+- Text-capture API callers can reuse an `Idempotency-Key`; redelivered capture messages with stable channel, conversation and message IDs reuse the original item. Older browser-only items also use a stable recovery key.
 
-These protections have limits: unkeyed requests, other action paths, and some earlier retry records can still lead to repeated actions. A changed tool-call order or a blocked tool can prevent a retry from finishing. Verification does not cover every possible claim or prove that the created item matches the request. Live tool progress is limited to supported agent-backed chat paths. Check the result before retrying an uncertain action.
+These protections have limits: unkeyed requests, voice capture, other action paths, and some earlier retry records can still lead to repeated actions. A changed tool-call order or a blocked tool can prevent a retry from finishing. Verification and negation checks do not cover every wording or prove that a created item matches the request. Tool-less refusals apply to recognizable commands in ordinary chat, not caller-supplied system prompts or client-supplied tool calls. Live tool progress is limited to supported agent-backed chat paths. Check the result before retrying an uncertain action.
 
 ### v1 Status
 1. **Cloud Model Setup & Tests:** Swappable NIM/Groq inference backed by [test_cloud_key_setup.py](tests/server/test_cloud_key_setup.py) and [test_cloud_endpoints.py](tests/engine/test_cloud_endpoints.py).

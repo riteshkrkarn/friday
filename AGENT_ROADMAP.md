@@ -21,16 +21,24 @@ Friday should distinguish a proposed action, a completed action, and an action w
 - [x] Deduplicate identical item creations within one agent run; provide retry-safe item creation in the item API and Today form when the same idempotency key is reused.
 - [x] Ask for an item ID before modifying an item when multiple stored items have the same title.
 - [x] Reject an item update or deletion if the request contains exactly one item-shaped ID and the agent selects a different ID.
+- [x] Ask for one ID per change when a request contains multiple item-shaped IDs; check quoted saved titles and ask for clarification when multiple saved titles are quoted.
+- [x] Block common explicit negations of item creation, update and deletion. These checks are conservative and do not understand every form of negation.
 - [x] Warn about uncertain outcomes on interruption, timeout and errors; stop queued tools from starting after cancellation.
 - [x] Guard common item-create, update and deletion claims in agent-backed chat when no corresponding successful item-store operation was reported, even if a read-only tool succeeded.
+- [x] Check generic responses such as “Done” for recognizable item-write and reminder requests; refuse clear item-write and reminder commands when ordinary chat has no server action tools.
 - [x] Distinguish an item-store success from an unsupported reminder-scheduling claim in the common save-and-remind case.
-- [ ] Extend action verification beyond recognizable claims and match successful operations to the user's actual requested outcome, including requests containing multiple IDs or references without IDs.
+- [x] Include validated item IDs for successful item writes when another tool call fails, distinguishing reused saves.
+- [ ] Extend action verification beyond recognizable claims and match successful operations to the user's actual requested outcome, including unquoted references and intentional multi-item changes.
 - [x] Support an explicit `request_id` for retrying identical agent-backed chat item-creation calls across requests and server restarts, including intentionally repeated identical items.
 - [x] Offer an explicit chat retry after an interrupted or uncertain request, preserving its request ID and original model input within the browser session.
 - [x] For item creations tracked with the current request ID format, reject changed details at the same position on retry; preserve compatibility with the earlier retry key for unchanged items.
 - [x] Once an item creation has been recorded for a request, prevent a later attempt from introducing additional item creations; report that the new action was not performed.
 - [x] On keyed agent-chat retries, block action tools whose prior outcomes cannot be verified; permit selected built-in reads and protected item creation. Report blocked work to the user.
 - [x] Allow a replacement attempt to proceed if no action was recorded, while preventing an older attempt from starting an action after ownership changes.
+- [x] Require a recognized, bounded request for identical item duplicates before accepting the model's duplicate flag. Other phrasing may require clarification or separate requests.
+- [x] Protect recovery of older browser-only items with stable operation keys, and warn when a Today-page change may have completed despite a lost response.
+- [x] Support keyed text-capture retries and deduplicate redelivered capture messages when a stable channel, conversation and message ID are available. A repeated message may still receive another confirmation.
+- [x] Preserve a successful voice capture when a later notification callback fails.
 - [ ] Extend recovery to other action paths and improve reconciliation when the order of model-generated actions changes. Earlier retry records without an attempt owner have weaker protection. The interface asks users to check results first.
 - [x] Stream request-scoped tool attempts and outcomes during supported agent-backed chat runs; show unfinished attempts as unknown when the stream stops.
 - [ ] Represent progress and incomplete results across other action paths and integrations.
@@ -38,6 +46,8 @@ Friday should distinguish a proposed action, a completed action, and an action w
 - [ ] Exercise multi-step partial success, cancellation, retries, and failures end to end, including cloud and desktop smoke tests when available.
 
 Existing safeguards cover specified item and chat paths; an already-running action may still finish after cancellation. Other integrations may have different guarantees.
+
+Tool-less chat's deterministic refusal covers recognizable direct commands only and preserves caller-supplied system prompts and client-supplied tool calls. The item-reference and negation checks are intentionally narrow, not general natural-language understanding. Text-capture API callers must provide the same `Idempotency-Key` on retries; capture paths without stable message IDs and voice capture do not yet have equivalent retry identities.
 
 A direct synthetic provider smoke test received HTTP 200 and the expected item-create tool call from Groq `openai/gpt-oss-20b` and NIM `nvidia/nemotron-3-ultra-550b-a55b`, using Friday's item-tool schema. In isolated Friday agent-chat tests, both providers saved one synthetic item and reused it on a retry; the later NIM run also emitted streamed progress. An earlier NIM request returned HTTP 500 and its retry did not save the item; the cause was not established and the failure did not reproduce in the later run. These limited checks do not establish full cloud reliability or verify the packaged desktop application.
 
