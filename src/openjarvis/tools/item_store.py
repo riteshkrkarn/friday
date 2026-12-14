@@ -198,6 +198,12 @@ class ItemStore:
                 PRIMARY KEY (request_scope, request_fingerprint, call_fingerprint)
             )"""
         )
+        self._conn.execute(
+            """CREATE TABLE IF NOT EXISTS chat_active_attempts (
+                request_scope TEXT PRIMARY KEY,
+                attempt TEXT NOT NULL
+            )"""
+        )
 
     def save_research_checkpoint(
         self, scope: str, attempt: str, request: str, call: str, content: str,
@@ -210,9 +216,11 @@ class ItemStore:
             self._conn.execute("BEGIN IMMEDIATE")
             self._conn.execute("DELETE FROM chat_research_checkpoints WHERE expires_at <= ?", (now.isoformat(),))
             owner = self._conn.execute(
-                "SELECT first_attempt FROM chat_item_request_attempts WHERE request_scope = ?", (scope,),
+                """SELECT a.first_attempt, b.attempt FROM chat_item_request_attempts AS a
+                   JOIN chat_active_attempts AS b ON b.request_scope = a.request_scope
+                   WHERE a.request_scope = ?""", (scope,),
             ).fetchone()
-            if owner is None or owner[0] != attempt:
+            if owner is None or owner[0] != attempt or owner[1] != attempt:
                 self._conn.rollback()
                 return False
             count = self._conn.execute(
@@ -237,9 +245,9 @@ class ItemStore:
         """Return a prior attempt's unexpired result to the current owner only."""
         row = self._conn.execute(
             """SELECT c.content FROM chat_research_checkpoints AS c
-               JOIN chat_item_request_attempts AS a ON a.request_scope = c.request_scope
+               JOIN chat_active_attempts AS a ON a.request_scope = c.request_scope
                WHERE c.request_scope = ? AND c.request_fingerprint = ?
-                 AND c.call_fingerprint = ? AND c.attempt != ? AND a.first_attempt = ?
+                 AND c.call_fingerprint = ? AND c.attempt != ? AND a.attempt = ?
                  AND c.expires_at > ?""",
             (scope, request, call, attempt, attempt, datetime.now(timezone.utc).isoformat()),
         ).fetchone()
@@ -273,6 +281,11 @@ class ItemStore:
                         (attempt, request_scope),
                     )
                     owner = None
+            self._conn.execute(
+                """INSERT INTO chat_active_attempts (request_scope, attempt) VALUES (?, ?)
+                   ON CONFLICT(request_scope) DO UPDATE SET attempt = excluded.attempt""",
+                (request_scope, attempt),
+            )
             self._conn.commit()
             return owner is not None and owner[0] != attempt
         except Exception:

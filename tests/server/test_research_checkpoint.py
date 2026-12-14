@@ -1,5 +1,6 @@
 """A retry may reuse successful web research only for the exact request."""
 
+import json
 import threading
 from unittest.mock import MagicMock
 
@@ -85,6 +86,73 @@ def test_checkpoint_requires_current_attempt_and_expires(tmp_path):
         store._conn.execute("UPDATE chat_research_checkpoints SET expires_at = ?", ("2000-01-01",))
         store._conn.commit()
         assert store.get_research_checkpoint("scope", "second", "request", "call") is None
+
+
+def test_only_latest_retry_can_read_after_a_recorded_action(tmp_path):
+    with ItemStore(str(tmp_path / "items.db")) as store:
+        store.begin_chat_attempt("scope", "first")
+        assert store.save_research_checkpoint("scope", "first", "request", "call", "finding")
+        assert store.mark_chat_action("scope", "first")
+        assert store.begin_chat_attempt("scope", "second")
+        assert store.get_research_checkpoint("scope", "second", "request", "call") == "finding"
+        assert not store.save_research_checkpoint("scope", "first", "request", "late", "stale")
+        assert store.begin_chat_attempt("scope", "third")
+        assert store.get_research_checkpoint("scope", "second", "request", "call") is None
+        assert store.get_research_checkpoint("scope", "third", "request", "call") == "finding"
+
+
+def test_retry_after_item_action_reuses_research_without_duplicate_write(tmp_path, monkeypatch):
+    path = str(tmp_path / "items.db")
+    calls = []
+
+    def search(self, **kwargs):
+        calls.append(kwargs["query"])
+        return ToolResult(tool_name="web_search", content="Synthetic conference details")
+
+    monkeypatch.setattr(WebSearchTool, "execute", search)
+    release = threading.Event()
+    finished = threading.Event()
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    item_call = {"content": "", "tool_calls": [{"id": "save", "name": "item_store",
+        "arguments": json.dumps({"action": "add", "title": "Register", "item_type": "task"})}], "usage": {}}
+
+    def wait_for_timeout(*args, **kwargs):
+        release.wait(timeout=5)
+        finished.set()
+        return {"content": "Late answer", "tool_calls": [], "usage": {}}
+
+    generated = []
+
+    def respond(*args, **kwargs):
+        generated.append(True)
+        return item_call if len(generated) == 1 else wait_for_timeout(*args, **kwargs)
+
+    engine.generate.side_effect = respond
+    request = {"model": "test-model", "stream": True, "request_id": "research-with-write",
+               "messages": [{"role": "user", "content":
+                    "Read https://example.com/event and create a task called Register."}]}
+    try:
+        with TestClient(_app(path, engine, 0.5)) as client:
+            first = client.post("/v1/chat/completions", json=request)
+            assert '"reason":"timeout"' in first.text
+            release.set()
+            assert finished.wait(timeout=5)
+    finally:
+        release.set()
+    with ItemStore(path) as store:
+        assert [item.title for item in store.list_items()] == ["Register"]
+
+    replacement = MagicMock()
+    replacement.engine_id = "mock"
+    replacement.generate.side_effect = [item_call, {"content": "Saved.", "tool_calls": [], "usage": {}}]
+    with TestClient(_app(path, replacement, 5)) as client:
+        retry = client.post("/v1/chat/completions", json=request)
+    assert retry.status_code == 200
+    assert retry.text.count('"reused": true') >= 2
+    assert len(calls) == 1
+    with ItemStore(path) as store:
+        assert [item.title for item in store.list_items()] == ["Register"]
 
 
 def test_failed_web_lookup_is_not_cached(tmp_path, monkeypatch):
