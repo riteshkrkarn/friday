@@ -363,7 +363,9 @@ def _verified_agent_content(result, input_text: str = "") -> str:
     if any(item.metadata.get("action_negated") for item in failures):
         message += " Your request says not to perform that action, so it was not performed."
     if any(item.metadata.get("title_mismatch") for item in failures):
-        message += " The selected item did not match the quoted title in your request, so it was not changed."
+        message += " The selected item did not match the title in your request, so it was not changed."
+    if any(item.metadata.get("action_mismatch") for item in failures):
+        message += " The proposed change did not match your requested action, so it was not made."
     if any(item.metadata.get("multiple_named_items") for item in failures):
         message += " Your request references multiple saved item titles. Please specify one item ID per change."
     # Report known input errors without exposing arbitrary provider or tool

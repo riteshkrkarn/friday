@@ -149,6 +149,60 @@ def test_quoted_item_title_cannot_be_swapped_for_another(tmp_path, action):
         assert store.get_item(other.id).status == "open"
 
 
+@pytest.mark.parametrize("action,instruction", [
+    ("update", "Mark task Alpha done"),
+    ("delete", "Please remove task Alpha"),
+])
+def test_unquoted_single_task_title_cannot_be_swapped(tmp_path, action, instruction):
+    path = str(tmp_path / "items.db")
+    with ItemStore(path) as store:
+        intended = store.add_item("Alpha", "task")
+        other = store.add_item("Beta", "task")
+    executor = ToolExecutor([ItemStoreTool(path)])
+    executor.begin_session([instruction])
+    wrong = executor.execute(ToolCall("wrong", "item_store", json.dumps({
+        "action": action, "id": other.id, "status": "done",
+    })))
+    assert not wrong.success and wrong.metadata["title_mismatch"]
+    with ItemStore(path) as store:
+        assert store.get_item(intended.id).status == "open"
+        assert store.get_item(other.id).status == "open"
+    executor.begin_session([instruction])
+    correct = executor.execute(ToolCall("correct", "item_store", json.dumps({
+        "action": action, "id": intended.id, "status": "done",
+    })))
+    assert correct.success
+
+
+@pytest.mark.parametrize("action,status", [("update", "open"), ("delete", "done")])
+def test_explicit_task_status_request_cannot_change_another_outcome(tmp_path, action, status):
+    path = str(tmp_path / "items.db")
+    with ItemStore(path) as store:
+        task = store.add_item("Alpha", "task")
+    executor = ToolExecutor([ItemStoreTool(path)])
+    executor.begin_session(["Mark task Alpha done"])
+    result = executor.execute(ToolCall("wrong", "item_store", json.dumps({
+        "action": action, "id": task.id, "status": status,
+    })))
+    assert not result.success and result.metadata["action_mismatch"]
+    with ItemStore(path) as store:
+        assert store.get_item(task.id).status == "open"
+
+
+def test_explicit_status_request_does_not_change_extra_fields(tmp_path):
+    path = str(tmp_path / "items.db")
+    with ItemStore(path) as store:
+        task = store.add_item("Alpha", "task")
+    executor = ToolExecutor([ItemStoreTool(path)])
+    executor.begin_session(["Mark task Alpha done"])
+    result = executor.execute(ToolCall("wrong", "item_store", json.dumps({
+        "action": "update", "id": task.id, "status": "done", "title": "Changed",
+    })))
+    assert not result.success and result.metadata["action_mismatch"]
+    with ItemStore(path) as store:
+        assert store.get_item(task.id).title == "Alpha"
+
+
 def test_multiple_quoted_item_titles_require_clarification(tmp_path):
     path = str(tmp_path / "items.db")
     with ItemStore(path) as store:
@@ -203,7 +257,7 @@ def test_chat_reports_when_quoted_title_does_not_match(tmp_path, stream):
             "model": "test-model", "stream": stream,
             "messages": [{"role": "user", "content": "Delete 'Alpha'"}],
         })
-    assert "did not match the quoted title" in response.text
+    assert "did not match the title" in response.text
     assert "Deleted." not in response.text
     with ItemStore(path) as store:
         assert len(store.list_items()) == 2

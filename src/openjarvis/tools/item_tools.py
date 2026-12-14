@@ -28,6 +28,13 @@ _NEGATED_ITEM_ACTIONS = {
     ),
 }
 _QUOTED_TITLE = re.compile(r'''"([^"\n]{1,200})"|(?<!\w)'([^'\n]{1,200})'(?!\w)''')
+_EXPLICIT_SINGLE_TASK = re.compile(
+    r"^\s*(?:please\s+)?(?:"
+    r"(?P<change>mark|complete|finish|reopen)\s+(?:the\s+|my\s+)?task\s+"
+    r"(?P<change_title>.+?)\s+(?:as\s+)?(?P<status>done|complete|completed|open|in progress)"
+    r"|(?P<delete>delete|remove|erase)\s+(?:the\s+|my\s+)?task\s+(?P<delete_title>.+?)"
+    r")[.!?]*\s*$", re.IGNORECASE,
+)
 
 
 @ToolRegistry.register("item_store")
@@ -161,6 +168,37 @@ class ItemStoreTool(BaseTool):
                             metadata={"selection_mismatch": True},
                         )
                     item = store.get_item(item_id)
+                    explicit = _EXPLICIT_SINGLE_TASK.fullmatch(selection_text)
+                    if item and explicit and not mentioned_ids:
+                        title = (explicit.group("change_title") or explicit.group("delete_title")).strip()
+                        # Leave multi-target and quoted syntax to their own
+                        # guards; only interpret an unambiguous single title.
+                        if (not re.search(r"\b(?:and|or)\b|[,\"']", title, re.I)
+                                and title.casefold() not in {"it", "this", "that"}
+                                and (item.item_type != "task" or item.title.casefold() != title.casefold())):
+                            return ToolResult(
+                                tool_name=self.tool_id,
+                                content="The selected task does not match the title in the request.",
+                                success=False,
+                                metadata={"title_mismatch": True},
+                            )
+                        if not re.search(r"\b(?:and|or)\b|[,\"']", title, re.I):
+                            expected_action = "delete" if explicit.group("delete") else "update"
+                            expected_status = {"complete": "done", "completed": "done",
+                                               "in progress": "in_progress"}.get(
+                                (explicit.group("status") or "").lower(),
+                                (explicit.group("status") or "").lower(),
+                            )
+                            extra_changes = any(key in kwargs for key in
+                                                ("title", "item_type", "due_date", "needs_update", "notes"))
+                            if (action != expected_action or (action == "update" and
+                                    (str(kwargs.get("status", "")).lower() != expected_status
+                                     or extra_changes))):
+                                return ToolResult(
+                                    tool_name=self.tool_id,
+                                    content="The proposed change does not match the requested task action.",
+                                    success=False, metadata={"action_mismatch": True},
+                                )
                     if not mentioned_ids and item:
                         quoted_titles = set()
                         for index, match in enumerate(_QUOTED_TITLE.finditer(selection_text)):
