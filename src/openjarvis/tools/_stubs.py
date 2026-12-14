@@ -836,6 +836,30 @@ class ToolExecutor:
             except Exception:
                 logger.warning("Could not save a research checkpoint", exc_info=True)
 
+        # Keep only a minimal, confirmed receipt. This is reporting evidence,
+        # not permission to replay a write whose outcome might be uncertain.
+        if (tool_call.name == "item_store" and result.success
+                and not result.metadata.get("outcome_unknown") and self._request_scope
+                and self._request_attempt_id and self._request_fingerprint):
+            try:
+                from openjarvis.tools.item_store import ItemStore
+                from openjarvis.tools.item_tools import ItemStoreTool
+
+                action = str(params.get("action", "")).lower()
+                payload = json.loads(result.content)
+                if type(tool) is ItemStoreTool and action in {"add", "update", "delete"} and isinstance(payload, dict):
+                    item_id = payload.get("deleted" if action == "delete" else "id")
+                    if isinstance(item_id, str) and (action == "add" or item_id == params.get("id")):
+                        status = payload.get("status", "") if action != "delete" else ""
+                        if isinstance(status, str):
+                            with ItemStore(self._request_journal_path or "") as store:
+                                store.save_chat_action_receipt(
+                                    self._request_scope, self._request_attempt_id,
+                                    self._request_fingerprint, action, item_id, status,
+                                )
+            except Exception:
+                logger.warning("Could not save an item action receipt", exc_info=True)
+
         # Emit end event
         if self._bus:
             result_text = str(result.content)[:10240] if result.content else ""

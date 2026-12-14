@@ -214,6 +214,59 @@ class ItemStore:
                 PRIMARY KEY (request_scope, request_fingerprint, call_fingerprint)
             )"""
         )
+        self._conn.execute(
+            """CREATE TABLE IF NOT EXISTS chat_action_receipts (
+                request_scope TEXT NOT NULL,
+                request_fingerprint TEXT NOT NULL,
+                attempt TEXT NOT NULL,
+                action TEXT NOT NULL,
+                item_id TEXT NOT NULL,
+                status TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                PRIMARY KEY (request_scope, request_fingerprint, action, item_id, status)
+            )"""
+        )
+
+    def save_chat_action_receipt(
+        self, scope: str, attempt: str, request: str, action: str, item_id: str, status: str = "",
+    ) -> bool:
+        """Save a minimal confirmed item outcome without retaining its title or notes."""
+        if (action not in {"add", "update", "delete"}
+                or not re.fullmatch(r"[0-9a-f]{12}", item_id)
+                or status not in {"", *ITEM_STATUSES}):
+            return False
+        now = datetime.now(timezone.utc)
+        try:
+            self._conn.execute("BEGIN IMMEDIATE")
+            self._conn.execute("DELETE FROM chat_action_receipts WHERE expires_at <= ?", (now.isoformat(),))
+            owner = self._conn.execute(
+                "SELECT attempt FROM chat_active_attempts WHERE request_scope = ?", (scope,),
+            ).fetchone()
+            count = self._conn.execute(
+                "SELECT COUNT(*) FROM chat_action_receipts WHERE request_scope = ?", (scope,),
+            ).fetchone()[0]
+            if owner is None or owner[0] != attempt or count >= 32:
+                self._conn.rollback()
+                return False
+            self._conn.execute(
+                "INSERT OR IGNORE INTO chat_action_receipts VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (scope, request, attempt, action, item_id, status, (now + timedelta(hours=24)).isoformat()),
+            )
+            self._conn.commit()
+            return True
+        except Exception:
+            self._conn.rollback()
+            raise
+
+    def get_prior_action_receipts(self, scope: str, attempt: str, request: str) -> list[tuple[str, str, str]]:
+        rows = self._conn.execute(
+            """SELECT r.action, r.item_id, r.status FROM chat_action_receipts AS r
+               JOIN chat_active_attempts AS a ON a.request_scope = r.request_scope
+               WHERE r.request_scope = ? AND r.request_fingerprint = ? AND r.attempt != ?
+                 AND a.attempt = ? AND r.expires_at > ? ORDER BY r.rowid ASC LIMIT 32""",
+            (scope, request, attempt, attempt, datetime.now(timezone.utc).isoformat()),
+        ).fetchall()
+        return [(row[0], row[1], row[2]) for row in rows]
 
     def save_research_checkpoint(
         self, scope: str, attempt: str, request: str, call: str, content: str,
