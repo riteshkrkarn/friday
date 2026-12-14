@@ -54,6 +54,8 @@ uv run --extra server friday serve
 This selects Friday's checked-in configuration for the current PowerShell session. Omit the environment variable to use your existing OpenJarvis configuration instead.
 By default, the API server starts on `http://127.0.0.1:8005` with live request and engine telemetry logs. The active configuration or `--port` can override this.
 
+The checked-in configuration allows streamed agent requests up to 300 seconds. Change `agent_stream_timeout_seconds` under `[server]` in the configuration you use and restart the backend to adjust it. Other configurations default to 120 seconds. The value must be a positive finite number. This controls the total agent-stream deadline; individual tools and providers can have shorter limits.
+
 The desktop app also defaults to port 8005. If that port is occupied, set `FRIDAY_API_PORT` to an unused port before starting the app; its desktop-managed backend will use the same port. If connecting to a separately started backend, start it on that port as well. The value must be between 1 and 65535.
 
 ### 3. Start the Frontend (Dev Mode)

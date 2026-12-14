@@ -184,3 +184,4 @@ db_path = "~/.openjarvis/traces.db"
 host = "127.0.0.1"
 port = 8005
 agent = "native_openhands"
+agent_stream_timeout_seconds = 300 # Overall limit for a streamed agent request.

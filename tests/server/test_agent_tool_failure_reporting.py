@@ -643,9 +643,6 @@ def test_error_after_action_warns_before_retry(tmp_path, monkeypatch, stream):
 
 
 def test_stream_timeout_prevents_later_tool_calls(tmp_path, monkeypatch):
-    from openjarvis.server import routes
-
-    monkeypatch.setattr(routes, "_AGENT_STREAM_TIMEOUT_SECONDS", 0.1)
     started = threading.Event()
     release = threading.Event()
     finished = threading.Event()
@@ -674,6 +671,7 @@ def test_stream_timeout_prevents_later_tool_calls(tmp_path, monkeypatch):
 
     engine.generate.side_effect = delayed_response
     config = JarvisConfig()
+    config.server.agent_stream_timeout_seconds = 0.1
     config.capture.enabled = False
     config.reminders.enabled = False
     config.agent.context_from_memory = False

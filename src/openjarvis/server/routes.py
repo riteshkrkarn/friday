@@ -7,6 +7,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import math
 import os
 import re
 import threading
@@ -651,6 +652,11 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                 trace_store=getattr(request.app.state, "trace_store", None),
                 bus=getattr(request.app.state, "bus", None),
                 memory_service=getattr(request.app.state, "memory_service", None),
+                timeout_seconds=getattr(
+                    getattr(config, "server", None),
+                    "agent_stream_timeout_seconds",
+                    _AGENT_STREAM_TIMEOUT_SECONDS,
+                ),
             )
         return await _handle_stream(
             engine,
@@ -1192,6 +1198,7 @@ async def _handle_agent_stream(
     trace_store=None,
     bus=None,
     memory_service=None,
+    timeout_seconds=None,
 ):
     """Run the configured agent and return its result as an SSE response.
 
@@ -1204,6 +1211,14 @@ async def _handle_agent_stream(
     Requests that explicitly supply OpenAI ``tools`` continue to use
     ``_handle_stream_tools`` so their raw tool-call deltas are preserved.
     """
+    if timeout_seconds is None:
+        timeout_seconds = _AGENT_STREAM_TIMEOUT_SECONDS
+    if (isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float))
+            or not math.isfinite(timeout_seconds) or timeout_seconds <= 0):
+        raise HTTPException(
+            status_code=500,
+            detail="server.agent_stream_timeout_seconds must be a positive finite number",
+        )
     chunk_id = f"chatcmpl-{uuid.uuid4().hex[:12]}"
     cancel_event = threading.Event()
     query_text = ""
@@ -1251,7 +1266,7 @@ async def _handle_agent_stream(
         )
         pending_progress = None
         try:
-            deadline = loop.time() + _AGENT_STREAM_TIMEOUT_SECONDS
+            deadline = loop.time() + timeout_seconds
             while not worker.done():
                 pending_progress = asyncio.create_task(progress.get())
                 done, _ = await asyncio.wait(
@@ -1276,7 +1291,7 @@ async def _handle_agent_stream(
         except asyncio.TimeoutError:
             cancel_event.set()
             worker.cancel()
-            logger.error("[AGENT-STREAM] Timed out after 120s waiting for agent (model=%s)", model)
+            logger.error("[AGENT-STREAM] Timed out after %ss waiting for agent (model=%s)", timeout_seconds, model)
             yield 'event: request_interrupted\ndata: {"reason":"timeout"}\n\n'
             error_chunk = ChatCompletionChunk(
                 id=chunk_id,

@@ -1191,6 +1191,7 @@ class ServerConfig:
     agent: str = "orchestrator"
     model: str = ""
     workers: int = 1
+    agent_stream_timeout_seconds: float = 120.0
     cors_origins: list = field(
         default_factory=lambda: [
             "http://localhost:3000",
