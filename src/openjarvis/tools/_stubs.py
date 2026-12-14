@@ -258,6 +258,7 @@ class ToolExecutor:
         self._request_journal_path: Optional[str] = None
         self._request_fingerprint: Optional[str] = None
         self._session_user_text: Optional[str] = None
+        self._session_prohibited_items: set[tuple[str, str]] = set()
         # Running taint accumulated across this executor's tool calls. Data
         # detected as PII/secret in one tool's output taints every later call,
         # so a sink-policy violation (e.g. secret -> http_request) is caught
@@ -288,6 +289,7 @@ class ToolExecutor:
             self._item_create_confirmed.clear()
             self._duplicate_item_key = None
         self._session_user_text = str(content[-1]) if content else None
+        self._session_prohibited_items = set()
         try:
             from openjarvis.security.taint import TaintSet, auto_detect_taint
 
@@ -445,6 +447,16 @@ class ToolExecutor:
                 ),
                 success=False,
             )
+
+        if tool_call.name == "item_store":
+            action = str(params.get("action", "")).lower()
+            item_id = str(params.get("id", "")).lower()
+            if (action, item_id) in self._session_prohibited_items:
+                return ToolResult(
+                    tool_name=tool_call.name, success=False,
+                    content="An earlier instruction prohibits this item change. Ask before proceeding.",
+                    metadata={"prior_constraint": True},
+                )
 
         builtin_reads = {
             ("think", "openjarvis.tools.think"),

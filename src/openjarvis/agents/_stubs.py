@@ -25,6 +25,17 @@ _BARE_ITEM_REFERENCE = re.compile(
     r"(?:\s+(?:as\s+)?(?:done|complete|completed|open))?[.!?]?\s*$", re.IGNORECASE,
 )
 _ITEM_ID_REFERENCE = re.compile(r"(?<![a-zA-Z0-9])[a-f0-9]{12}(?![a-zA-Z0-9])", re.IGNORECASE)
+_ITEM_CONSTRAINT = re.compile(
+    r"^\s*(?:please\s+)?(?P<neg>do\s+not|don't|never)\s+"
+    r"(?P<action>delete|remove|update|change|mark)\s+"
+    r"(?:(?:item|task|project|hackathon|achievement)\s+)?(?P<id>[a-f0-9]{12})[.!?]*\s*$",
+    re.IGNORECASE,
+)
+_ITEM_CONSTRAINT_OVERRIDE = re.compile(
+    r"^\s*(?:(?:actually|instead|please)\s+)*(?P<action>delete|remove|update|change|mark)\s+"
+    r"(?:(?:item|task|project|hackathon|achievement)\s+)?(?P<id>[a-f0-9]{12})"
+    r"(?:\s+(?:as\s+)?(?:done|complete|completed|open))?[.!?]*\s*$", re.IGNORECASE,
+)
 
 
 @dataclass(slots=True)
@@ -524,6 +535,21 @@ class ToolUsingAgent(BaseAgent):
             executor.begin_session(
                 [message.text for message in messages if message.text]
             )
+            constraints: set[tuple[str, str]] = set()
+            for index, message in enumerate(messages):
+                if message.role != Role.USER:
+                    continue
+                negated = _ITEM_CONSTRAINT.fullmatch(message.text)
+                override = _ITEM_CONSTRAINT_OVERRIDE.fullmatch(message.text)
+                match = negated or override
+                if match:
+                    action = "delete" if match.group("action").lower() in {"delete", "remove"} else "update"
+                    key = (action, match.group("id").lower())
+                    if negated and index < len(messages) - 1:
+                        constraints.add(key)
+                    elif override:
+                        constraints.discard(key)
+            executor._session_prohibited_items = constraints
             # For a bare follow-up, the immediately preceding assistant turn
             # can identify explicit item IDs. Bind them to the current
             # selection context so a model cannot swap in another item.

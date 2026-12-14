@@ -129,6 +129,27 @@ def test_bare_followup_after_multiple_ids_requires_clarification(tmp_path):
         assert store.get_item(first.id).status == "open"
 
 
+def test_prior_item_prohibition_is_preserved_until_explicitly_corrected(tmp_path):
+    from openjarvis.agents._stubs import AgentContext
+    from openjarvis.core.types import Message, Role
+
+    path = str(tmp_path / "items.db")
+    with ItemStore(path) as store:
+        item = store.add_item("Alpha", "task")
+    agent = NativeOpenHandsAgent(MagicMock(), "test-model", tools=[ItemStoreTool(path)])
+    context = AgentContext()
+    context.conversation.add(Message(role=Role.USER, content=f"Do not delete item {item.id}"))
+    context.conversation.add(Message(role=Role.ASSISTANT, content="Understood."))
+    agent._build_messages("Tell me about my other tasks", context)
+    call = ToolCall("delete", "item_store", json.dumps({"action": "delete", "id": item.id}))
+    blocked = agent._executor.execute(call)
+    assert not blocked.success and blocked.metadata["prior_constraint"]
+    with ItemStore(path) as store:
+        assert store.get_item(item.id) is not None
+    agent._build_messages(f"Actually delete item {item.id}", context)
+    assert agent._executor.execute(call).success
+
+
 @pytest.mark.parametrize("action", ["update", "delete"])
 def test_multiple_explicit_ids_require_one_clear_selection(tmp_path, action):
     path = str(tmp_path / "items.db")
