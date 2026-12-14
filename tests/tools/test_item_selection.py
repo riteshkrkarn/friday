@@ -76,6 +76,59 @@ def test_explicit_user_id_cannot_be_swapped_for_another_item(tmp_path, action):
     assert correct.success
 
 
+@pytest.mark.parametrize("select_correct", [False, True])
+def test_bare_followup_keeps_the_previous_assistant_item_id(tmp_path, select_correct):
+    path = str(tmp_path / "items.db")
+    with ItemStore(path) as store:
+        intended = store.add_item("Alpha", "task")
+        other = store.add_item("Beta", "task")
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    selected = intended if select_correct else other
+    engine.generate.side_effect = [
+        {"content": "", "tool_calls": [{"id": "change", "name": "item_store",
+         "arguments": json.dumps({"action": "update", "id": selected.id, "status": "done"})}], "usage": {}},
+        {"content": "Done.", "usage": {}},
+    ]
+    config = JarvisConfig()
+    config.capture.enabled = config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(path)])
+    with TestClient(create_app(engine, "test-model", agent=agent, config=config)) as client:
+        response = client.post("/v1/chat/completions", json={"model": "test-model", "messages": [
+            {"role": "user", "content": "Show me Alpha"},
+            {"role": "assistant", "content": f"Alpha is task {intended.id}."},
+            {"role": "user", "content": "Mark it done"},
+        ]})
+    assert response.status_code == 200
+    with ItemStore(path) as store:
+        assert store.get_item(other.id).status == "open"
+        assert store.get_item(intended.id).status == ("done" if select_correct else "open")
+    if not select_correct:
+        assert "did not match" in response.text
+
+
+def test_bare_followup_after_multiple_ids_requires_clarification(tmp_path):
+    from openjarvis.agents._stubs import AgentContext
+    from openjarvis.core.types import Message, Role
+
+    path = str(tmp_path / "items.db")
+    with ItemStore(path) as store:
+        first = store.add_item("Alpha", "task")
+        second = store.add_item("Beta", "task")
+    agent = NativeOpenHandsAgent(MagicMock(), "test-model", tools=[ItemStoreTool(path)])
+    context = AgentContext()
+    context.conversation.add(Message(role=Role.USER, content="Show the tasks"))
+    context.conversation.add(Message(role=Role.ASSISTANT, content=f"Alpha {first.id}; Beta {second.id}"))
+    agent._build_messages("Mark it done", context)
+    result = agent._executor.execute(ToolCall("change", "item_store", json.dumps({
+        "action": "update", "id": first.id, "status": "done",
+    })))
+    assert not result.success and result.metadata["multiple_explicit_ids"]
+    with ItemStore(path) as store:
+        assert store.get_item(first.id).status == "open"
+
+
 @pytest.mark.parametrize("action", ["update", "delete"])
 def test_multiple_explicit_ids_require_one_clear_selection(tmp_path, action):
     path = str(tmp_path / "items.db")

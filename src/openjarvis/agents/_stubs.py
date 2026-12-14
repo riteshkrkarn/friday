@@ -19,6 +19,12 @@ from openjarvis.core.types import Conversation, Message, Role, ToolResult
 from openjarvis.engine._stubs import InferenceEngine
 
 _ALLOWED_ENGINE_OPTION_KEYS = frozenset({"num_ctx", "num_gpu"})
+_BARE_ITEM_REFERENCE = re.compile(
+    r"^\s*(?:please\s+)?(?:mark|set|update|delete|remove)\s+"
+    r"(?:it|this|that)(?:\s+(?:item|task|project|hackathon|achievement))?"
+    r"(?:\s+(?:as\s+)?(?:done|complete|completed|open))?[.!?]?\s*$", re.IGNORECASE,
+)
+_ITEM_ID_REFERENCE = re.compile(r"(?<![a-zA-Z0-9])[a-f0-9]{12}(?![a-zA-Z0-9])", re.IGNORECASE)
 
 
 @dataclass(slots=True)
@@ -518,6 +524,18 @@ class ToolUsingAgent(BaseAgent):
             executor.begin_session(
                 [message.text for message in messages if message.text]
             )
+            # For a bare follow-up, the immediately preceding assistant turn
+            # can identify explicit item IDs. Bind them to the current
+            # selection context so a model cannot swap in another item.
+            if (len(messages) >= 2 and messages[-1].role == Role.USER
+                    and _BARE_ITEM_REFERENCE.fullmatch(messages[-1].text)
+                    and messages[-2].role == Role.ASSISTANT):
+                ids = {value.lower() for value in _ITEM_ID_REFERENCE.findall(messages[-2].text)}
+                if ids:
+                    # Preserve all candidates: the item tool requires a
+                    # clarification if the preceding answer showed several.
+                    executor._session_user_text = (messages[-1].text + "\nReferenced item IDs: "
+                                                   + ", ".join(sorted(ids)))
 
 
 __all__ = ["AgentContext", "AgentResult", "BaseAgent", "ToolUsingAgent"]
