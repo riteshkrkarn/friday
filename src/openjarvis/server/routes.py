@@ -300,7 +300,9 @@ def _verified_agent_content(result, input_text: str = "") -> str:
     """Do not relay an unverified success claim after a tool reports failure."""
     failures = [item for item in result.tool_results if not item.success]
     if not failures:
-        from openjarvis.tools.item_tools import explicit_multi_task_request, explicit_title_only_task
+        from openjarvis.tools.item_tools import (
+            explicit_multi_named_tasks, explicit_multi_task_request, explicit_title_only_task,
+        )
 
         multi = explicit_multi_task_request(input_text)
         claims_completion = (_GENERIC_COMPLETION.match(result.content or "") or
@@ -319,12 +321,35 @@ def _verified_agent_content(result, input_text: str = "") -> str:
                 try:
                     payload = json.loads(item.content)
                     result_id = payload.get("deleted" if action == "delete" else "id")
-                    if isinstance(result_id, str) and result_id.lower() in expected_ids:
+                    if (isinstance(result_id, str) and result_id.lower() in expected_ids
+                            and (action != "update" or payload.get("status") == status)):
                         confirmed.add(result_id.lower())
                 except (TypeError, ValueError, AttributeError):
                     continue
             if confirmed != expected_ids:
                 return (f"I could confirm {len(confirmed)} of {len(expected_ids)} requested task changes. "
+                        "Please check your tasks before retrying.")
+        named_group = explicit_multi_named_tasks(input_text)
+        if named_group and claims_completion:
+            expected_titles, status = named_group
+            confirmed_titles = set()
+            for item in result.tool_results:
+                args = item.metadata.get("arguments")
+                if (not item.success or item.metadata.get("outcome_unknown")
+                        or item.tool_name != "item_store" or not isinstance(args, dict)
+                        or args.get("action") != "update" or args.get("status") != status):
+                    continue
+                try:
+                    payload = json.loads(item.content)
+                    title = payload.get("title")
+                    if (payload.get("item_type") == "task" and payload.get("status") == status
+                            and isinstance(title, str)
+                            and title.casefold() in expected_titles):
+                        confirmed_titles.add(title.casefold())
+                except (TypeError, ValueError, AttributeError):
+                    continue
+            if confirmed_titles != expected_titles:
+                return (f"I could confirm {len(confirmed_titles)} of {len(expected_titles)} requested task changes. "
                         "Please check your tasks before retrying.")
         counted = None if _COUNTED_UNCERTAIN_INTENT.search(input_text) else _COUNTED_ITEM_REQUEST.search(input_text)
         if counted and (_COUNTED_COMPLETION.search(result.content or "")

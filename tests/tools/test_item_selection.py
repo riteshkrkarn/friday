@@ -183,7 +183,7 @@ def test_partial_multi_task_completion_is_not_claimed_as_done():
     from openjarvis.server.routes import _verified_agent_content
 
     first, second = "a" * 12, "b" * 12
-    receipt = ToolResult("item_store", json.dumps({"id": first}), metadata={
+    receipt = ToolResult("item_store", json.dumps({"id": first, "status": "done"}), metadata={
         "arguments": {"action": "update", "id": first, "status": "done"},
     })
     result = AgentResult(content="Done.", tool_results=[receipt])
@@ -223,6 +223,38 @@ def test_api_reports_only_confirmed_multiple_task_changes(tmp_path, count):
     with ItemStore(path) as store:
         assert store.get_item(first.id).status == "done"
         assert store.get_item(second.id).status == ("done" if count == 2 else "open")
+
+
+@pytest.mark.parametrize("count", [1, 2])
+def test_named_multi_task_request_verifies_each_result(tmp_path, count):
+    path = str(tmp_path / "items.db")
+    with ItemStore(path) as store:
+        first = store.add_item("Alpha", "task")
+        second = store.add_item("Beta", "task")
+        other = store.add_item("Other", "task")
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    calls = [{"id": item.id, "name": "item_store", "arguments": json.dumps({
+        "action": "update", "id": item.id, "status": "done",
+    })} for item in (first, second)[:count]]
+    engine.generate.side_effect = [
+        {"content": "", "tool_calls": calls, "usage": {}},
+        {"content": "Done.", "tool_calls": [], "usage": {}},
+    ]
+    config = JarvisConfig()
+    config.capture.enabled = config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(path)])
+    with TestClient(create_app(engine, "test-model", agent=agent, config=config)) as client:
+        response = client.post("/v1/chat/completions", json={"model": "test-model", "messages": [
+            {"role": "user", "content": 'Mark tasks "Alpha" and "Beta" done'},
+        ]})
+    assert response.status_code == 200
+    assert ("confirm 1 of 2" in response.text) == (count == 1)
+    with ItemStore(path) as store:
+        assert store.get_item(first.id).status == "done"
+        assert store.get_item(second.id).status == ("done" if count == 2 else "open")
+        assert store.get_item(other.id).status == "open"
 
 
 @pytest.mark.parametrize("action,instruction", [

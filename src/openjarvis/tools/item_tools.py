@@ -43,6 +43,11 @@ _EXPLICIT_MULTI_TASK = re.compile(
     r"(?P<delete_ids>[a-f0-9]{12}(?:\s*(?:,|\band\b)\s*[a-f0-9]{12}){1,4}))"
     r"[.!?]*\s*$", re.IGNORECASE,
 )
+_EXPLICIT_MULTI_NAMED = re.compile(
+    r'^\s*(?:please\s+)?mark\s+(?:the\s+|my\s+)?tasks\s+'
+    r'(?P<names>"[^"\n]{1,100}"(?:\s*(?:,|\band\b)\s*"[^"\n]{1,100}"){1,4})'
+    r'\s+(?:as\s+)?(?P<status>done|open|in progress)[.!?]*\s*$', re.IGNORECASE,
+)
 _EXPLICIT_TASK_CAPTURE = re.compile(
     r"^\s*(?:please\s+)?(?:create|add|save)\s+(?:a\s+|my\s+)?task\s+"
     r"(?:called|named)\s+(?P<title>[\w -]{1,100}?)[.!?]*\s*$", re.IGNORECASE,
@@ -72,6 +77,16 @@ def explicit_multi_task_request(text: str) -> tuple[str, set[str], str] | None:
         return None
     status = (match.group("status") or "").lower().replace(" ", "_")
     return ("update" if match.group("mark") else "delete", ids, status)
+
+
+def explicit_multi_named_tasks(text: str) -> tuple[set[str], str] | None:
+    match = _EXPLICIT_MULTI_NAMED.fullmatch(text)
+    if not match:
+        return None
+    names = {name.strip().casefold() for name in re.findall(r'"([^"\n]+)"', match.group("names"))}
+    if len(names) < 2 or "" in names:
+        return None
+    return names, match.group("status").lower().replace(" ", "_")
 
 
 @ToolRegistry.register("item_store")
@@ -231,6 +246,17 @@ class ItemStoreTool(BaseTool):
                             metadata={"selection_mismatch": True},
                         )
                     item = store.get_item(item_id)
+                    named_group = explicit_multi_named_tasks(selection_text)
+                    if item and named_group and not mentioned_ids:
+                        titles, expected_status = named_group
+                        extra_changes = any(key in kwargs for key in
+                                            ("title", "item_type", "due_date", "needs_update", "notes"))
+                        if (item.item_type != "task" or item.title.casefold() not in titles
+                                or action != "update" or str(kwargs.get("status", "")).lower() != expected_status
+                                or extra_changes):
+                            return ToolResult(tool_name=self.tool_id, success=False,
+                                              content="The proposed change does not match the requested tasks.",
+                                              metadata={"action_mismatch": True})
                     if item and multiple and item.item_type != "task":
                         return ToolResult(tool_name=self.tool_id, success=False,
                                           content="The selected item is not a task.",
@@ -279,7 +305,7 @@ class ItemStoreTool(BaseTool):
                             title = (match.group(1) or match.group(2)).strip()
                             if title and store.find_items_with_title(title, limit=1):
                                 quoted_titles.add(title.casefold())
-                        if len(quoted_titles) > 1:
+                        if len(quoted_titles) > 1 and named_group is None:
                             return ToolResult(
                                 tool_name=self.tool_id,
                                 content="The request mentions multiple saved item titles.",
