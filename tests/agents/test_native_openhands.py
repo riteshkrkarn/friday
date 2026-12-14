@@ -497,6 +497,22 @@ class TestNativeOpenHandsAgent:
 
 
 class TestTruncation:
+    def test_old_assistant_prose_is_shortened_without_losing_corrections(self):
+        agent = NativeOpenHandsAgent(MagicMock(), "test-model")
+        messages = [
+            Message(role=Role.SYSTEM, content="Keep instructions"),
+            Message(role=Role.USER, content="Original objective"),
+            Message(role=Role.ASSISTANT, content="Old answer " * 1500),
+            Message(role=Role.USER, content="Correction: do not delete the task"),
+            Message(role=Role.ASSISTANT, content="Which task do you mean?"),
+            Message(role=Role.USER, content="Project Alpha"),
+        ]
+        result = agent._truncate_if_needed(messages, max_prompt_tokens=600, protected_user_text="Project Alpha")
+        assert "[Earlier assistant response truncated" in result[2].text
+        assert result[3].text == "Correction: do not delete the task"
+        assert result[4].text == "Which task do you mean?"
+        assert result[5].text == "Project Alpha"
+
     def test_old_tool_output_is_trimmed_before_user_instructions(self):
         engine = MagicMock()
         engine.engine_id = "mock"

@@ -158,6 +158,27 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         estimated_tokens = estimate_prompt_tokens(messages)
         if estimated_tokens <= max_prompt_tokens:
             return messages
+        # Older assistant prose can be large, but user corrections and tool
+        # call metadata must remain intact. Never compress the latest assistant
+        # answer: it may contain the question the user is answering now.
+        assistant_indexes = [
+            i for i, message in enumerate(messages)
+            if message.role == Role.ASSISTANT and not message.tool_calls
+        ]
+        for index in assistant_indexes[:-1]:
+            message = messages[index]
+            if len(message.text) <= 512:
+                continue
+            excess_chars = max(0, estimate_prompt_tokens(messages) - max_prompt_tokens) * 4
+            if not excess_chars:
+                break
+            marker = "\n[Earlier assistant response truncated to fit context window]"
+            keep = max(512, len(message.text) - excess_chars - len(marker))
+            if keep + len(marker) < len(message.text):
+                messages[index] = replace(message, content=message.text[:keep] + marker)
+        estimated_tokens = estimate_prompt_tokens(messages)
+        if estimated_tokens <= max_prompt_tokens:
+            return messages
         # Find the last user message and truncate its content
         for i in range(len(messages) - 1, -1, -1):
             if messages[i].role == Role.USER:
