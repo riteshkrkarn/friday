@@ -809,6 +809,7 @@ class ToolExecutor:
         if (checkpoint_key and result.success and not result.metadata.get("deduplicated")
                 and not result.metadata.get("outcome_unknown")
                 and not result.metadata.get("injection_flagged")
+                and not result.metadata.get("_taint")
                 and not (cancel_event is not None and cancel_event.is_set())):
             try:
                 from openjarvis.tools.item_store import ItemStore

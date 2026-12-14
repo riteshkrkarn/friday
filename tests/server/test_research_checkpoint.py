@@ -107,6 +107,28 @@ def test_failed_web_lookup_is_not_cached(tmp_path, monkeypatch):
     assert len(calls) == 2
 
 
+def test_sensitive_web_result_is_not_persisted_for_retry(tmp_path, monkeypatch):
+    path = str(tmp_path / "items.db")
+    calls = []
+
+    def search(self, **kwargs):
+        calls.append(kwargs["query"])
+        return ToolResult(tool_name="web_search", content="Contact student@example.test")
+
+    monkeypatch.setattr(WebSearchTool, "execute", search)
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.return_value = {"content": "Read it.", "tool_calls": [], "usage": {}}
+    request = {"model": "test-model", "request_id": "sensitive-search",
+               "messages": [{"role": "user", "content": "Read https://example.com/event"}]}
+    with TestClient(_app(path, engine, 5)) as client:
+        assert client.post("/v1/chat/completions", json=request).status_code == 200
+        assert client.post("/v1/chat/completions", json=request).status_code == 200
+    assert len(calls) == 2
+    with ItemStore(path) as store:
+        assert store._conn.execute("SELECT COUNT(*) FROM chat_research_checkpoints").fetchone()[0] == 0
+
+
 def test_provider_failure_shows_completed_research_without_leaking_flagged_source(tmp_path, monkeypatch):
     path = str(tmp_path / "items.db")
     result = ToolResult(tool_name="web_search", content="Synthetic public finding")
