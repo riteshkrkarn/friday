@@ -253,6 +253,7 @@ def _research_excerpts(tool_results) -> str:
     excerpts = []
     for item in tool_results:
         if (item.tool_name != "web_search" or not item.success
+                or not item.metadata.get("_verified_web_source")
                 or item.metadata.get("outcome_unknown")
                 or item.metadata.get("injection_flagged") or not item.content):
             continue
@@ -1292,7 +1293,8 @@ async def _handle_agent_stream(
                 loop.call_soon_threadsafe(progress.put_nowait, (event, data))
 
         def publish_research(result) -> None:
-            if (result.success and result.content and not result.metadata.get("outcome_unknown")
+            if (result.success and result.content and result.metadata.get("_verified_web_source")
+                    and not result.metadata.get("outcome_unknown")
                     and not result.metadata.get("injection_flagged") and not cancel_event.is_set()):
                 def record() -> None:
                     if len(completed_research) < 2:
