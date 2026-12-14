@@ -300,6 +300,32 @@ def _verified_agent_content(result, input_text: str = "") -> str:
     """Do not relay an unverified success claim after a tool reports failure."""
     failures = [item for item in result.tool_results if not item.success]
     if not failures:
+        from openjarvis.tools.item_tools import explicit_multi_task_request
+
+        multi = explicit_multi_task_request(input_text)
+        claims_completion = (_GENERIC_COMPLETION.match(result.content or "") or
+                             re.search(r"\b(?:updated|changed|marked|completed|deleted|removed)\b",
+                                       result.content or "", re.I))
+        if multi and claims_completion:
+            action, expected_ids, status = multi
+            confirmed = set()
+            for item in result.tool_results:
+                args = item.metadata.get("arguments")
+                if (not item.success or item.metadata.get("outcome_unknown")
+                        or item.tool_name != "item_store" or not isinstance(args, dict)
+                        or args.get("action") != action
+                        or (action == "update" and args.get("status") != status)):
+                    continue
+                try:
+                    payload = json.loads(item.content)
+                    result_id = payload.get("deleted" if action == "delete" else "id")
+                    if isinstance(result_id, str) and result_id.lower() in expected_ids:
+                        confirmed.add(result_id.lower())
+                except (TypeError, ValueError, AttributeError):
+                    continue
+            if confirmed != expected_ids:
+                return (f"I could confirm {len(confirmed)} of {len(expected_ids)} requested task changes. "
+                        "Please check your tasks before retrying.")
         counted = None if _COUNTED_UNCERTAIN_INTENT.search(input_text) else _COUNTED_ITEM_REQUEST.search(input_text)
         if counted and (_COUNTED_COMPLETION.search(result.content or "")
                         or _ITEM_CREATE_CLAIM.search(result.content or "")):

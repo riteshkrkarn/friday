@@ -35,6 +35,27 @@ _EXPLICIT_SINGLE_TASK = re.compile(
     r"|(?P<delete>delete|remove|erase)\s+(?:the\s+|my\s+)?task\s+(?P<delete_title>.+?)"
     r")[.!?]*\s*$", re.IGNORECASE,
 )
+_EXPLICIT_MULTI_TASK = re.compile(
+    r"^\s*(?:please\s+)?(?:(?P<mark>mark)\s+(?:the\s+|my\s+)?tasks\s+"
+    r"(?P<mark_ids>[a-f0-9]{12}(?:\s*(?:,|\band\b)\s*[a-f0-9]{12}){1,4})"
+    r"\s+(?:as\s+)?(?P<status>done|open|in progress)"
+    r"|(?P<delete>delete|remove)\s+(?:the\s+|my\s+)?tasks\s+"
+    r"(?P<delete_ids>[a-f0-9]{12}(?:\s*(?:,|\band\b)\s*[a-f0-9]{12}){1,4}))"
+    r"[.!?]*\s*$", re.IGNORECASE,
+)
+
+
+def explicit_multi_task_request(text: str) -> tuple[str, set[str], str] | None:
+    """Recognize only a complete, affirmative action on explicit task IDs."""
+    match = _EXPLICIT_MULTI_TASK.fullmatch(text)
+    if not match:
+        return None
+    ids_text = match.group("mark_ids") or match.group("delete_ids")
+    ids = {value.lower() for value in re.findall(r"[a-f0-9]{12}", ids_text, re.I)}
+    if len(ids) < 2:
+        return None
+    status = (match.group("status") or "").lower().replace(" ", "_")
+    return ("update" if match.group("mark") else "delete", ids, status)
 
 
 @ToolRegistry.register("item_store")
@@ -153,13 +174,26 @@ class ItemStoreTool(BaseTool):
                         re.IGNORECASE,
                     ))
                     mentioned_ids = {value.lower() for value in mentioned_ids}
+                    multiple = explicit_multi_task_request(selection_text)
                     if len(mentioned_ids) > 1:
-                        return ToolResult(
-                            tool_name=self.tool_id,
-                            content="The request mentions multiple item IDs. Ask the user to select one.",
-                            success=False,
-                            metadata={"multiple_explicit_ids": True},
-                        )
+                        if multiple is None:
+                            return ToolResult(
+                                tool_name=self.tool_id,
+                                content="The request mentions multiple item IDs. Ask the user to select one.",
+                                success=False,
+                                metadata={"multiple_explicit_ids": True},
+                            )
+                        expected_action, expected_ids, expected_status = multiple
+                        extra_changes = any(key in kwargs for key in
+                                            ("title", "item_type", "due_date", "needs_update", "notes"))
+                        if (item_id.lower() not in expected_ids or action != expected_action
+                                or (action == "update" and
+                                    (str(kwargs.get("status", "")).lower() != expected_status or extra_changes))):
+                            return ToolResult(
+                                tool_name=self.tool_id, success=False,
+                                content="The proposed change does not match the requested tasks.",
+                                metadata={"action_mismatch": True},
+                            )
                     if len(mentioned_ids) == 1 and item_id.lower() not in mentioned_ids:
                         return ToolResult(
                             tool_name=self.tool_id,
@@ -168,6 +202,10 @@ class ItemStoreTool(BaseTool):
                             metadata={"selection_mismatch": True},
                         )
                     item = store.get_item(item_id)
+                    if item and multiple and item.item_type != "task":
+                        return ToolResult(tool_name=self.tool_id, success=False,
+                                          content="The selected item is not a task.",
+                                          metadata={"action_mismatch": True})
                     explicit = _EXPLICIT_SINGLE_TASK.fullmatch(selection_text)
                     if item and explicit and not mentioned_ids:
                         title = (explicit.group("change_title") or explicit.group("delete_title")).strip()

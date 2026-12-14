@@ -100,6 +100,78 @@ def test_multiple_explicit_ids_require_one_clear_selection(tmp_path, action):
     assert result.success
 
 
+def test_explicit_multiple_task_ids_allow_only_requested_changes(tmp_path):
+    path = str(tmp_path / "items.db")
+    with ItemStore(path) as store:
+        first = store.add_item("First", "task")
+        second = store.add_item("Second", "task")
+        other = store.add_item("Other", "task")
+    executor = ToolExecutor([ItemStoreTool(path)])
+    instruction = f"Mark tasks {first.id} and {second.id} done"
+    executor.begin_session([instruction])
+    for item in (first, second):
+        result = executor.execute(ToolCall(item.id, "item_store", json.dumps({
+            "action": "update", "id": item.id, "status": "done",
+        })))
+        assert result.success
+    wrong = executor.execute(ToolCall("wrong", "item_store", json.dumps({
+        "action": "update", "id": other.id, "status": "done",
+    })))
+    assert not wrong.success and wrong.metadata["action_mismatch"]
+    with ItemStore(path) as store:
+        assert store.get_item(first.id).status == "done"
+        assert store.get_item(second.id).status == "done"
+        assert store.get_item(other.id).status == "open"
+
+
+def test_partial_multi_task_completion_is_not_claimed_as_done():
+    from openjarvis.agents._stubs import AgentResult
+    from openjarvis.core.types import ToolResult
+    from openjarvis.server.routes import _verified_agent_content
+
+    first, second = "a" * 12, "b" * 12
+    receipt = ToolResult("item_store", json.dumps({"id": first}), metadata={
+        "arguments": {"action": "update", "id": first, "status": "done"},
+    })
+    result = AgentResult(content="Done.", tool_results=[receipt])
+    answer = _verified_agent_content(result, f"Mark tasks {first} and {second} done")
+    assert "confirm 1 of 2" in answer
+
+
+@pytest.mark.parametrize("count", [1, 2])
+def test_api_reports_only_confirmed_multiple_task_changes(tmp_path, count):
+    path = str(tmp_path / "items.db")
+    with ItemStore(path) as store:
+        first = store.add_item("First", "task")
+        second = store.add_item("Second", "task")
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    calls = [{"id": item.id, "name": "item_store", "arguments": json.dumps({
+        "action": "update", "id": item.id, "status": "done",
+    })} for item in (first, second)[:count]]
+    engine.generate.side_effect = [
+        {"content": "", "tool_calls": calls, "usage": {}},
+        {"content": "Done.", "tool_calls": [], "usage": {}},
+    ]
+    config = JarvisConfig()
+    config.capture.enabled = config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(path)])
+    with TestClient(create_app(engine, "test-model", agent=agent, config=config)) as client:
+        response = client.post("/v1/chat/completions", json={
+            "model": "test-model", "messages": [{"role": "user",
+             "content": f"Mark tasks {first.id} and {second.id} done"}],
+        })
+    assert response.status_code == 200
+    if count == 1:
+        assert "confirm 1 of 2" in response.text
+    else:
+        assert "Done." in response.text
+    with ItemStore(path) as store:
+        assert store.get_item(first.id).status == "done"
+        assert store.get_item(second.id).status == ("done" if count == 2 else "open")
+
+
 @pytest.mark.parametrize("action,instruction", [
     ("delete", "Do not delete item {id}"),
     ("delete", "Never remove item {id}"),
