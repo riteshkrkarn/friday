@@ -37,6 +37,33 @@ def test_explicit_open_task_lookup_uses_tool_without_model(tmp_path, stream):
     engine.generate.assert_not_called()
 
 
+@pytest.mark.parametrize("query,expected,excluded", [
+    ("Show my tasks", ("Open task", "Done task"), ("Project",)),
+    ("List my open tasks", ("Open task",), ("Done task", "Project")),
+    ("Show completed tasks", ("Done task",), ("Open task", "Project")),
+])
+def test_common_first_turn_task_filters_are_direct(tmp_path, query, expected, excluded):
+    path = str(tmp_path / "items.db")
+    with ItemStore(path) as store:
+        store.add_item("Open task", "task")
+        store.add_item("Done task", "task", status="done")
+        store.add_item("Project", "project")
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    config = JarvisConfig()
+    config.capture.enabled = config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(path)])
+    with TestClient(create_app(engine, "test-model", agent=agent, config=config)) as client:
+        response = client.post("/v1/chat/completions", json={
+            "model": "test-model", "messages": [{"role": "user", "content": query}],
+        })
+    assert response.status_code == 200
+    assert all(value in response.text for value in expected)
+    assert all(value not in response.text for value in excluded)
+    engine.generate.assert_not_called()
+
+
 @pytest.mark.parametrize("prior", [
     [{"role": "system", "content": "Answer in French."}],
     [{"role": "user", "content": "Answer in French."},

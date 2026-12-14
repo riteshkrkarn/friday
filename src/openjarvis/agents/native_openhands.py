@@ -374,19 +374,26 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         # Only the server can grant this fast path, and only when it knows
         # there was no caller or memory context to interpret. Custom agent
         # prompts also retain the ordinary model-driven behavior.
+        lookup = re.fullmatch(
+            r"\s*(?:please\s+)?(?:list|show)(?:\s+me)?\s+(?:my\s+)?"
+            r"(?:(?P<prefix>open|done|completed|in progress|archived|all)\s+)?tasks"
+            r"(?:\s+with\s+status\s+(?P<suffix>open|done|in progress|archived))?[.!?]*\s*",
+            input, re.IGNORECASE,
+        )
         if (context and context.metadata.get("direct_lookup_allowed")
                 and self._prompt_builder is None
                 and not load_system_prompt_override("native_openhands")
-                and re.fullmatch(
-                    r"\s*(?:please\s+)?(?:list|show)(?:\s+me)?\s+(?:my\s+)?"
-                    r"tasks\s+with\s+status\s+open[.!?]*\s*", input, re.IGNORECASE,
-                )):
+                and lookup and not (lookup.group("prefix") and lookup.group("suffix"))):
             from openjarvis.tools.item_tools import ItemStoreTool
 
             if type(self._executor._tools.get("item_store")) is ItemStoreTool:
+                selected = (lookup.group("prefix") or lookup.group("suffix") or "all").lower()
+                status = {"completed": "done", "in progress": "in_progress", "all": None}.get(selected, selected)
+                args = {"action": "list", "item_type": "task", "limit": 100}
+                if status is not None:
+                    args["status"] = status
                 result = self._executor.execute(ToolCall(
-                    id="direct_open_tasks", name="item_store",
-                    arguments=_json.dumps({"action": "list", "item_type": "task", "status": "open", "limit": 100}),
+                    id="direct_tasks", name="item_store", arguments=_json.dumps(args),
                 ))
                 if result.success:
                     try:
@@ -398,9 +405,13 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                             title = re.sub(r"[\x00-\x1f\x7f]+", " ", str(item["title"])).strip()
                             due = item.get("due_date")
                             due = re.sub(r"[\x00-\x1f\x7f]+", " ", str(due))[:50] if due else ""
-                            lines.append("    - " + title[:500] + (f" (due {due})" if due else ""))
-                        content = ("Tasks with status open:\n\n" + "\n".join(lines)
-                                   if lines else "There are no tasks with status open.")
+                            label = str(item.get("status", "")) if status is None else ""
+                            label = re.sub(r"[\x00-\x1f\x7f]+", " ", label)[:40]
+                            suffix = (f" [{label}]" if label else "") + (f" (due {due})" if due else "")
+                            lines.append("    - " + title[:500] + suffix)
+                        description = "tasks" if status is None else f"tasks with status {status}"
+                        content = (f"Your {description}:\n\n" + "\n".join(lines)
+                                   if lines else f"There are no {description}.")
                         if len(items) == 100:
                             content += "\n\nShowing the first 100 tasks."
                     except (ValueError, TypeError, KeyError):
