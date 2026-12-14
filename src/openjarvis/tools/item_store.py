@@ -297,10 +297,12 @@ class ItemStore:
         try:
             self._conn.execute("BEGIN IMMEDIATE")
             owner = self._conn.execute(
-                "SELECT first_attempt FROM chat_item_request_attempts WHERE request_scope = ?",
+                """SELECT a.first_attempt, b.attempt FROM chat_item_request_attempts AS a
+                   LEFT JOIN chat_active_attempts AS b ON b.request_scope = a.request_scope
+                   WHERE a.request_scope = ?""",
                 (request_scope,),
             ).fetchone()
-            if owner is None or owner[0] != attempt:
+            if owner is None or owner[0] != attempt or (owner[1] is not None and owner[1] != attempt):
                 self._conn.rollback()
                 return False
             self._conn.execute(
@@ -413,7 +415,9 @@ class ItemStore:
                 previous = next((row for row in matches if row), None)
                 if request_scope and request_attempt:
                     owner = self._conn.execute(
-                        "SELECT first_attempt FROM chat_item_request_attempts WHERE request_scope = ?",
+                        """SELECT a.first_attempt, b.attempt FROM chat_item_request_attempts AS a
+                           LEFT JOIN chat_active_attempts AS b ON b.request_scope = a.request_scope
+                           WHERE a.request_scope = ?""",
                         (request_scope,),
                     ).fetchone()
                     if owner is None:
@@ -421,7 +425,8 @@ class ItemStore:
                             "INSERT INTO chat_item_request_attempts (request_scope, first_attempt) VALUES (?, ?)",
                             (request_scope, request_attempt),
                         )
-                    elif owner[0] != request_attempt and previous is None:
+                    elif (previous is None and (owner[0] != request_attempt
+                            or (owner[1] is not None and owner[1] != request_attempt))):
                         raise IdempotencyConflict("New item creation is not allowed during a retry")
                 if previous:
                     if any(row and (row[0] != fingerprint or row[1] != previous[1]) for row in matches):

@@ -37,6 +37,7 @@ The milestone is complete for the implemented agent-chat and personal-item proto
 - [x] Once an item creation has been recorded for a request, prevent a later attempt from introducing additional item creations; report that the new action was not performed.
 - [x] On keyed agent-chat retries, block action tools whose prior outcomes cannot be verified; permit selected built-in reads and protected item creation. Report blocked work to the user.
 - [x] Allow a replacement attempt to proceed if no action was recorded, while preventing an older attempt from starting an action after ownership changes.
+- [x] Prevent a superseded attempt from starting further writes after a retry is registered, including when an earlier action was already recorded. A retry can still reuse a verified prior item save.
 - [x] Require a recognized, bounded request for identical item duplicates before accepting the model's duplicate flag; limit it to the requested item category and one identical-item group per request. Other phrasing may require clarification or separate requests.
 - [x] Protect recovery of older browser-only items with stable operation keys, and warn when a Today-page change may have completed despite a lost response.
 - [x] Support keyed text-capture retries and deduplicate redelivered capture messages when a stable channel, conversation and message ID are available. A repeated message may still receive another confirmation.

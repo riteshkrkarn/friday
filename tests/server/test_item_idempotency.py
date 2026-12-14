@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from openjarvis.server import item_routes
-from openjarvis.tools.item_store import IdempotencyResultGone, ItemStore
+from openjarvis.tools.item_store import IdempotencyConflict, IdempotencyResultGone, ItemStore
 
 
 def test_retries_survive_reopen_and_reject_changed_payload(tmp_path, monkeypatch):
@@ -78,6 +78,30 @@ def test_replacement_attempt_blocks_old_attempt_before_action(tmp_path):
         assert store.mark_chat_action("scope", "first") is False
         assert store.mark_chat_action("scope", "replacement") is True
         assert store.begin_chat_attempt("scope", "another") is True
+
+
+def test_superseded_attempt_cannot_start_another_action_after_a_retry(tmp_path):
+    path = str(tmp_path / "items.db")
+    with ItemStore(path) as store:
+        store.begin_chat_attempt("scope", "first")
+        assert store.mark_chat_action("scope", "first")
+        saved = store.add_item(
+            "First", "task", idempotency_key="first-key",
+            request_scope="scope", request_attempt="first",
+        )
+        assert store.begin_chat_attempt("scope", "retry") is True
+        assert not store.mark_chat_action("scope", "first")
+        with pytest.raises(IdempotencyConflict):
+            store.add_item(
+                "Second", "task", idempotency_key="second-key",
+                request_scope="scope", request_attempt="first",
+            )
+        reused = store.add_item(
+            "First", "task", idempotency_key="first-key",
+            request_scope="scope", request_attempt="retry",
+        )
+        assert reused.id == saved.id
+        assert [item.title for item in store.list_items()] == ["First"]
 
 
 def test_retry_of_deleted_item_does_not_create_it_again(tmp_path):
