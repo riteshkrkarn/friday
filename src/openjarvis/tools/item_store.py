@@ -253,6 +253,18 @@ class ItemStore:
         ).fetchone()
         return row[0] if row else None
 
+    def get_prior_research_excerpts(self, scope: str, attempt: str, request: str) -> list[str]:
+        """Return a few eligible findings for reporting if a retry fails early."""
+        rows = self._conn.execute(
+            """SELECT c.content FROM chat_research_checkpoints AS c
+               JOIN chat_active_attempts AS a ON a.request_scope = c.request_scope
+               WHERE c.request_scope = ? AND c.request_fingerprint = ?
+                 AND c.attempt != ? AND a.attempt = ? AND c.expires_at > ?
+               ORDER BY c.rowid ASC LIMIT 2""",
+            (scope, request, attempt, attempt, datetime.now(timezone.utc).isoformat()),
+        ).fetchall()
+        return [row[0] for row in rows]
+
     def begin_chat_attempt(self, request_scope: str, attempt: str) -> bool:
         """Record the first attempt atomically; return whether this is a retry."""
         try:

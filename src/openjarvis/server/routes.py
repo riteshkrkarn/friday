@@ -1186,6 +1186,23 @@ def _handle_agent(
                     {"model": model, "messages": [message.model_dump() for message in req.messages]},
                     sort_keys=True, ensure_ascii=False,
                 ).encode("utf-8")).hexdigest()
+                # Keep earlier verified web findings available to the stream's
+                # error response even if this attempt fails before tool replay.
+                if research_callback and scope and attempt_id:
+                    try:
+                        from openjarvis.core.types import ToolResult
+
+                        with ItemStore(db_path or "") as store:
+                            prior = store.get_prior_research_excerpts(
+                                scope, attempt_id, executor._request_fingerprint,
+                            )
+                        for content in prior:
+                            research_callback(ToolResult(
+                                tool_name="web_search", content=content,
+                                metadata={"_verified_web_source": True},
+                            ))
+                    except Exception:
+                        logger.warning("Could not load prior research excerpts", exc_info=True)
         has_max_tokens = hasattr(agent, "_max_tokens")
         has_temperature = hasattr(agent, "_temperature")
         original_max_tokens = getattr(agent, "_max_tokens", None)

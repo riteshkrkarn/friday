@@ -80,12 +80,47 @@ def test_checkpoint_requires_current_attempt_and_expires(tmp_path):
         assert store.get_research_checkpoint("scope", "first", "request", "call") is None
         store.begin_chat_attempt("scope", "second")
         assert store.get_research_checkpoint("scope", "second", "request", "call") == "finding"
+        assert store.get_prior_research_excerpts("scope", "second", "request") == ["finding"]
+        assert store.get_prior_research_excerpts("scope", "first", "request") == []
+        assert store.get_prior_research_excerpts("scope", "second", "different") == []
         assert store.get_research_checkpoint("scope", "second", "different", "call") is None
         assert not store.save_research_checkpoint("scope", "first", "request", "other", "stale")
         assert not store.save_research_checkpoint("scope", "second", "request", "large", "x" * 32_001)
         store._conn.execute("UPDATE chat_research_checkpoints SET expires_at = ?", ("2000-01-01",))
         store._conn.commit()
         assert store.get_research_checkpoint("scope", "second", "request", "call") is None
+        assert store.get_prior_research_excerpts("scope", "second", "request") == []
+
+
+def test_retry_failure_reports_prior_research_before_any_tool_call(tmp_path, monkeypatch):
+    path = str(tmp_path / "items.db")
+    searches = []
+
+    def search(self, **kwargs):
+        searches.append(kwargs["query"])
+        return ToolResult(tool_name="web_search", content="Synthetic conference finding.")
+
+    monkeypatch.setattr(WebSearchTool, "execute", search)
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.side_effect = [
+        {"content": "", "tool_calls": [{"id": "lookup", "name": "web_search",
+          "arguments": json.dumps({"query": "conference"})}], "usage": {}},
+        RuntimeError("first provider failure"),
+    ]
+    request = {"model": "test-model", "stream": True, "request_id": "prior-findings",
+               "messages": [{"role": "user", "content": "Research the conference"}]}
+    with TestClient(_app(path, engine, 5)) as client:
+        first = client.post("/v1/chat/completions", json=request)
+        assert "Synthetic conference finding." in first.text
+    replacement = MagicMock()
+    replacement.engine_id = "mock"
+    replacement.generate.side_effect = RuntimeError("provider unavailable")
+    with TestClient(_app(path, replacement, 5)) as client:
+        retry = client.post("/v1/chat/completions", json=request)
+        assert "Synthetic conference finding." in retry.text
+        assert "unverified source content" in retry.text
+    assert searches == ["conference"]
 
 
 def test_only_latest_retry_can_read_after_a_recorded_action(tmp_path):
