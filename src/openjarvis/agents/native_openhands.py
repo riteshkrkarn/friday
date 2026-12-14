@@ -177,7 +177,13 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             marker = "\n[Earlier assistant response truncated to fit context window]"
             keep = max(512, len(message.text) - excess_chars - len(marker))
             if keep + len(marker) < len(message.text):
-                messages[index] = replace(message, content=message.text[:keep] + marker)
+                # Keep the opening context and closing conclusion. Decisions
+                # and questions often appear at the end of a long response.
+                head = keep // 2
+                tail = keep - head
+                messages[index] = replace(
+                    message, content=message.text[:head] + marker + "\n" + message.text[-tail:],
+                )
         estimated_tokens = estimate_prompt_tokens(messages)
         if estimated_tokens <= max_prompt_tokens:
             return messages

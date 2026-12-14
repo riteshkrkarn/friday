@@ -502,13 +502,15 @@ class TestTruncation:
         messages = [
             Message(role=Role.SYSTEM, content="Keep instructions"),
             Message(role=Role.USER, content="Original objective"),
-            Message(role=Role.ASSISTANT, content="Old answer " * 1500),
+            Message(role=Role.ASSISTANT, content="Opening context. " + "Old answer " * 1500 + " Closing decision."),
             Message(role=Role.USER, content="Correction: do not delete the task"),
             Message(role=Role.ASSISTANT, content="Which task do you mean?"),
             Message(role=Role.USER, content="Project Alpha"),
         ]
         result = agent._truncate_if_needed(messages, max_prompt_tokens=600, protected_user_text="Project Alpha")
         assert "[Earlier assistant response truncated" in result[2].text
+        assert result[2].text.startswith("Opening context.")
+        assert result[2].text.endswith("Closing decision.")
         assert result[3].text == "Correction: do not delete the task"
         assert result[4].text == "Which task do you mean?"
         assert result[5].text == "Project Alpha"
