@@ -497,6 +497,28 @@ class TestNativeOpenHandsAgent:
 
 
 class TestTruncation:
+    def test_old_tool_output_is_trimmed_before_user_instructions(self):
+        engine = MagicMock()
+        engine.engine_id = "mock"
+        agent = NativeOpenHandsAgent(engine, "test-model")
+        request = "Summarize the article. Do not make any changes."
+        original = [
+            Message(role=Role.SYSTEM, content="System instructions"),
+            Message(role=Role.USER, content=request),
+            Message(role=Role.ASSISTANT, content="", tool_calls=[
+                ToolCall(id="read-1", name="web_search", arguments="{}"),
+            ]),
+            Message(role=Role.TOOL, content="old source " * 1200, tool_call_id="read-1"),
+        ]
+
+        result = agent._truncate_if_needed(original, max_prompt_tokens=600, protected_user_text=request)
+
+        assert result[0].content == "System instructions"
+        assert result[1].content == request
+        assert result[2].tool_calls[0].id == result[3].tool_call_id == "read-1"
+        assert "[Tool output truncated to fit context window]" in result[3].content
+        assert len(result[3].content) < 4000
+
     def test_agent_preserves_complete_long_request_and_prior_context(self):
         engine = MagicMock()
         engine.engine_id = "mock"
@@ -631,7 +653,7 @@ class TestUrlExpansion:
         assert any(message.role == Role.USER and message.content == request for message in sent)
         assert any("Earlier context" in message.text for message in sent)
         assert sent[-1].role == Role.TOOL
-        assert "[Output truncated]" in sent[-1].content
+        assert "[Tool output truncated to fit context window]" in sent[-1].content
 
     def test_url_expansion_failure_returns_false(self, monkeypatch):
         import httpx

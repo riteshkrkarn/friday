@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json as _json
 import re
+from dataclasses import replace
 from typing import Any, List, Optional
 
 from openjarvis.agents._stubs import AgentContext, AgentResult, ToolUsingAgent
@@ -138,6 +139,22 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         protected_user_text: Optional[str] = None,
     ) -> list[Message]:
         """Truncate messages if estimated token count exceeds limit."""
+        estimated_tokens = estimate_prompt_tokens(messages)
+        if estimated_tokens <= max_prompt_tokens:
+            return messages
+        # Reduce older tool output first, while retaining tool-call pairing and
+        # all user and system messages. A marker tells the model the source is
+        # incomplete. Short and more recent results are left alone when possible.
+        for index, message in enumerate(messages):
+            if message.role != Role.TOOL or len(message.text) <= 512:
+                continue
+            excess_chars = max(0, estimate_prompt_tokens(messages) - max_prompt_tokens) * 4
+            if not excess_chars:
+                break
+            marker = "\n[Tool output truncated to fit context window]"
+            keep = max(512, len(message.text) - excess_chars - len(marker))
+            if keep + len(marker) < len(message.text):
+                messages[index] = replace(message, content=message.text[:keep] + marker)
         estimated_tokens = estimate_prompt_tokens(messages)
         if estimated_tokens <= max_prompt_tokens:
             return messages
