@@ -497,6 +497,20 @@ class TestNativeOpenHandsAgent:
 
 
 class TestTruncation:
+    def test_large_most_recent_assistant_reply_keeps_its_final_question(self):
+        agent = NativeOpenHandsAgent(MagicMock(), "test-model")
+        current = "Use the second option."
+        messages = [
+            Message(role=Role.SYSTEM, content="Keep instructions"),
+            Message(role=Role.USER, content="Compare the two options."),
+            Message(role=Role.ASSISTANT, content="Option details " * 1500 + " Which should I use?"),
+            Message(role=Role.USER, content=current),
+        ]
+        result = agent._truncate_if_needed(messages, max_prompt_tokens=600, protected_user_text=current)
+        assert "[Earlier assistant response truncated" in result[2].text
+        assert result[2].text.endswith("Which should I use?")
+        assert result[3].text == current
+
     def test_correction_and_current_objective_survive_long_context(self):
         engine = MagicMock()
         engine.engine_id = "mock"

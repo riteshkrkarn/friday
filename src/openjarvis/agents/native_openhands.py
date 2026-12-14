@@ -165,14 +165,14 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         estimated_tokens = estimate_prompt_tokens(messages)
         if estimated_tokens <= max_prompt_tokens:
             return messages
-        # Older assistant prose can be large, but user corrections and tool
-        # call metadata must remain intact. Never compress the latest assistant
-        # answer: it may contain the question the user is answering now.
+        # Assistant prose can be large, but user corrections and tool-call
+        # metadata must remain intact. Reduce older responses first; if the
+        # latest one is itself too large, retain both its beginning and end.
         assistant_indexes = [
             i for i, message in enumerate(messages)
             if message.role == Role.ASSISTANT and not message.tool_calls
         ]
-        for index in assistant_indexes[:-1]:
+        for index in assistant_indexes:
             message = messages[index]
             if len(message.text) <= 512:
                 continue
