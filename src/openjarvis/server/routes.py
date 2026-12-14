@@ -248,6 +248,26 @@ def _count_confirmed_creations(tool_results, item_type: str) -> int:
     return len(ids)
 
 
+def _research_excerpts(tool_results) -> str:
+    """Render bounded external results as inert, explicitly unverified text."""
+    excerpts = []
+    for item in tool_results:
+        if (item.tool_name != "web_search" or not item.success
+                or item.metadata.get("outcome_unknown")
+                or item.metadata.get("injection_flagged") or not item.content):
+            continue
+        content = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", item.content)
+        excerpt = content[:1200].strip()
+        if not excerpt:
+            continue
+        if len(content) > 1200:
+            excerpt += "\n[Excerpt truncated]"
+        excerpts.append("\n".join("    " + line for line in excerpt.splitlines()))
+        if len(excerpts) == 2:
+            break
+    return "\n\n".join(excerpts)
+
+
 def _verified_agent_content(result, input_text: str = "") -> str:
     """Do not relay an unverified success claim after a tool reports failure."""
     failures = [item for item in result.tool_results if not item.success]
@@ -363,24 +383,10 @@ def _verified_agent_content(result, input_text: str = "") -> str:
     # Render external text as an indented code block so it cannot become
     # Markdown links, images or HTML in the chat UI. Never repeat flagged or
     # unknown tool output as an apparently reliable finding.
-    excerpts = []
-    for item in result.tool_results:
-        if (item.tool_name != "web_search" or not item.success
-                or item.metadata.get("outcome_unknown")
-                or item.metadata.get("injection_flagged") or not item.content):
-            continue
-        content = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", item.content)
-        excerpt = content[:1200].strip()
-        if not excerpt:
-            continue
-        if len(content) > 1200:
-            excerpt += "\n[Excerpt truncated]"
-        excerpts.append("\n".join("    " + line for line in excerpt.splitlines()))
-        if len(excerpts) == 2:
-            break
+    excerpts = _research_excerpts(result.tool_results)
     if excerpts:
         message += "\n\nExcerpts from completed web lookups (unverified source content):\n\n"
-        message += "\n\n".join(excerpts)
+        message += excerpts
     return message + ("\n\n" if excerpts else " ") + (
         "Please check the results before retrying; some actions may already have completed."
     )
@@ -1061,6 +1067,7 @@ def _handle_agent(
     bus=None,
     cancel_event=None,
     progress_callback=None,
+    research_callback=None,
 ) -> ChatCompletionResponse:
     """Run through agent.
 
@@ -1095,6 +1102,7 @@ def _handle_agent(
         executor = getattr(agent, "_executor", None)
         previous_cancel_event = getattr(executor, "_cancel_event", None)
         previous_progress_callback = getattr(executor, "_progress_callback", None)
+        previous_research_callback = getattr(executor, "_research_callback", None)
         previous_request_id = getattr(executor, "_request_id", None)
         previous_attempt_id = getattr(executor, "_request_attempt_id", None)
         previous_retry_state = getattr(executor, "_is_retry", False)
@@ -1118,6 +1126,8 @@ def _handle_agent(
             executor._cancel_event = cancel_event
         if executor is not None and hasattr(executor, "_progress_callback"):
             executor._progress_callback = progress_callback
+        if executor is not None and hasattr(executor, "_research_callback"):
+            executor._research_callback = research_callback
         if executor is not None and hasattr(executor, "_request_id"):
             executor._request_id = req.request_id
             executor._request_attempt_id = attempt_id
@@ -1162,6 +1172,8 @@ def _handle_agent(
                 executor._cancel_event = previous_cancel_event
             if executor is not None and hasattr(executor, "_progress_callback"):
                 executor._progress_callback = previous_progress_callback
+            if executor is not None and hasattr(executor, "_research_callback"):
+                executor._research_callback = previous_research_callback
             if executor is not None and hasattr(executor, "_request_id"):
                 executor._request_id = previous_request_id
                 executor._request_attempt_id = previous_attempt_id
@@ -1273,10 +1285,25 @@ async def _handle_agent_stream(
         loop = asyncio.get_running_loop()
         progress: asyncio.Queue[tuple[str, dict]] = asyncio.Queue()
         seen_outcomes: Counter[tuple[str, str, bool]] = Counter()
+        completed_research = []
 
         def publish_progress(event: str, data: dict) -> None:
             if not cancel_event.is_set():
                 loop.call_soon_threadsafe(progress.put_nowait, (event, data))
+
+        def publish_research(result) -> None:
+            if (result.success and result.content and not result.metadata.get("outcome_unknown")
+                    and not result.metadata.get("injection_flagged") and not cancel_event.is_set()):
+                def record() -> None:
+                    if len(completed_research) < 2:
+                        completed_research.append(result)
+                loop.call_soon_threadsafe(record)
+
+        def partial_research() -> str:
+            excerpt = _research_excerpts(completed_research)
+            if not excerpt:
+                return ""
+            return "\n\nExcerpts from completed web lookups (unverified source content):\n\n" + excerpt
 
         def progress_frame(event: str, data: dict) -> str:
             if event == "tool_result":
@@ -1294,6 +1321,7 @@ async def _handle_agent_stream(
                     bus=bus,
                     cancel_event=cancel_event,
                     progress_callback=publish_progress,
+                    research_callback=publish_research,
             )
         )
         pending_progress = None
@@ -1334,7 +1362,7 @@ async def _handle_agent_stream(
                             content=(
                                 "The request timed out. Some actions may still be running "
                                 "or may already have completed. Check your results before "
-                                "retrying to avoid duplicates."
+                                "retrying to avoid duplicates." + partial_research()
                             ),
                         ),
                         finish_reason="stop",
@@ -1363,7 +1391,7 @@ async def _handle_agent_stream(
                 choices=[
                     StreamChoice(
                         delta=DeltaMessage(
-                            content=_AGENT_ERROR_MESSAGE,
+                            content=_AGENT_ERROR_MESSAGE + partial_research(),
                         ),
                         finish_reason="stop",
                     )

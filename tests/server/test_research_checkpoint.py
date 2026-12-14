@@ -50,6 +50,8 @@ def test_interrupted_research_reuses_only_same_request_after_restart(tmp_path, m
         with TestClient(_app(path, engine, 0.2)) as client:
             first = client.post("/v1/chat/completions", json=request)
             assert '"reason":"timeout"' in first.text
+            assert "Synthetic finding about a conference." in first.text
+            assert "unverified source content" in first.text
             release.set()
             assert finished.wait(timeout=5)
     finally:
@@ -103,3 +105,25 @@ def test_failed_web_lookup_is_not_cached(tmp_path, monkeypatch):
         assert client.post("/v1/chat/completions", json=request).status_code == 200
         assert client.post("/v1/chat/completions", json=request).status_code == 200
     assert len(calls) == 2
+
+
+def test_provider_failure_shows_completed_research_without_leaking_flagged_source(tmp_path, monkeypatch):
+    path = str(tmp_path / "items.db")
+    result = ToolResult(tool_name="web_search", content="Synthetic public finding")
+    monkeypatch.setattr(WebSearchTool, "execute", lambda *args, **kwargs: result)
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.side_effect = RuntimeError("Synthetic provider failure")
+    request = {"model": "test-model", "stream": True, "request_id": "failed-provider",
+               "messages": [{"role": "user", "content": "Read https://example.com/event"}]}
+    with TestClient(_app(path, engine, 5)) as client:
+        response = client.post("/v1/chat/completions", json=request)
+        assert '"reason":"error"' in response.text
+        assert "Synthetic public finding" in response.text
+        assert "unverified source content" in response.text
+
+        result.metadata["injection_flagged"] = "high"
+        request["request_id"] = "flagged-provider"
+        response = client.post("/v1/chat/completions", json=request)
+        assert '"reason":"error"' in response.text
+        assert "Synthetic public finding" not in response.text

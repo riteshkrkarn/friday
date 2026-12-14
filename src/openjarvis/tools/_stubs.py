@@ -250,6 +250,7 @@ class ToolExecutor:
         self._duplicate_item_key: Optional[str] = None
         self._cancel_event: Optional[threading.Event] = None
         self._progress_callback: Optional[Callable[[str, Dict[str, Any]], None]] = None
+        self._research_callback: Optional[Callable[[ToolResult], None]] = None
         self._request_id: Optional[str] = None
         self._request_attempt_id: Optional[str] = None
         self._is_retry = False
@@ -314,6 +315,11 @@ class ToolExecutor:
 
         report("tool_call_start", {"id": call_id, "tool": tool_call.name})
         result = self._execute_deduplicated(tool_call)
+        if self._research_callback is not None and result.tool_name == "web_search":
+            try:
+                self._research_callback(result)
+            except Exception:
+                logger.debug("Research callback failed", exc_info=True)
         report("tool_result", {
             "id": call_id,
             "tool": result.tool_name,
