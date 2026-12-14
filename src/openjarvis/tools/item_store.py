@@ -204,9 +204,20 @@ class ItemStore:
                 attempt TEXT NOT NULL
             )"""
         )
+        self._conn.execute(
+            """CREATE TABLE IF NOT EXISTS chat_research_arguments (
+                request_scope TEXT NOT NULL,
+                request_fingerprint TEXT NOT NULL,
+                call_fingerprint TEXT NOT NULL,
+                arguments TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                PRIMARY KEY (request_scope, request_fingerprint, call_fingerprint)
+            )"""
+        )
 
     def save_research_checkpoint(
         self, scope: str, attempt: str, request: str, call: str, content: str,
+        arguments: Optional[str] = None,
     ) -> bool:
         """Persist a bounded read result only while this attempt owns the request."""
         if not content or len(content.encode("utf-8")) > 32_000:
@@ -215,6 +226,7 @@ class ItemStore:
         try:
             self._conn.execute("BEGIN IMMEDIATE")
             self._conn.execute("DELETE FROM chat_research_checkpoints WHERE expires_at <= ?", (now.isoformat(),))
+            self._conn.execute("DELETE FROM chat_research_arguments WHERE expires_at <= ?", (now.isoformat(),))
             owner = self._conn.execute(
                 """SELECT a.first_attempt, b.attempt FROM chat_item_request_attempts AS a
                    JOIN chat_active_attempts AS b ON b.request_scope = a.request_scope
@@ -233,6 +245,11 @@ class ItemStore:
                 "INSERT OR IGNORE INTO chat_research_checkpoints VALUES (?, ?, ?, ?, ?, ?)",
                 (scope, request, call, attempt, content, (now + timedelta(hours=24)).isoformat()),
             )
+            if arguments and len(arguments.encode("utf-8")) <= 4096:
+                self._conn.execute(
+                    "INSERT OR IGNORE INTO chat_research_arguments VALUES (?, ?, ?, ?, ?)",
+                    (scope, request, call, arguments, (now + timedelta(hours=24)).isoformat()),
+                )
             self._conn.commit()
             return True
         except Exception:
@@ -262,6 +279,20 @@ class ItemStore:
                  AND c.attempt != ? AND a.attempt = ? AND c.expires_at > ?
                ORDER BY c.rowid ASC LIMIT 2""",
             (scope, request, attempt, attempt, datetime.now(timezone.utc).isoformat()),
+        ).fetchall()
+        return [row[0] for row in rows]
+
+    def get_prior_research_arguments(self, scope: str, attempt: str, request: str) -> list[str]:
+        """Find replayable call arguments owned by this attempt and request."""
+        now = datetime.now(timezone.utc).isoformat()
+        rows = self._conn.execute(
+            """SELECT p.arguments FROM chat_research_arguments AS p
+               JOIN chat_research_checkpoints AS c USING (request_scope, request_fingerprint, call_fingerprint)
+               JOIN chat_active_attempts AS a ON a.request_scope = c.request_scope
+               WHERE c.request_scope = ? AND c.request_fingerprint = ? AND c.attempt != ?
+                 AND a.attempt = ? AND c.expires_at > ? AND p.expires_at > ?
+               ORDER BY c.rowid ASC LIMIT 8""",
+            (scope, request, attempt, attempt, now, now),
         ).fetchall()
         return [row[0] for row in rows]
 

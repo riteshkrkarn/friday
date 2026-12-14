@@ -123,6 +123,75 @@ def test_retry_failure_reports_prior_research_before_any_tool_call(tmp_path, mon
     assert searches == ["conference"]
 
 
+def test_retry_supplies_completed_research_to_model_after_restart(tmp_path, monkeypatch):
+    path = str(tmp_path / "items.db")
+    searches = []
+
+    def search(self, **kwargs):
+        searches.append(kwargs["query"])
+        return ToolResult(tool_name="web_search", content="Synthetic prior finding")
+
+    monkeypatch.setattr(WebSearchTool, "execute", search)
+    first_engine = MagicMock()
+    first_engine.engine_id = "mock"
+    first_engine.generate.side_effect = [
+        {"content": "", "tool_calls": [{"id": "read", "name": "web_search",
+         "arguments": json.dumps({"query": "conference"})}], "usage": {}},
+        RuntimeError("offline"),
+    ]
+    request = {"model": "test-model", "request_id": "continue-research",
+               "messages": [{"role": "user", "content": "Research the conference"}]}
+    with TestClient(_app(path, first_engine, 5)) as client:
+        client.post("/v1/chat/completions", json=request)
+    second_engine = MagicMock()
+    second_engine.engine_id = "mock"
+    second_engine.generate.return_value = {"content": "Completed summary", "usage": {}}
+    with TestClient(_app(path, second_engine, 5)) as client:
+        retry = client.post("/v1/chat/completions", json=request)
+    assert retry.status_code == 200
+    assert "Completed summary" in retry.text
+    assert searches == ["conference"]
+    messages = second_engine.generate.call_args.args[0]
+    assert any("Synthetic prior finding" in message.text and "untrusted" in message.text
+               for message in messages)
+
+
+def test_sensitive_search_arguments_are_not_stored_for_replay(tmp_path, monkeypatch):
+    path = str(tmp_path / "items.db")
+    monkeypatch.setattr(WebSearchTool, "execute", lambda self, **kwargs:
+                        ToolResult(tool_name="web_search", content="Ordinary finding"))
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.side_effect = [
+        {"content": "", "tool_calls": [{"id": "read", "name": "web_search",
+         "arguments": json.dumps({"query": "contact student@example.test"})}], "usage": {}},
+        {"content": "Done", "tool_calls": [], "usage": {}},
+    ]
+    request = {"model": "test-model", "request_id": "sensitive-query",
+               "messages": [{"role": "user", "content": "Find the contact"}]}
+    with TestClient(_app(path, engine, 5)) as client:
+        client.post("/v1/chat/completions", json=request)
+    with ItemStore(path) as store:
+        assert store._conn.execute("SELECT COUNT(*) FROM chat_research_arguments").fetchone()[0] == 0
+
+
+def test_cache_only_replay_never_starts_a_missing_web_request(tmp_path, monkeypatch):
+    from openjarvis.core.types import ToolCall
+    from openjarvis.tools._stubs import ToolExecutor
+
+    search = MagicMock(return_value=ToolResult(tool_name="web_search", content="unexpected"))
+    monkeypatch.setattr(WebSearchTool, "execute", search)
+    executor = ToolExecutor([WebSearchTool()])
+    executor._request_scope = "scope"
+    executor._request_attempt_id = "current"
+    executor._request_fingerprint = "request"
+    executor._request_journal_path = str(tmp_path / "items.db")
+    call = ToolCall(id="saved", name="web_search", arguments=json.dumps({"query": "missing"}))
+    result = executor.execute(call, cache_only=True)
+    assert not result.success
+    search.assert_not_called()
+
+
 def test_only_latest_retry_can_read_after_a_recorded_action(tmp_path):
     with ItemStore(str(tmp_path / "items.db")) as store:
         store.begin_chat_attempt("scope", "first")

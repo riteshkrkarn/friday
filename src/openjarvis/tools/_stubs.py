@@ -301,8 +301,11 @@ class ToolExecutor:
             with self._taint_lock:
                 self._session_taint = None
 
-    def execute(self, tool_call: ToolCall) -> ToolResult:
+    def execute(self, tool_call: ToolCall, *, cache_only: bool = False) -> ToolResult:
         """Parse arguments, dispatch to tool, measure latency, emit events."""
+        if cache_only and tool_call.name != "web_search":
+            return ToolResult(tool_name=tool_call.name, success=False,
+                              content="Only saved web results can be restored.")
         callback = self._progress_callback
         call_id = uuid.uuid4().hex
 
@@ -314,7 +317,8 @@ class ToolExecutor:
                     logger.debug("Tool progress callback failed", exc_info=True)
 
         report("tool_call_start", {"id": call_id, "tool": tool_call.name})
-        result = self._execute_deduplicated(tool_call)
+        result = (self._execute(tool_call, cache_only=True) if cache_only
+                  else self._execute_deduplicated(tool_call))
         if self._research_callback is not None and result.tool_name == "web_search":
             try:
                 self._research_callback(result)
@@ -404,6 +408,7 @@ class ToolExecutor:
         self, tool_call: ToolCall, *, item_create_key: Optional[str] = None,
         legacy_item_create_key: Optional[str] = None,
         item_request_scope: Optional[str] = None, item_request_attempt: Optional[str] = None,
+        cache_only: bool = False,
     ) -> ToolResult:
         """Execute one uncached tool call."""
         cancel_event = self._cancel_event
@@ -687,6 +692,9 @@ class ToolExecutor:
                         )
                 except Exception:
                     logger.warning("Could not load a research checkpoint", exc_info=True)
+            if cache_only:
+                return ToolResult(tool_name=tool_call.name, success=False,
+                                  content="The saved research result is no longer available.")
             call_params = dict(params)
             if tool_call.name == "item_store" and (selection_text is not None or item_create_key):
                 from openjarvis.tools.item_tools import ItemStoreTool
@@ -813,11 +821,17 @@ class ToolExecutor:
                 and not (cancel_event is not None and cancel_event.is_set())):
             try:
                 from openjarvis.tools.item_store import ItemStore
+                from openjarvis.security.taint import auto_detect_taint
 
+                arguments = json.dumps(params, sort_keys=True, ensure_ascii=False)
+                # Call parameters may contain private search terms or URL tokens.
+                # Only retain them for replay when automatic detection finds no
+                # sensitive values; a hash remains sufficient for normal reuse.
+                safe_arguments = None if auto_detect_taint(arguments) else arguments
                 with ItemStore(self._request_journal_path or "") as store:
                     store.save_research_checkpoint(
                         self._request_scope, self._request_attempt_id,
-                        self._request_fingerprint, checkpoint_key, result.content,
+                        self._request_fingerprint, checkpoint_key, result.content, safe_arguments,
                     )
             except Exception:
                 logger.warning("Could not save a research checkpoint", exc_info=True)
