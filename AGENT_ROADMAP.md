@@ -64,6 +64,7 @@ Phases IV and V share a [context and memory design](CONTEXT_AND_MEMORY.md). Buil
 
 - [ ] Track the active objective, constraints, selected entities and unresolved questions per conversation. Preserve them through link lookups, tool calls and context compression.
 - [x] Preserve the complete current request when fetched link content is added and the estimated context budget is exceeded. Trim the fetched content first. If the request and prior history alone exceed the estimate, the provider may still reject it. This covers the native agent's link-prefetch path, not general context compression.
+- [x] Preserve the full current user request in the native agent's ordinary tool loop when its estimated context budget is exceeded. A provider may still reject an oversized request; history compression remains open.
 - [ ] Keep quick task capture lightweight. Offer optional details after a title-only save. Ask before acting if the missing detail changes the target or outcome, such as a reminder with no known deadline.
 - [ ] Route simple requests to direct lookups without an extra cloud classification call. Combine sources when useful and limit the prompt to relevant, authorized evidence within a token budget.
 

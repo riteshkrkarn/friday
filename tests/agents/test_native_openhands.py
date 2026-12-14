@@ -497,6 +497,21 @@ class TestNativeOpenHandsAgent:
 
 
 class TestTruncation:
+    def test_agent_preserves_complete_long_request_and_prior_context(self):
+        engine = MagicMock()
+        engine.engine_id = "mock"
+        engine.generate.return_value = _engine_response("Understood")
+        agent = NativeOpenHandsAgent(engine, "test-model")
+        context = AgentContext()
+        context.conversation.add(Message(role=Role.USER, content="Earlier requirement: keep all records."))
+        request = "Details about the project. " * 700 + " Do not delete any items."
+
+        agent.run(request, context=context)
+
+        messages = engine.generate.call_args.args[0]
+        assert messages[-1].content == request
+        assert any("keep all records" in message.text for message in messages)
+
     def test_short_messages_unchanged(self):
         """Messages under limit are not modified."""
         engine = MagicMock()

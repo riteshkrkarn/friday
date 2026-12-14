@@ -371,7 +371,9 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 messages.insert(-1, Message(role=Role.USER, content=ex["input"]))
                 messages.insert(-1, Message(role=Role.ASSISTANT, content=ex["output"]))
 
-        messages = self._truncate_if_needed(messages)
+        # The final user request can contain constraints at its end. Never
+        # silently remove them to fit an approximate token budget.
+        messages = self._truncate_if_needed(messages, protected_user_text=input)
 
         all_tool_results: list[ToolResult] = []
         turns = 0
@@ -389,7 +391,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             turns += 1
             # Truncate before every generate call -- tool results may have
             # expanded the context beyond what the model supports.
-            messages = self._truncate_if_needed(messages)
+            messages = self._truncate_if_needed(messages, protected_user_text=input)
 
             gen_kwargs: dict[str, Any] = {}
             if openai_tools:
