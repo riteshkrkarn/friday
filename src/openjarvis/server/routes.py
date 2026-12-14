@@ -1210,10 +1210,25 @@ def _handle_agent(
             executor._request_scope = scope
             executor._request_journal_path = db_path
             if hasattr(executor, "_request_fingerprint"):
+                # A user may retry the same request with a different model.
+                # Scope findings to the exact messages and request ID instead
+                # of the provider, while keeping caller/system context intact.
                 executor._request_fingerprint = hashlib.sha256(json.dumps(
-                    {"model": model, "messages": [message.model_dump() for message in req.messages]},
+                    {"messages": [message.model_dump() for message in req.messages]},
                     sort_keys=True, ensure_ascii=False,
                 ).encode("utf-8")).hexdigest()
+                if scope and attempt_id:
+                    try:
+                        legacy = hashlib.sha256(json.dumps(
+                            {"model": model, "messages": [message.model_dump() for message in req.messages]},
+                            sort_keys=True, ensure_ascii=False,
+                        ).encode("utf-8")).hexdigest()
+                        with ItemStore(db_path or "") as store:
+                            store.migrate_research_fingerprint(
+                                scope, attempt_id, legacy, executor._request_fingerprint,
+                            )
+                    except Exception:
+                        logger.warning("Could not migrate research checkpoints", exc_info=True)
                 # Keep earlier verified web findings available to the stream's
                 # error response even if this attempt fails before tool replay.
                 if research_callback and scope and attempt_id:

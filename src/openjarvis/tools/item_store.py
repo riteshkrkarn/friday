@@ -296,6 +296,27 @@ class ItemStore:
         ).fetchall()
         return [row[0] for row in rows]
 
+    def migrate_research_fingerprint(self, scope: str, attempt: str, old: str, new: str) -> None:
+        """Preserve same-model checkpoints written before model-independent keys."""
+        try:
+            self._conn.execute("BEGIN IMMEDIATE")
+            owner = self._conn.execute(
+                "SELECT attempt FROM chat_active_attempts WHERE request_scope = ?", (scope,),
+            ).fetchone()
+            if owner is None or owner[0] != attempt:
+                self._conn.rollback()
+                return
+            for table in ("chat_research_checkpoints", "chat_research_arguments"):
+                self._conn.execute(
+                    f"UPDATE OR IGNORE {table} SET request_fingerprint = ? "
+                    "WHERE request_scope = ? AND request_fingerprint = ?",
+                    (new, scope, old),
+                )
+            self._conn.commit()
+        except Exception:
+            self._conn.rollback()
+            raise
+
     def begin_chat_attempt(self, request_scope: str, attempt: str) -> bool:
         """Record the first attempt atomically; return whether this is a retry."""
         try:

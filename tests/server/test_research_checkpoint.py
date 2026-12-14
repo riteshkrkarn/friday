@@ -156,6 +156,36 @@ def test_retry_supplies_completed_research_to_model_after_restart(tmp_path, monk
                for message in messages)
 
 
+def test_retry_with_explicitly_different_model_reuses_same_request(tmp_path, monkeypatch):
+    path = str(tmp_path / "items.db")
+    searches = []
+
+    def search(self, **kwargs):
+        searches.append(kwargs["query"])
+        return ToolResult(tool_name="web_search", content="Earlier cloud finding")
+
+    monkeypatch.setattr(WebSearchTool, "execute", search)
+    first = MagicMock()
+    first.engine_id = "mock"
+    first.generate.side_effect = [
+        {"content": "", "tool_calls": [{"id": "read", "name": "web_search",
+         "arguments": json.dumps({"query": "conference"})}], "usage": {}},
+        RuntimeError("offline"),
+    ]
+    request = {"model": "test-model", "request_id": "switch-provider",
+               "messages": [{"role": "user", "content": "Research the conference"}]}
+    with TestClient(_app(path, first, 5)) as client:
+        client.post("/v1/chat/completions", json=request)
+    second = MagicMock()
+    second.engine_id = "mock"
+    second.generate.return_value = {"content": "Summary", "usage": {}}
+    with TestClient(_app(path, second, 5)) as client:
+        response = client.post("/v1/chat/completions", json={**request, "model": "fallback-model"})
+    assert response.status_code == 200
+    assert searches == ["conference"]
+    assert any("Earlier cloud finding" in message.text for message in second.generate.call_args.args[0])
+
+
 def test_sensitive_search_arguments_are_not_stored_for_replay(tmp_path, monkeypatch):
     path = str(tmp_path / "items.db")
     monkeypatch.setattr(WebSearchTool, "execute", lambda self, **kwargs:
@@ -203,6 +233,18 @@ def test_only_latest_retry_can_read_after_a_recorded_action(tmp_path):
         assert store.begin_chat_attempt("scope", "third")
         assert store.get_research_checkpoint("scope", "second", "request", "call") is None
         assert store.get_research_checkpoint("scope", "third", "request", "call") == "finding"
+
+
+def test_checkpoint_key_migration_requires_current_attempt(tmp_path):
+    with ItemStore(str(tmp_path / "items.db")) as store:
+        store.begin_chat_attempt("scope", "first")
+        assert store.save_research_checkpoint("scope", "first", "old", "call", "finding", "{}")
+        store.begin_chat_attempt("scope", "second")
+        store.migrate_research_fingerprint("scope", "first", "old", "new")
+        assert store.get_research_checkpoint("scope", "second", "old", "call") == "finding"
+        store.migrate_research_fingerprint("scope", "second", "old", "new")
+        assert store.get_research_checkpoint("scope", "second", "new", "call") == "finding"
+        assert store.get_prior_research_arguments("scope", "second", "new") == ["{}"]
 
 
 def test_retry_after_item_action_reuses_research_without_duplicate_write(tmp_path, monkeypatch):
