@@ -51,6 +51,19 @@ _AGENT_ERROR_MESSAGE = (
     "The request failed. An action may already have completed or may still "
     "finish. Check your results before retrying to avoid duplicates."
 )
+_AGENT_CONTEXT_LIMIT_MESSAGE = (
+    "The conversation or request exceeds the model's context limit. "
+    "Shorten the request or start a new conversation with the essential context. "
+    "Some actions may already have completed or may still finish. "
+    "Check your results before retrying to avoid duplicates."
+)
+
+
+def _agent_error_message(exc: Exception) -> str:
+    """Explain recognized context limits without exposing provider error details."""
+    if getattr(exc, "is_context_length_error", False) is True:
+        return _AGENT_CONTEXT_LIMIT_MESSAGE
+    return _AGENT_ERROR_MESSAGE
 
 
 def _to_messages(chat_messages) -> list[Message]:
@@ -738,7 +751,7 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                 bus=getattr(request.app.state, "bus", None),
             )
         except Exception as exc:
-            raise HTTPException(status_code=500, detail=_AGENT_ERROR_MESSAGE) from exc
+            raise HTTPException(status_code=500, detail=_agent_error_message(exc)) from exc
     else:
         bus = getattr(request.app.state, "bus", None)
         response = await asyncio.to_thread(
@@ -1411,7 +1424,7 @@ async def _handle_agent_stream(
                 choices=[
                     StreamChoice(
                         delta=DeltaMessage(
-                            content=_AGENT_ERROR_MESSAGE + partial_research(),
+                            content=_agent_error_message(exc) + partial_research(),
                         ),
                         finish_reason="stop",
                     )
