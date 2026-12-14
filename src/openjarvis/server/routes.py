@@ -41,6 +41,12 @@ from openjarvis.server.models import (
 
 router = APIRouter()
 _AGENT_STREAM_TIMEOUT_SECONDS = 120.0
+_UNRESOLVED_ITEM_REFERENCE = re.compile(
+    r"^\s*(?:please\s+)?(?:mark|set|update|delete|remove)\s+"
+    r"(?:it|this|that)(?:\s+(?:item|task|project|hackathon|achievement))?"
+    r"(?:\s+(?:as\s+)?(?:done|complete|completed|open))?[.!?]?\s*$",
+    re.IGNORECASE,
+)
 _AGENT_ERROR_MESSAGE = (
     "The request failed. An action may already have completed or may still "
     "finish. Check your results before retrying to avoid duplicates."
@@ -1090,6 +1096,18 @@ def _handle_agent(
 
     # Last message is the input
     input_text = req.messages[-1].content if req.messages else ""
+
+    # Without any earlier user turn, a bare reference does not identify a
+    # target. Ask before the model can guess and execute a write.
+    if (_UNRESOLVED_ITEM_REFERENCE.fullmatch(input_text or "")
+            and not any(message.role == "user" and message.content.strip()
+                        for message in req.messages[:-1])):
+        return ChatCompletionResponse(
+            model=model,
+            choices=[Choice(message=ChoiceMessage(
+                content="Which item do you mean? Please provide its title or ID."
+            ))],
+        )
 
     logger = logging.getLogger("openjarvis.server")
     t0 = time.time()
