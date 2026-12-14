@@ -1,0 +1,105 @@
+"""A retry may reuse successful web research only for the exact request."""
+
+import threading
+from unittest.mock import MagicMock
+
+from fastapi.testclient import TestClient
+
+from openjarvis.agents.native_openhands import NativeOpenHandsAgent
+from openjarvis.core.config import JarvisConfig
+from openjarvis.core.types import ToolResult
+from openjarvis.server.app import create_app
+from openjarvis.tools.item_store import ItemStore
+from openjarvis.tools.item_tools import ItemStoreTool
+from openjarvis.tools.web_search import WebSearchTool
+
+
+def _app(path, engine, timeout):
+    config = JarvisConfig()
+    config.capture.enabled = False
+    config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    config.server.agent_stream_timeout_seconds = timeout
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[WebSearchTool(), ItemStoreTool(path)])
+    return create_app(engine, "test-model", agent=agent, config=config)
+
+
+def test_interrupted_research_reuses_only_same_request_after_restart(tmp_path, monkeypatch):
+    path = str(tmp_path / "items.db")
+    calls = []
+
+    def search(self, **kwargs):
+        calls.append(kwargs["query"])
+        return ToolResult(tool_name="web_search", content="Synthetic finding about a conference.")
+
+    monkeypatch.setattr(WebSearchTool, "execute", search)
+    release = threading.Event()
+    finished = threading.Event()
+    engine = MagicMock()
+    engine.engine_id = "mock"
+
+    def wait_for_timeout(*args, **kwargs):
+        release.wait(timeout=5)
+        finished.set()
+        return {"content": "Late answer", "tool_calls": [], "usage": {}}
+
+    engine.generate.side_effect = wait_for_timeout
+    request = {"model": "test-model", "stream": True, "request_id": "synthetic-research",
+               "messages": [{"role": "user", "content": "Summarize https://example.com/event"}]}
+    try:
+        with TestClient(_app(path, engine, 0.2)) as client:
+            first = client.post("/v1/chat/completions", json=request)
+            assert '"reason":"timeout"' in first.text
+            release.set()
+            assert finished.wait(timeout=5)
+    finally:
+        release.set()
+    assert len(calls) == 1
+
+    replacement = MagicMock()
+    replacement.engine_id = "mock"
+    replacement.generate.return_value = {"content": "Summary.", "tool_calls": [], "usage": {}}
+    with TestClient(_app(path, replacement, 5)) as client:
+        retry = client.post("/v1/chat/completions", json=request)
+        assert '"reused": true' in retry.text
+        assert "Summary." in retry.text
+        assert len(calls) == 1
+        changed = {**request, "messages": [{"role": "user", "content": "Compare https://example.com/event"}]}
+        assert client.post("/v1/chat/completions", json=changed).status_code == 200
+        assert len(calls) == 2
+
+
+def test_checkpoint_requires_current_attempt_and_expires(tmp_path):
+    path = str(tmp_path / "items.db")
+    with ItemStore(path) as store:
+        store.begin_chat_attempt("scope", "first")
+        assert store.save_research_checkpoint("scope", "first", "request", "call", "finding")
+        assert store.get_research_checkpoint("scope", "first", "request", "call") is None
+        store.begin_chat_attempt("scope", "second")
+        assert store.get_research_checkpoint("scope", "second", "request", "call") == "finding"
+        assert store.get_research_checkpoint("scope", "second", "different", "call") is None
+        assert not store.save_research_checkpoint("scope", "first", "request", "other", "stale")
+        assert not store.save_research_checkpoint("scope", "second", "request", "large", "x" * 32_001)
+        store._conn.execute("UPDATE chat_research_checkpoints SET expires_at = ?", ("2000-01-01",))
+        store._conn.commit()
+        assert store.get_research_checkpoint("scope", "second", "request", "call") is None
+
+
+def test_failed_web_lookup_is_not_cached(tmp_path, monkeypatch):
+    path = str(tmp_path / "items.db")
+    calls = []
+
+    def search(self, **kwargs):
+        calls.append(kwargs["query"])
+        return ToolResult(tool_name="web_search", content="unavailable", success=False)
+
+    monkeypatch.setattr(WebSearchTool, "execute", search)
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.return_value = {"content": "Could not retrieve it.", "tool_calls": [], "usage": {}}
+    request = {"model": "test-model", "request_id": "failed-search",
+               "messages": [{"role": "user", "content": "Read https://example.com/event"}]}
+    with TestClient(_app(path, engine, 5)) as client:
+        assert client.post("/v1/chat/completions", json=request).status_code == 200
+        assert client.post("/v1/chat/completions", json=request).status_code == 200
+    assert len(calls) == 2

@@ -1076,6 +1076,7 @@ def _handle_agent(
         previous_retry_state = getattr(executor, "_is_retry", False)
         previous_request_scope = getattr(executor, "_request_scope", None)
         previous_journal_path = getattr(executor, "_request_journal_path", None)
+        previous_fingerprint = getattr(executor, "_request_fingerprint", None)
         attempt_id = uuid.uuid4().hex if req.request_id else None
         is_retry = False
         scope = None
@@ -1099,6 +1100,11 @@ def _handle_agent(
             executor._is_retry = is_retry
             executor._request_scope = scope
             executor._request_journal_path = db_path
+            if hasattr(executor, "_request_fingerprint"):
+                executor._request_fingerprint = hashlib.sha256(json.dumps(
+                    {"model": model, "messages": [message.model_dump() for message in req.messages]},
+                    sort_keys=True, ensure_ascii=False,
+                ).encode("utf-8")).hexdigest()
         has_max_tokens = hasattr(agent, "_max_tokens")
         has_temperature = hasattr(agent, "_temperature")
         original_max_tokens = getattr(agent, "_max_tokens", None)
@@ -1138,6 +1144,8 @@ def _handle_agent(
                 executor._is_retry = previous_retry_state
                 executor._request_scope = previous_request_scope
                 executor._request_journal_path = previous_journal_path
+                if hasattr(executor, "_request_fingerprint"):
+                    executor._request_fingerprint = previous_fingerprint
             agent._model = original_model
             if has_max_tokens:
                 agent._max_tokens = original_max_tokens

@@ -255,6 +255,7 @@ class ToolExecutor:
         self._is_retry = False
         self._request_scope: Optional[str] = None
         self._request_journal_path: Optional[str] = None
+        self._request_fingerprint: Optional[str] = None
         self._session_user_text: Optional[str] = None
         # Running taint accumulated across this executor's tool calls. Data
         # detected as PII/secret in one tool's output taints every later call,
@@ -647,6 +648,13 @@ class ToolExecutor:
         # perf_counter: time.time() is ~16 ms on Windows; fast tools read as 0 s.
         t0 = time.perf_counter()
         selection_text = self._session_user_text
+        checkpoint_key = None
+        if (tool_call.name == "web_search" and type(tool).__module__ == "openjarvis.tools.web_search"
+                and type(tool).__name__ == "WebSearchTool" and self._request_scope
+                and self._request_attempt_id and self._request_fingerprint):
+            checkpoint_key = hashlib.sha256(json.dumps(
+                params, sort_keys=True, ensure_ascii=False,
+            ).encode("utf-8")).hexdigest()
 
         def invoke_tool() -> ToolResult:
             # A queued tool may reach a worker after the client disconnected.
@@ -657,6 +665,22 @@ class ToolExecutor:
                     success=False,
                     metadata={"cancelled": True},
                 )
+            if checkpoint_key:
+                try:
+                    from openjarvis.tools.item_store import ItemStore
+
+                    with ItemStore(self._request_journal_path or "") as store:
+                        cached = store.get_research_checkpoint(
+                            self._request_scope, self._request_attempt_id,
+                            self._request_fingerprint, checkpoint_key,
+                        )
+                    if cached is not None:
+                        return ToolResult(
+                            tool_name=tool_call.name, content=cached,
+                            metadata={"deduplicated": True},
+                        )
+                except Exception:
+                    logger.warning("Could not load a research checkpoint", exc_info=True)
             call_params = dict(params)
             if tool_call.name == "item_store" and (selection_text is not None or item_create_key):
                 from openjarvis.tools.item_tools import ItemStoreTool
@@ -769,6 +793,21 @@ class ToolExecutor:
                         result.metadata["injection_flagged"] = level
             except Exception:
                 logger.debug("Tool-output injection scan failed", exc_info=True)
+
+        if (checkpoint_key and result.success and not result.metadata.get("deduplicated")
+                and not result.metadata.get("outcome_unknown")
+                and not result.metadata.get("injection_flagged")
+                and not (cancel_event is not None and cancel_event.is_set())):
+            try:
+                from openjarvis.tools.item_store import ItemStore
+
+                with ItemStore(self._request_journal_path or "") as store:
+                    store.save_research_checkpoint(
+                        self._request_scope, self._request_attempt_id,
+                        self._request_fingerprint, checkpoint_key, result.content,
+                    )
+            except Exception:
+                logger.warning("Could not save a research checkpoint", exc_info=True)
 
         # Emit end event
         if self._bus:

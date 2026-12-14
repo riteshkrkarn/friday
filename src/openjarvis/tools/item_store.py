@@ -187,6 +187,63 @@ class ItemStore:
                 has_action INTEGER NOT NULL
             )"""
         )
+        self._conn.execute(
+            """CREATE TABLE IF NOT EXISTS chat_research_checkpoints (
+                request_scope TEXT NOT NULL,
+                request_fingerprint TEXT NOT NULL,
+                call_fingerprint TEXT NOT NULL,
+                attempt TEXT NOT NULL,
+                content TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                PRIMARY KEY (request_scope, request_fingerprint, call_fingerprint)
+            )"""
+        )
+
+    def save_research_checkpoint(
+        self, scope: str, attempt: str, request: str, call: str, content: str,
+    ) -> bool:
+        """Persist a bounded read result only while this attempt owns the request."""
+        if not content or len(content.encode("utf-8")) > 32_000:
+            return False
+        now = datetime.now(timezone.utc)
+        try:
+            self._conn.execute("BEGIN IMMEDIATE")
+            self._conn.execute("DELETE FROM chat_research_checkpoints WHERE expires_at <= ?", (now.isoformat(),))
+            owner = self._conn.execute(
+                "SELECT first_attempt FROM chat_item_request_attempts WHERE request_scope = ?", (scope,),
+            ).fetchone()
+            if owner is None or owner[0] != attempt:
+                self._conn.rollback()
+                return False
+            count = self._conn.execute(
+                "SELECT COUNT(*) FROM chat_research_checkpoints WHERE request_scope = ?", (scope,),
+            ).fetchone()[0]
+            if count >= 32:
+                self._conn.rollback()
+                return False
+            self._conn.execute(
+                "INSERT OR IGNORE INTO chat_research_checkpoints VALUES (?, ?, ?, ?, ?, ?)",
+                (scope, request, call, attempt, content, (now + timedelta(hours=24)).isoformat()),
+            )
+            self._conn.commit()
+            return True
+        except Exception:
+            self._conn.rollback()
+            raise
+
+    def get_research_checkpoint(
+        self, scope: str, attempt: str, request: str, call: str,
+    ) -> Optional[str]:
+        """Return a prior attempt's unexpired result to the current owner only."""
+        row = self._conn.execute(
+            """SELECT c.content FROM chat_research_checkpoints AS c
+               JOIN chat_item_request_attempts AS a ON a.request_scope = c.request_scope
+               WHERE c.request_scope = ? AND c.request_fingerprint = ?
+                 AND c.call_fingerprint = ? AND c.attempt != ? AND a.first_attempt = ?
+                 AND c.expires_at > ?""",
+            (scope, request, call, attempt, attempt, datetime.now(timezone.utc).isoformat()),
+        ).fetchone()
+        return row[0] if row else None
 
     def begin_chat_attempt(self, request_scope: str, attempt: str) -> bool:
         """Record the first attempt atomically; return whether this is a retry."""
