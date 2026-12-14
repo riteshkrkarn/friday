@@ -497,6 +497,23 @@ class TestNativeOpenHandsAgent:
 
 
 class TestTruncation:
+    def test_correction_and_current_objective_survive_long_context(self):
+        engine = MagicMock()
+        engine.engine_id = "mock"
+        engine.generate.return_value = _engine_response("Understood")
+        agent = NativeOpenHandsAgent(engine, "test-model")
+        context = AgentContext()
+        context.conversation.add(Message(role=Role.USER, content="Prepare Alpha, but keep its task open."))
+        context.conversation.add(Message(role=Role.ASSISTANT, content="Earlier response " * 2000))
+        context.conversation.add(Message(role=Role.USER, content="Actually, use Beta instead of Alpha."))
+        context.conversation.add(Message(role=Role.ASSISTANT, content="What should I do next?"))
+        agent.run("Keep Beta open and summarize the plan.", context=context)
+        messages = engine.generate.call_args.args[0]
+        assert any("later correction supersedes" in m.text for m in messages if m.role == Role.SYSTEM)
+        assert any("Actually, use Beta instead of Alpha." == m.text for m in messages)
+        assert messages[-1].text == "Keep Beta open and summarize the plan."
+        assert any("Earlier assistant response truncated" in m.text for m in messages)
+
     def test_old_assistant_prose_is_shortened_without_losing_corrections(self):
         agent = NativeOpenHandsAgent(MagicMock(), "test-model")
         messages = [
