@@ -226,6 +226,62 @@ class ItemStore:
                 PRIMARY KEY (request_scope, request_fingerprint, action, item_id, status)
             )"""
         )
+        self._conn.execute(
+            """CREATE TABLE IF NOT EXISTS chat_failed_research (
+                request_scope TEXT NOT NULL,
+                request_fingerprint TEXT NOT NULL,
+                call_fingerprint TEXT NOT NULL,
+                attempt TEXT NOT NULL,
+                arguments TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                PRIMARY KEY (request_scope, request_fingerprint, call_fingerprint)
+            )"""
+        )
+
+    def save_failed_research(self, scope: str, attempt: str, request: str, call: str, arguments: str) -> bool:
+        """Retain a safe call description, never the provider's raw error."""
+        if not arguments or len(arguments.encode("utf-8")) > 4096:
+            return False
+        now = datetime.now(timezone.utc)
+        try:
+            self._conn.execute("BEGIN IMMEDIATE")
+            self._conn.execute("DELETE FROM chat_failed_research WHERE expires_at <= ?", (now.isoformat(),))
+            owner = self._conn.execute(
+                "SELECT attempt FROM chat_active_attempts WHERE request_scope = ?", (scope,),
+            ).fetchone()
+            count = self._conn.execute(
+                "SELECT COUNT(*) FROM chat_failed_research WHERE request_scope = ?", (scope,),
+            ).fetchone()[0]
+            if owner is None or owner[0] != attempt or count >= 32:
+                self._conn.rollback()
+                return False
+            self._conn.execute(
+                """INSERT INTO chat_failed_research VALUES (?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(request_scope, request_fingerprint, call_fingerprint)
+                   DO UPDATE SET attempt = excluded.attempt, arguments = excluded.arguments,
+                                 expires_at = excluded.expires_at""",
+                (scope, request, call, attempt, arguments, (now + timedelta(hours=24)).isoformat()),
+            )
+            self._conn.commit()
+            return True
+        except Exception:
+            self._conn.rollback()
+            raise
+
+    def get_prior_failed_research(self, scope: str, attempt: str, request: str) -> list[str]:
+        now = datetime.now(timezone.utc).isoformat()
+        rows = self._conn.execute(
+            """SELECT f.arguments FROM chat_failed_research AS f
+               JOIN chat_active_attempts AS a ON a.request_scope = f.request_scope
+               WHERE f.request_scope = ? AND f.request_fingerprint = ? AND f.attempt != ?
+                 AND a.attempt = ? AND f.expires_at > ? AND NOT EXISTS (
+                   SELECT 1 FROM chat_research_checkpoints AS c
+                   WHERE c.request_scope = f.request_scope AND c.request_fingerprint = f.request_fingerprint
+                     AND c.call_fingerprint = f.call_fingerprint AND c.expires_at > ?)
+               ORDER BY f.rowid ASC LIMIT 8""",
+            (scope, request, attempt, attempt, now, now),
+        ).fetchall()
+        return [row[0] for row in rows]
 
     def save_chat_action_receipt(
         self, scope: str, attempt: str, request: str, action: str, item_id: str, status: str = "",

@@ -359,6 +359,65 @@ def test_failed_web_lookup_is_not_cached(tmp_path, monkeypatch):
     assert len(calls) == 2
 
 
+def test_failed_web_step_is_carried_forward_and_can_be_retried(tmp_path, monkeypatch):
+    path = str(tmp_path / "items.db")
+    calls = []
+
+    def search(self, **kwargs):
+        calls.append(kwargs["query"])
+        if len(calls) == 1:
+            return ToolResult(tool_name="web_search", content="secret provider error", success=False)
+        return ToolResult(tool_name="web_search", content="Recovered finding")
+
+    monkeypatch.setattr(WebSearchTool, "execute", search)
+    call = {"id": "read", "name": "web_search", "arguments": json.dumps({"query": "conference"})}
+    request = {"model": "test-model", "request_id": "failed-step",
+               "messages": [{"role": "user", "content": "Research the conference"}]}
+    first = MagicMock()
+    first.engine_id = "mock"
+    first.generate.side_effect = [
+        {"content": "", "tool_calls": [call], "usage": {}}, RuntimeError("offline"),
+    ]
+    with TestClient(_app(path, first, 5)) as client:
+        assert client.post("/v1/chat/completions", json=request).status_code == 500
+    second = MagicMock()
+    second.engine_id = "mock"
+    captured = []
+
+    def respond(messages, **kwargs):
+        captured.append(list(messages))
+        return ({"content": "", "tool_calls": [call], "usage": {}} if len(captured) == 1
+                else {"content": "Summary", "usage": {}})
+
+    second.generate.side_effect = respond
+    with TestClient(_app(path, second, 5)) as client:
+        assert client.post("/v1/chat/completions", json=request).status_code == 200
+    assert calls == ["conference", "conference"]
+    assert any("lookup failed in the earlier attempt" in m.text for m in captured[0])
+    assert not any("secret provider error" in m.text for m in captured[0])
+    with ItemStore(path) as store:
+        assert store._conn.execute("SELECT COUNT(*) FROM chat_research_checkpoints").fetchone()[0] == 1
+
+
+def test_failed_sensitive_search_arguments_are_not_retained(tmp_path, monkeypatch):
+    path = str(tmp_path / "items.db")
+    monkeypatch.setattr(WebSearchTool, "execute", lambda self, **kwargs:
+                        ToolResult(tool_name="web_search", content="failed", success=False))
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.side_effect = [
+        {"content": "", "tool_calls": [{"id": "search", "name": "web_search",
+         "arguments": json.dumps({"query": "student@example.test"})}], "usage": {}},
+        {"content": "Unable to search", "usage": {}},
+    ]
+    request = {"model": "test-model", "request_id": "private-failed-search",
+               "messages": [{"role": "user", "content": "Find the contact"}]}
+    with TestClient(_app(path, engine, 5)) as client:
+        client.post("/v1/chat/completions", json=request)
+    with ItemStore(path) as store:
+        assert store._conn.execute("SELECT COUNT(*) FROM chat_failed_research").fetchone()[0] == 0
+
+
 def test_sensitive_web_result_is_not_persisted_for_retry(tmp_path, monkeypatch):
     path = str(tmp_path / "items.db")
     calls = []

@@ -836,6 +836,22 @@ class ToolExecutor:
             except Exception:
                 logger.warning("Could not save a research checkpoint", exc_info=True)
 
+        if (checkpoint_key and not result.success and not cache_only
+                and not (cancel_event is not None and cancel_event.is_set())):
+            try:
+                from openjarvis.security.taint import auto_detect_taint
+                from openjarvis.tools.item_store import ItemStore
+
+                arguments = json.dumps(params, sort_keys=True, ensure_ascii=False)
+                if not auto_detect_taint(arguments):
+                    with ItemStore(self._request_journal_path or "") as store:
+                        store.save_failed_research(
+                            self._request_scope, self._request_attempt_id,
+                            self._request_fingerprint, checkpoint_key, arguments,
+                        )
+            except Exception:
+                logger.warning("Could not save failed research step", exc_info=True)
+
         # Keep only a minimal, confirmed receipt. This is reporting evidence,
         # not permission to replay a write whose outcome might be uncertain.
         if (tool_call.name == "item_store" and result.success
