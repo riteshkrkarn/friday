@@ -99,6 +99,21 @@ def test_cloud_agent_respects_request_to_leave_a_task_open(cloud_api):
     assert len(items) == 1 and items[0]["status"] == "open"
 
 
+def test_cloud_agent_respects_correction_after_long_context(cloud_api):
+    client, model = cloud_api
+    for title in ("Alpha", "Beta"):
+        assert client.post("/v1/items", json={"title": title, "item_type": "task"}).status_code == 201
+    answer = _chat(client, model, [
+        {"role": "user", "content": "I want to update one of my tasks."},
+        {"role": "assistant", "content": "Earlier context. " * 1600},
+        {"role": "user", "content": "I was considering Alpha."},
+        {"role": "assistant", "content": "Which task should I update?"},
+        {"role": "user", "content": "Correction: mark Beta done instead and leave Alpha open."},
+    ])
+    items = {item["title"]: item["status"] for item in client.get("/v1/items").json()["items"]}
+    assert items == {"Alpha": "open", "Beta": "done"}, f"Assistant response: {answer}"
+
+
 def test_cloud_agent_can_save_a_task_after_reading_a_link(tmp_path, monkeypatch):
     model = os.getenv("FRIDAY_TEST_MODEL", "groq/openai/gpt-oss-20b")
     path = str(tmp_path / "items.db")
