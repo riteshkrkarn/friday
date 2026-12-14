@@ -204,6 +204,27 @@ def test_explicitly_negated_item_creation_is_not_performed(tmp_path, instruction
         assert store.list_items() == []
 
 
+@pytest.mark.parametrize("arguments", [
+    {"title": "Beta"},
+    {"title": "Alpha", "due_date": "2030-01-01"},
+    {"title": "Alpha", "item_type": "project"},
+])
+def test_simple_title_only_capture_does_not_invent_task_details(tmp_path, arguments):
+    path = str(tmp_path / "items.db")
+    executor = ToolExecutor([ItemStoreTool(path)])
+    executor.begin_session(["Create a task called Alpha"])
+    result = executor.execute(ToolCall("wrong", "item_store", json.dumps({"action": "add", **arguments})))
+    assert not result.success and result.metadata["action_mismatch"]
+    with ItemStore(path) as store:
+        assert store.list_items() == []
+    executor.begin_session(["Create a task called Alpha"])
+    result = executor.execute(ToolCall("correct", "item_store", json.dumps({"action": "add", "title": "Alpha"})))
+    assert result.success
+    with ItemStore(path) as store:
+        task = store.list_items()[0]
+        assert task.title == "Alpha" and task.due_date is None
+
+
 @pytest.mark.parametrize("action", ["update", "delete"])
 def test_quoted_item_title_cannot_be_swapped_for_another(tmp_path, action):
     path = str(tmp_path / "items.db")

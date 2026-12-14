@@ -43,6 +43,10 @@ _EXPLICIT_MULTI_TASK = re.compile(
     r"(?P<delete_ids>[a-f0-9]{12}(?:\s*(?:,|\band\b)\s*[a-f0-9]{12}){1,4}))"
     r"[.!?]*\s*$", re.IGNORECASE,
 )
+_EXPLICIT_TASK_CAPTURE = re.compile(
+    r"^\s*(?:please\s+)?(?:create|add|save)\s+(?:a\s+|my\s+)?task\s+"
+    r"(?:called|named)\s+(?P<title>[\w -]{1,100}?)[.!?]*\s*$", re.IGNORECASE,
+)
 
 
 def explicit_multi_task_request(text: str) -> tuple[str, set[str], str] | None:
@@ -165,6 +169,27 @@ class ItemStoreTool(BaseTool):
                         success=False,
                         metadata={"action_negated": True},
                     )
+                if action == "add" and isinstance(selection_text, str):
+                    capture = _EXPLICIT_TASK_CAPTURE.fullmatch(selection_text)
+                    if capture:
+                        requested = capture.group("title").strip()
+                        # Requests containing possible extra instructions need
+                        # ordinary interpretation rather than a guessed title.
+                        ambiguous = re.search(
+                            r"\b(?:and|or|due|deadline|tomorrow|today|next|at|on|by|before|after)\b",
+                            requested, re.IGNORECASE,
+                        )
+                        if not ambiguous:
+                            actual = str(kwargs.get("title", "")).strip()
+                            supplied_extras = (kwargs.get("due_date") or kwargs.get("notes")
+                                               or str(kwargs.get("status", "open")).lower() != "open"
+                                               or str(kwargs.get("item_type", "task")).lower() != "task")
+                            if actual.casefold() != requested.casefold() or supplied_extras:
+                                return ToolResult(
+                                    tool_name=self.tool_id, success=False,
+                                    content="The proposed task does not match the requested title or details.",
+                                    metadata={"action_mismatch": True},
+                                )
                 if action in ("update", "delete") and isinstance(selection_text, str):
                     store.lock_for_selection()
                     item_id = str(kwargs.get("id", "")).strip()
