@@ -196,6 +196,10 @@ class WebSearchTool(BaseTool):
                 "required": ["query"],
             },
             category="search",
+            # Firecrawl can spend 60 seconds before falling back to a local
+            # fetch with its own 30-second timeout. The executor deadline must
+            # leave room for both, otherwise it abandons the tool mid-fallback.
+            timeout_seconds=100.0,
             metadata={
                 # Kept for backwards compatibility: existing readers (Settings
                 # UI, tools endpoint) expect a single Tavily key name here.

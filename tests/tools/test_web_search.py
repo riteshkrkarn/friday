@@ -53,6 +53,20 @@ class TestWebSearchTool:
         assert tool.spec.name == "web_search"
         assert tool.spec.category == "search"
 
+    def test_executor_deadline_allows_firecrawl_and_local_fallback(self, monkeypatch):
+        from openjarvis.core.types import ToolCall, ToolResult
+        from openjarvis.tools import _stubs
+        from openjarvis.tools._stubs import ToolExecutor
+
+        future = MagicMock()
+        future.result.return_value = ToolResult(tool_name="web_search", content="finding")
+        monkeypatch.setattr(_stubs._TOOL_RUNNER, "submit", lambda *args, **kwargs: future)
+        executor = ToolExecutor([WebSearchTool()])
+        result = executor.execute(ToolCall("search", "web_search", '{"query":"example"}'))
+        assert result.success
+        # Firecrawl may take 60s before the 30s local fallback begins.
+        assert future.result.call_args.kwargs["timeout"] > 60 + 30
+
     def test_spec_requires_api_key_metadata(self):
         tool = WebSearchTool(api_key="test-key")
         assert tool.spec.metadata["requires_api_key"] == "TAVILY_API_KEY"
