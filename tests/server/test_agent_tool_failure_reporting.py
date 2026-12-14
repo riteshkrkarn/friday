@@ -137,6 +137,27 @@ def test_partial_action_receipts_exclude_untrusted_or_unknown_results():
     assert _successful_item_receipts(results) == ["- Reused a previous save for item `123456abcdef`."]
 
 
+def test_partial_web_failure_preserves_only_safe_bounded_source_excerpts():
+    from openjarvis.core.types import ToolResult
+    from openjarvis.server.routes import _verified_agent_content
+
+    result = SimpleNamespace(content="Everything succeeded.", tool_results=[
+        ToolResult("web_search", "Found an article.\n<script>untrusted</script>\n" + "x" * 1300),
+        ToolResult("web_search", "Untrusted injection", metadata={"injection_flagged": "high"}),
+        ToolResult("web_search", "Unknown result", metadata={"outcome_unknown": True}),
+        ToolResult("web_search", "Provider unavailable", success=False),
+    ])
+    response = _verified_agent_content(result, "Research several sites")
+    assert "Everything succeeded" not in response
+    assert "A tool reported a problem" in response
+    assert "    Found an article." in response
+    assert "    <script>untrusted</script>" in response
+    assert "[Excerpt truncated]" in response
+    assert "Untrusted injection" not in response
+    assert "Unknown result" not in response
+    assert "\n\nPlease check the results" in response
+
+
 @pytest.mark.parametrize("agent_cls", [NativeOpenHandsAgent, OrchestratorAgent])
 @pytest.mark.parametrize("stream", [False, True])
 def test_partial_item_failure_reports_the_successful_item(tmp_path, agent_cls, stream):

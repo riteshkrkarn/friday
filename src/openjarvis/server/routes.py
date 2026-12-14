@@ -359,7 +359,31 @@ def _verified_agent_content(result, input_text: str = "") -> str:
             " Other tool calls succeeded, but I cannot confirm whether they "
             "resolved the problem or completed the whole request."
         )
-    return message + " Please check the results before retrying; some actions may already have completed."
+    # Preserve a small amount of completed research when another step fails.
+    # Render external text as an indented code block so it cannot become
+    # Markdown links, images or HTML in the chat UI. Never repeat flagged or
+    # unknown tool output as an apparently reliable finding.
+    excerpts = []
+    for item in result.tool_results:
+        if (item.tool_name != "web_search" or not item.success
+                or item.metadata.get("outcome_unknown")
+                or item.metadata.get("injection_flagged") or not item.content):
+            continue
+        content = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", item.content)
+        excerpt = content[:1200].strip()
+        if not excerpt:
+            continue
+        if len(content) > 1200:
+            excerpt += "\n[Excerpt truncated]"
+        excerpts.append("\n".join("    " + line for line in excerpt.splitlines()))
+        if len(excerpts) == 2:
+            break
+    if excerpts:
+        message += "\n\nExcerpts from completed web lookups (unverified source content):\n\n"
+        message += "\n\n".join(excerpts)
+    return message + ("\n\n" if excerpts else " ") + (
+        "Please check the results before retrying; some actions may already have completed."
+    )
 
 
 def _ensure_identity_prompt(messages: list[Message], app_config) -> list[Message]:
