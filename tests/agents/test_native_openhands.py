@@ -610,7 +610,7 @@ class TestUrlExpansion:
         from openjarvis.tools.web_search import WebSearchTool
 
         monkeypatch.setattr(
-            "openjarvis.security.runtime.execute_secured_tool",
+            WebSearchTool, "execute",
             lambda *args, **kwargs: ToolResult(tool_name="web_search", content="source " * 900),
         )
 
@@ -628,10 +628,10 @@ class TestUrlExpansion:
         agent.run(request, context=context)
 
         sent = engine.generate.call_args.args[0]
-        assert sent[-1].content.startswith(request)
-        assert "Do not recommend paid services." in sent[-1].content
-        assert "[Fetched content truncated to fit context window]" in sent[-1].content
-        assert "Earlier context" in sent[-2].content
+        assert any(message.role == Role.USER and message.content == request for message in sent)
+        assert any("Earlier context" in message.text for message in sent)
+        assert sent[-1].role == Role.TOOL
+        assert "[Output truncated]" in sent[-1].content
 
     def test_url_expansion_failure_returns_false(self, monkeypatch):
         import httpx
@@ -693,27 +693,30 @@ class TestUrlExpansion:
             for event in bus.history
         )
 
-    def test_url_expanded_uses_direct_path(self, monkeypatch):
-        """When URL is expanded, agent bypasses tool loop."""
-        import httpx
+    def test_url_prefetch_keeps_tools_available_for_followup(self, monkeypatch, tmp_path):
+        """A link fetch must not prevent the requested next action."""
+        import json
         from openjarvis.tools.web_search import WebSearchTool
+        from openjarvis.tools.item_tools import ItemStoreTool
+        from openjarvis.tools.item_store import ItemStore
 
-        mock_resp = MagicMock()
-        mock_resp.text = "<html><body>Article text here</body></html>"
-        mock_resp.headers = {"content-type": "text/html"}
-        mock_resp.raise_for_status = MagicMock()
-        monkeypatch.setattr(httpx.Client, "get", MagicMock(return_value=mock_resp))
+        monkeypatch.setattr(WebSearchTool, "execute", lambda *a, **kw: ToolResult(
+            tool_name="web_search", content="The registration deadline is January 30."
+        ))
 
         engine = MagicMock()
         engine.engine_id = "mock"
-        engine.generate.return_value = _engine_response("Summary of article.")
-        agent = NativeOpenHandsAgent(engine, "test-model", tools=[WebSearchTool()])
-        result = agent.run("Summarize: https://example.com/article")
-        assert result.content == "Summary of article."
-        assert result.turns == 1
-        # Only one generate call (direct, no tool loop)
-        assert engine.generate.call_count == 1
-        # The message should contain the fetched content, not tool descriptions
-        call_messages = engine.generate.call_args[0][0]
-        system_msg = call_messages[0].content
-        assert "tool" not in system_msg.lower()
+        engine.generate.side_effect = [
+            {"content": "", "tool_calls": [{"id": "save", "name": "item_store",
+                "arguments": json.dumps({"action": "add", "title": "Register", "item_type": "task"})}], "usage": {}},
+            _engine_response("Saved the registration task."),
+        ]
+        path = str(tmp_path / "items.db")
+        agent = NativeOpenHandsAgent(engine, "test-model", tools=[WebSearchTool(), ItemStoreTool(path)])
+        result = agent.run("Read https://example.com/article and create a task called Register.")
+        with ItemStore(path) as store:
+            assert [item.title for item in store.list_items()] == ["Register"]
+        assert [item.tool_name for item in result.tool_results] == ["web_search", "item_store"]
+        messages = engine.generate.call_args_list[0].args[0]
+        assert any(message.role == Role.TOOL and "deadline" in message.text for message in messages)
+        assert any(message.role == Role.USER and "create a task" in message.text for message in messages)

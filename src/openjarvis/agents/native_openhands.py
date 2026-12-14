@@ -313,46 +313,6 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             tool_descriptions=tool_descriptions,
         )
 
-        # Pre-fetch any URLs in the input so the LLM gets the content directly
-        original_input = input
-        input, url_expanded = self._expand_urls(input)
-
-        # If URL content was inlined, skip the tool loop -- just summarize directly
-        if url_expanded:
-            direct_messages = self._build_messages(
-                input,
-                context,
-                system_prompt=(
-                    "You are a helpful assistant. Respond directly to the user's "
-                    "request using the provided content. Do NOT include <think> tags."
-                ),
-            )
-            direct_messages = self._truncate_if_needed(
-                direct_messages, protected_user_text=original_input,
-            )
-            try:
-                result = self._generate(direct_messages)
-            except Exception:
-                # Propagate to the eval runner / server bridge so the failure
-                # is recorded as an error instead of a fake "input too long"
-                # answer that silently scores as 0%. Telemetry boundary is
-                # still emitted before re-raising.
-                self._emit_turn_end(turns=1, error=True)
-                raise
-            content, _ = self._prepare_text_response(result.get("content") or "")
-            usage = result.get("usage", {})
-            self._emit_turn_end(turns=1)
-            return AgentResult(
-                content=content,
-                tool_results=[],
-                turns=1,
-                metadata={
-                    "prompt_tokens": usage.get("prompt_tokens", 0),
-                    "completion_tokens": usage.get("completion_tokens", 0),
-                    "total_tokens": usage.get("total_tokens", 0),
-                },
-            )
-
         messages = self._build_messages(input, context, system_prompt=system_prompt)
         if self._prompt_builder is not None:
             # The shared builder supplies Friday's identity and persona, while
@@ -376,6 +336,23 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         messages = self._truncate_if_needed(messages, protected_user_text=input)
 
         all_tool_results: list[ToolResult] = []
+        # A requested URL is a real tool call, not user-authored text. Route it
+        # through the executor so policy, cancellation, taint and progress apply.
+        # Keep the original request and history available for subsequent steps.
+        url_match = re.search(r"https?://[^\s,;\"'<>]+", input)
+        if url_match and any(tool.spec.name == "web_search" for tool in self._tools):
+            url = url_match.group(0).rstrip(".,;)")
+            prefetch = ToolCall(
+                id="prefetch_url", name="web_search",
+                arguments=_json.dumps({"query": url}),
+            )
+            result = self._executor.execute(prefetch)
+            all_tool_results.append(result)
+            content = result.content or ""
+            if len(content) > 4000:
+                content = content[:4000] + "\n\n[Output truncated]"
+            messages.append(Message(role=Role.ASSISTANT, content="", tool_calls=[prefetch]))
+            messages.append(Message(role=Role.TOOL, content=content, tool_call_id=prefetch.id))
         turns = 0
         last_content = ""
         last_json_call = False
