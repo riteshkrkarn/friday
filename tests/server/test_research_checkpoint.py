@@ -418,6 +418,73 @@ def test_failed_sensitive_search_arguments_are_not_retained(tmp_path, monkeypatc
         assert store._conn.execute("SELECT COUNT(*) FROM chat_failed_research").fetchone()[0] == 0
 
 
+def test_mixed_research_and_action_resume_across_timeout_and_model_switch(tmp_path, monkeypatch):
+    path = str(tmp_path / "items.db")
+    calls = []
+
+    def search(self, **kwargs):
+        query = kwargs["query"]
+        calls.append(query)
+        if query == "site-b" and calls.count("site-b") == 1:
+            return ToolResult(tool_name="web_search", content="provider failed", success=False)
+        return ToolResult(tool_name="web_search", content=f"Finding from {query}")
+
+    monkeypatch.setattr(WebSearchTool, "execute", search)
+    release, finished = threading.Event(), threading.Event()
+    first = MagicMock()
+    first.engine_id = "mock"
+    item_call = {"id": "save", "name": "item_store", "arguments": json.dumps({
+        "action": "add", "title": "Register", "item_type": "task",
+    })}
+    search_b = {"id": "search-b", "name": "web_search", "arguments": json.dumps({"query": "site-b"})}
+    first_calls = [
+        {"id": "search-a", "name": "web_search", "arguments": json.dumps({"query": "site-a"})},
+        search_b,
+        item_call,
+    ]
+
+    def first_response(*args, **kwargs):
+        if first.generate.call_count == 1:
+            return {"content": "", "tool_calls": first_calls, "usage": {}}
+        release.wait(timeout=5)
+        finished.set()
+        return {"content": "Late result", "usage": {}}
+
+    first.generate.side_effect = first_response
+    request = {"model": "test-model", "stream": True, "request_id": "mixed-resume",
+               "messages": [{"role": "user", "content": "Compare the two sites and save a registration task"}]}
+    try:
+        with TestClient(_app(path, first, 1.0)) as client:
+            response = client.post("/v1/chat/completions", json=request)
+            assert '"reason":"timeout"' in response.text
+            assert "Finding from site-a" in response.text
+            release.set()
+            assert finished.wait(timeout=5)
+    finally:
+        release.set()
+    replacement = MagicMock()
+    replacement.engine_id = "mock"
+    captured = []
+
+    def next_response(messages, **kwargs):
+        captured.append(list(messages))
+        if len(captured) == 1:
+            return {"content": "", "tool_calls": [search_b, item_call], "usage": {}}
+        return {"content": "Research complete.", "usage": {}}
+
+    replacement.generate.side_effect = next_response
+    with TestClient(_app(path, replacement, 5)) as client:
+        retry = client.post("/v1/chat/completions", json={**request, "model": "fallback-model"})
+    assert retry.status_code == 200
+    assert "Research complete." in retry.text
+    assert calls == ["site-a", "site-b", "site-b"]
+    assert any("Finding from site-a" in m.text for m in captured[0])
+    assert any("lookup failed in the earlier attempt" in m.text for m in captured[0])
+    assert any("historical receipts" in m.text for m in captured[0])
+    with ItemStore(path) as store:
+        assert [item.title for item in store.list_items()] == ["Register"]
+
+
 def test_sensitive_web_result_is_not_persisted_for_retry(tmp_path, monkeypatch):
     path = str(tmp_path / "items.db")
     calls = []
