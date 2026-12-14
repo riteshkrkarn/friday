@@ -229,10 +229,12 @@ def test_only_latest_retry_can_read_after_a_recorded_action(tmp_path):
         assert store.mark_chat_action("scope", "first")
         assert store.begin_chat_attempt("scope", "second")
         assert store.get_research_checkpoint("scope", "second", "request", "call") == "finding"
+        assert store.save_research_checkpoint("scope", "second", "request", "new-call", "new finding")
         assert not store.save_research_checkpoint("scope", "first", "request", "late", "stale")
         assert store.begin_chat_attempt("scope", "third")
         assert store.get_research_checkpoint("scope", "second", "request", "call") is None
         assert store.get_research_checkpoint("scope", "third", "request", "call") == "finding"
+        assert store.get_research_checkpoint("scope", "third", "request", "new-call") == "new finding"
 
 
 def test_checkpoint_key_migration_requires_current_attempt(tmp_path):
@@ -300,6 +302,42 @@ def test_retry_after_item_action_reuses_research_without_duplicate_write(tmp_pat
     with ItemStore(path) as store:
         assert [item.title for item in store.list_items()] == ["Register"]
 
+
+def test_research_completed_on_retry_after_action_survives_another_restart(tmp_path, monkeypatch):
+    path = str(tmp_path / "items.db")
+    searches = []
+    monkeypatch.setattr(WebSearchTool, "execute", lambda self, **kwargs: (
+        searches.append(kwargs["query"]) or ToolResult(tool_name="web_search", content="New retry finding")
+    ))
+    request = {"model": "test-model", "request_id": "action-then-research",
+               "messages": [{"role": "user", "content": "Create a task and research the conference"}]}
+    first = MagicMock()
+    first.engine_id = "mock"
+    first.generate.side_effect = [
+        {"content": "", "tool_calls": [{"id": "save", "name": "item_store",
+         "arguments": json.dumps({"action": "add", "title": "Register"})}], "usage": {}},
+        RuntimeError("first failure"),
+    ]
+    with TestClient(_app(path, first, 5)) as client:
+        assert client.post("/v1/chat/completions", json=request).status_code == 500
+    second = MagicMock()
+    second.engine_id = "mock"
+    second.generate.side_effect = [
+        {"content": "", "tool_calls": [{"id": "search", "name": "web_search",
+         "arguments": json.dumps({"query": "conference"})}], "usage": {}},
+        RuntimeError("second failure"),
+    ]
+    with TestClient(_app(path, second, 5)) as client:
+        assert client.post("/v1/chat/completions", json=request).status_code == 500
+    third = MagicMock()
+    third.engine_id = "mock"
+    third.generate.return_value = {"content": "Summary", "usage": {}}
+    with TestClient(_app(path, third, 5)) as client:
+        assert client.post("/v1/chat/completions", json=request).status_code == 200
+    assert searches == ["conference"]
+    assert any("New retry finding" in message.text for message in third.generate.call_args.args[0])
+    with ItemStore(path) as store:
+        assert [item.title for item in store.list_items()] == ["Register"]
 
 def test_failed_web_lookup_is_not_cached(tmp_path, monkeypatch):
     path = str(tmp_path / "items.db")

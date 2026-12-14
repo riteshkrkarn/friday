@@ -285,7 +285,10 @@ class ItemStore:
                    JOIN chat_active_attempts AS b ON b.request_scope = a.request_scope
                    WHERE a.request_scope = ?""", (scope,),
             ).fetchone()
-            if owner is None or owner[0] != attempt or owner[1] != attempt:
+            # A retry may complete new read-only research after a prior action.
+            # Only the latest attempt may save it; the first-attempt action
+            # owner remains relevant to writes, not to successful reads.
+            if owner is None or owner[1] != attempt:
                 self._conn.rollback()
                 return False
             count = self._conn.execute(
