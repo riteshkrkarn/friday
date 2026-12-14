@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json as _json
 import re
+import time
 from dataclasses import replace
 from typing import Any, List, Optional
 
@@ -208,6 +209,32 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                     )
                 break
         return messages
+
+    def _generate_with_transient_retry(self, messages: list[Message], **kwargs: Any) -> dict:
+        """Retry one explicitly transient provider response without repeating tools."""
+        try:
+            return self._generate(messages, **kwargs)
+        except Exception as exc:
+            response = getattr(exc, "response", None)
+            status = getattr(exc, "status_code", None) or getattr(response, "status_code", None)
+            if status not in (429, 503):
+                raise
+            headers = getattr(response, "headers", None) or {}
+            retry_after = headers.get("retry-after")
+            try:
+                delay = max(0.25, float(retry_after)) if retry_after is not None else 0.25
+            except (ValueError, TypeError):
+                raise exc
+            # Do not stall an interactive request for a long provider quota window.
+            if not 0 <= delay <= 2:
+                raise
+            cancel_event = getattr(self._executor, "_cancel_event", None)
+            if cancel_event is not None:
+                if cancel_event.wait(delay):
+                    raise
+            else:
+                time.sleep(delay)
+            return self._generate(messages, **kwargs)
 
     @staticmethod
     def _strip_tool_call_text(text: str) -> str:
@@ -453,7 +480,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 gen_kwargs["tools"] = openai_tools
 
             try:
-                result = self._generate(messages, **gen_kwargs)
+                result = self._generate_with_transient_retry(messages, **gen_kwargs)
             except Exception:
                 # Propagate so the eval runner records a real error rather
                 # than a fake "input too long" string that silently scores 0.
