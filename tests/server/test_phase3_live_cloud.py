@@ -17,6 +17,8 @@ from openjarvis.server import item_routes
 from openjarvis.server.app import create_app
 from openjarvis.tools.item_store import ItemStore
 from openjarvis.tools.item_tools import ItemStoreTool
+from openjarvis.tools.web_search import WebSearchTool
+from openjarvis.core.types import ToolResult
 
 
 pytestmark = pytest.mark.skipif(
@@ -94,3 +96,24 @@ def test_cloud_agent_respects_request_to_leave_a_task_open(cloud_api):
     }])
     items = client.get("/v1/items").json()["items"]
     assert len(items) == 1 and items[0]["status"] == "open"
+
+
+def test_cloud_agent_can_save_a_task_after_reading_a_link(tmp_path, monkeypatch):
+    model = os.getenv("FRIDAY_TEST_MODEL", "groq/openai/gpt-oss-20b")
+    path = str(tmp_path / "items.db")
+    monkeypatch.setattr(item_routes, "_open_store", lambda: ItemStore(path))
+    monkeypatch.setattr(WebSearchTool, "execute", lambda *args, **kwargs: ToolResult(
+        tool_name="web_search", content="Synthetic event: a free student workshop.",
+    ))
+    config = JarvisConfig()
+    config.capture.enabled = False
+    config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    engine = CloudEngine()
+    agent = NativeOpenHandsAgent(engine, model, tools=[WebSearchTool(), ItemStoreTool(path)])
+    with TestClient(create_app(engine, model, agent=agent, config=config)) as client:
+        _chat(client, model, [{"role": "user", "content": (
+            "Read https://example.com/workshop and create a task called Register for workshop."
+        )}])
+        items = client.get("/v1/items").json()["items"]
+    assert len(items) == 1 and items[0]["title"].lower() == "register for workshop"
