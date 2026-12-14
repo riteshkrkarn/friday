@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearPendingChatRetry, readPendingChatRetry, savePendingChatRetry } from './chat-retry';
+import { useAppStore } from './store';
 
-afterEach(() => sessionStorage.clear());
+afterEach(() => { sessionStorage.clear(); localStorage.clear(); vi.restoreAllMocks(); });
 
 describe('interrupted chat retry', () => {
   it('preserves the original request and operation identity for its conversation', () => {
@@ -12,6 +13,7 @@ describe('interrupted chat retry', () => {
       temperature: 0.7, maxTokens: 1024,
     };
     savePendingChatRetry(pending);
+    sessionStorage.clear(); // A newly opened desktop/browser session still has the retry.
     expect(readPendingChatRetry('chat-1')).toEqual(pending);
     expect(readPendingChatRetry('chat-2')).toBeNull();
     clearPendingChatRetry('chat-1');
@@ -21,5 +23,30 @@ describe('interrupted chat retry', () => {
   it('ignores malformed pending requests', () => {
     sessionStorage.setItem('friday:chat-retry:chat-1', '{"conversationId":"chat-1"}');
     expect(readPendingChatRetry('chat-1')).toBeNull();
+  });
+
+  it('expires durable retries after a day', () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+    const pending = {
+      conversationId: 'chat-1', requestId: 'request-1', content: 'Research',
+      model: 'cloud-model', messages: [{ role: 'user', content: 'Research' }],
+      temperature: 0.7, maxTokens: 1024,
+    };
+    savePendingChatRetry(pending);
+    clock.mockReturnValue(1_000 + 24 * 60 * 60 * 1000);
+    expect(readPendingChatRetry('chat-1')).toBeNull();
+    expect(localStorage.getItem('friday:chat-retry:chat-1')).toBeNull();
+  });
+
+  it('clears the pending request when its conversation is deleted', () => {
+    const id = useAppStore.getState().createConversation('cloud-model');
+    savePendingChatRetry({
+      conversationId: id, requestId: 'request-1', content: 'Research',
+      model: 'cloud-model', messages: [{ role: 'user', content: 'Research' }],
+      temperature: 0.7, maxTokens: 1024,
+    });
+    useAppStore.getState().deleteConversation(id);
+    expect(readPendingChatRetry(id)).toBeNull();
+    expect(localStorage.getItem(`friday:chat-retry:${id}`)).toBeNull();
   });
 });

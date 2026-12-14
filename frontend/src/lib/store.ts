@@ -18,6 +18,7 @@ import type {
 import type { ManagedAgent } from './api';
 import { isEmbedOnlyModel } from './model-capabilities';
 import { serializeToolCallArguments } from './tool-call';
+import { clearPendingChatRetry } from './chat-retry';
 
 export interface CachedConnector {
   connector_id: string;
@@ -456,6 +457,7 @@ export const useAppStore = create<AppState>((set, get) => {
 
       const store = loadConversations();
       delete store.conversations[id];
+      clearPendingChatRetry(id);
       if (store.activeId === id) {
         const remaining = Object.keys(store.conversations);
         store.activeId = remaining.length > 0 ? remaining[0] : null;

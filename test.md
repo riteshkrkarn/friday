@@ -67,7 +67,7 @@ On 14 December 2026, the user reported these checks working in the web app. Tool
 
 1. [ ] Ask Friday to create a new task with a unique name. While it is responding, press **Stop**. If it responds too quickly, note that you couldn't test this step.
 2. [ ] Check Today before retrying. The task may already have been saved; stopping cannot undo an action already underway. Friday should say when the result is uncertain.
-3. [ ] If **Retry request** appears, use that button in the same conversation and session. Don't send the prompt again as a new message for this test. Check Today: the task should appear no more than once. Friday may explain that some actions cannot safely be retried.
+3. [ ] If **Retry request** appears, use that button in the same conversation. With persistent browser storage, you can restart the app and return to the conversation within 24 hours. Don't send the prompt again as a new message for this test. Check Today: the task should appear no more than once. Friday may explain that some actions cannot safely be retried.
 
 ## 5. Optional failure and configuration checks
 

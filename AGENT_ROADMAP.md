@@ -32,7 +32,7 @@ The milestone is complete for the implemented agent-chat and personal-item proto
 - [x] Distinguish an item-store success from an unsupported reminder-scheduling claim in the common save-and-remind case.
 - [x] Include validated item IDs for successful item writes when another tool call fails, distinguishing reused saves.
 - [x] Support an explicit `request_id` for retrying identical agent-backed chat item-creation calls across requests and server restarts, including intentionally repeated identical items.
-- [x] Offer an explicit chat retry after an interrupted or uncertain request, preserving its request ID and original model input within the browser session.
+- [x] Offer an explicit chat retry after an interrupted or uncertain request, preserving its request ID and original model input for up to 24 hours across browser or desktop restarts when persistent browser storage is available. Clear the local retry record when its conversation is deleted. This does not delete a server-side research checkpoint immediately.
 - [x] For item creations tracked with the current request ID format, reject changed details at the same position on retry; preserve compatibility with the earlier retry key for unchanged items.
 - [x] Once an item creation has been recorded for a request, prevent a later attempt from introducing additional item creations; report that the new action was not performed.
 - [x] On keyed agent-chat retries, block action tools whose prior outcomes cannot be verified; permit selected built-in reads and protected item creation. Report blocked work to the user.

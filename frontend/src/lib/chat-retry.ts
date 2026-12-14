@@ -10,18 +10,37 @@ export interface PendingChatRetry {
 }
 
 const keyFor = (conversationId: string) => `friday:chat-retry:${conversationId}`;
+const RETRY_LIFETIME_MS = 24 * 60 * 60 * 1000;
 
 export function savePendingChatRetry(pending: PendingChatRetry): void {
   try {
-    sessionStorage.setItem(keyFor(pending.conversationId), JSON.stringify(pending));
+    localStorage.setItem(keyFor(pending.conversationId), JSON.stringify({
+      pending, expiresAt: Date.now() + RETRY_LIFETIME_MS,
+    }));
+    sessionStorage.removeItem(keyFor(pending.conversationId));
   } catch {
-    // In-memory retry remains available when browser storage is unavailable.
+    try { sessionStorage.setItem(keyFor(pending.conversationId), JSON.stringify(pending)); } catch {}
   }
 }
 
 export function readPendingChatRetry(conversationId: string): PendingChatRetry | null {
   try {
-    const value: unknown = JSON.parse(sessionStorage.getItem(keyFor(conversationId)) || 'null');
+    const key = keyFor(conversationId);
+    let stored: unknown = null;
+    try { stored = JSON.parse(localStorage.getItem(key) || 'null'); } catch {}
+    let value: unknown = null;
+    if (stored && typeof stored === 'object') {
+      const envelope = stored as { pending?: unknown; expiresAt?: unknown };
+      if (typeof envelope.expiresAt === 'number' && Number.isFinite(envelope.expiresAt) && envelope.expiresAt > Date.now()) {
+        value = envelope.pending;
+      } else {
+        try { localStorage.removeItem(key); } catch {}
+        try { sessionStorage.removeItem(key); } catch {}
+      }
+    }
+    if (!value) {
+      try { value = JSON.parse(sessionStorage.getItem(key) || 'null'); } catch {}
+    }
     if (!value || typeof value !== 'object') return null;
     const p = value as PendingChatRetry;
     if (p.conversationId !== conversationId || typeof p.requestId !== 'string' ||
@@ -37,9 +56,6 @@ export function readPendingChatRetry(conversationId: string): PendingChatRetry |
 }
 
 export function clearPendingChatRetry(conversationId: string): void {
-  try {
-    sessionStorage.removeItem(keyFor(conversationId));
-  } catch {
-    // Storage can be unavailable in private or embedded browsing contexts.
-  }
+  try { localStorage.removeItem(keyFor(conversationId)); } catch {}
+  try { sessionStorage.removeItem(keyFor(conversationId)); } catch {}
 }
