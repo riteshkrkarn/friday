@@ -4,6 +4,7 @@ import hashlib
 import json
 from unittest.mock import MagicMock
 
+import pytest
 from fastapi.testclient import TestClient
 
 from openjarvis.agents.native_openhands import NativeOpenHandsAgent
@@ -46,7 +47,8 @@ def test_confirmed_item_action_creates_private_scoped_receipt(tmp_path):
         assert store.get_prior_action_receipts(scope, "second", "fingerprint") == []
 
 
-def test_retry_gives_model_historical_receipt_without_repeating_action(tmp_path):
+@pytest.mark.parametrize("custom_tool", [False, True])
+def test_retry_gives_model_historical_receipt_without_repeating_action(tmp_path, custom_tool):
     path = str(tmp_path / "items.db")
     config = JarvisConfig()
     config.capture.enabled = config.reminders.enabled = False
@@ -66,11 +68,18 @@ def test_retry_gives_model_historical_receipt_without_repeating_action(tmp_path)
     second = MagicMock()
     second.engine_id = "mock"
     second.generate.return_value = {"content": "Done.", "usage": {}}
-    agent = NativeOpenHandsAgent(second, "test-model", tools=[ItemStoreTool(path)])
+    class CustomItemTool(ItemStoreTool):
+        pass
+
+    tool = CustomItemTool(path) if custom_tool else ItemStoreTool(path)
+    agent = NativeOpenHandsAgent(second, "test-model", tools=[tool])
     with TestClient(create_app(second, "test-model", agent=agent, config=config)) as client:
         response = client.post("/v1/chat/completions", json=request)
     assert response.status_code == 200
-    assert "Done." in response.text
+    if custom_tool:
+        assert "could not confirm" in response.text.lower()
+    else:
+        assert "Done." in response.text
     with ItemStore(path) as store:
         items = store.list_items()
         assert len(items) == 1

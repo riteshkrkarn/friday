@@ -464,6 +464,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         if executor._request_scope and executor._request_attempt_id and executor._request_fingerprint:
             try:
                 from openjarvis.tools.item_store import ItemStore
+                from openjarvis.tools.item_tools import ItemStoreTool
                 from openjarvis.tools.web_search import WebSearchTool
 
                 with ItemStore(executor._request_journal_path or "") as store:
@@ -483,7 +484,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                         details.append(f"- {action}: item {item_id}" + (f" (status then: {status})" if status else ""))
                         # A historical receipt alone cannot establish the
                         # current state. Re-check through the secured tool.
-                        if action == "delete":
+                        if action == "delete" or type(executor._tools.get("item_store")) is not ItemStoreTool:
                             continue
                         current_result = executor._execute(ToolCall(
                             id=f"verify_{item_id}", name="item_store",
