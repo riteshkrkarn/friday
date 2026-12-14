@@ -49,6 +49,18 @@ _EXPLICIT_TASK_CAPTURE = re.compile(
 )
 
 
+def explicit_title_only_task(text: str) -> str | None:
+    """Recognize a simple task title without guessing at extra instructions."""
+    capture = _EXPLICIT_TASK_CAPTURE.fullmatch(text)
+    if not capture:
+        return None
+    title = capture.group("title").strip()
+    if re.search(r"\b(?:and|or|due|deadline|tomorrow|today|next|at|on|by|before|after)\b",
+                 title, re.IGNORECASE):
+        return None
+    return title
+
+
 def explicit_multi_task_request(text: str) -> tuple[str, set[str], str] | None:
     """Recognize only a complete, affirmative action on explicit task IDs."""
     match = _EXPLICIT_MULTI_TASK.fullmatch(text)
@@ -170,26 +182,18 @@ class ItemStoreTool(BaseTool):
                         metadata={"action_negated": True},
                     )
                 if action == "add" and isinstance(selection_text, str):
-                    capture = _EXPLICIT_TASK_CAPTURE.fullmatch(selection_text)
-                    if capture:
-                        requested = capture.group("title").strip()
-                        # Requests containing possible extra instructions need
-                        # ordinary interpretation rather than a guessed title.
-                        ambiguous = re.search(
-                            r"\b(?:and|or|due|deadline|tomorrow|today|next|at|on|by|before|after)\b",
-                            requested, re.IGNORECASE,
-                        )
-                        if not ambiguous:
-                            actual = str(kwargs.get("title", "")).strip()
-                            supplied_extras = (kwargs.get("due_date") or kwargs.get("notes")
-                                               or str(kwargs.get("status", "open")).lower() != "open"
-                                               or str(kwargs.get("item_type", "task")).lower() != "task")
-                            if actual.casefold() != requested.casefold() or supplied_extras:
-                                return ToolResult(
-                                    tool_name=self.tool_id, success=False,
-                                    content="The proposed task does not match the requested title or details.",
-                                    metadata={"action_mismatch": True},
-                                )
+                    requested = explicit_title_only_task(selection_text)
+                    if requested:
+                        actual = str(kwargs.get("title", "")).strip()
+                        supplied_extras = (kwargs.get("due_date") or kwargs.get("notes")
+                                           or str(kwargs.get("status", "open")).lower() != "open"
+                                           or str(kwargs.get("item_type", "task")).lower() != "task")
+                        if actual.casefold() != requested.casefold() or supplied_extras:
+                            return ToolResult(
+                                tool_name=self.tool_id, success=False,
+                                content="The proposed task does not match the requested title or details.",
+                                metadata={"action_mismatch": True},
+                            )
                 if action in ("update", "delete") and isinstance(selection_text, str):
                     store.lock_for_selection()
                     item_id = str(kwargs.get("id", "")).strip()

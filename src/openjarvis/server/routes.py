@@ -300,7 +300,7 @@ def _verified_agent_content(result, input_text: str = "") -> str:
     """Do not relay an unverified success claim after a tool reports failure."""
     failures = [item for item in result.tool_results if not item.success]
     if not failures:
-        from openjarvis.tools.item_tools import explicit_multi_task_request
+        from openjarvis.tools.item_tools import explicit_multi_task_request, explicit_title_only_task
 
         multi = explicit_multi_task_request(input_text)
         claims_completion = (_GENERIC_COMPLETION.match(result.content or "") or
@@ -372,6 +372,24 @@ def _verified_agent_content(result, input_text: str = "") -> str:
                         f"I could not confirm that the item was {verb}: no successful "
                         f"item {label} was reported. Check your items before retrying."
                     )
+        title = explicit_title_only_task(input_text)
+        if (title and (_ITEM_CREATE_CLAIM.search(result.content or "") or generic_completion)
+                and not ("?" in (result.content or "") and re.search(
+                    r"\b(?:deadline|due date|notes|details)\b", result.content or "", re.I))):
+            for item in result.tool_results:
+                args = item.metadata.get("arguments")
+                if (not item.success or item.metadata.get("outcome_unknown")
+                        or item.metadata.get("recovered_receipt") or item.tool_name != "item_store"
+                        or not isinstance(args, dict) or args.get("action") != "add"
+                        or str(args.get("title", "")).strip().casefold() != title.casefold()):
+                    continue
+                try:
+                    payload = json.loads(item.content)
+                    if (payload.get("item_type") == "task" and not payload.get("due_date")
+                            and not payload.get("notes")):
+                        return (result.content or "Task saved.") + "\n\nWould you like to add a deadline or notes?"
+                except (TypeError, ValueError, AttributeError):
+                    pass
         return result.content
 
     names = sorted({item.tool_name or "unknown tool" for item in failures})

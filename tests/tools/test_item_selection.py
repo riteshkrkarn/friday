@@ -225,6 +225,49 @@ def test_simple_title_only_capture_does_not_invent_task_details(tmp_path, argume
         assert task.title == "Alpha" and task.due_date is None
 
 
+@pytest.mark.parametrize("stream", [False, True])
+def test_title_only_capture_offers_optional_details_after_save(tmp_path, stream):
+    path = str(tmp_path / "items.db")
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.side_effect = [
+        {"content": "", "tool_calls": [{"id": "save", "name": "item_store",
+         "arguments": json.dumps({"action": "add", "title": "Alpha"})}], "usage": {}},
+        {"content": "Done.", "usage": {}},
+    ]
+    config = JarvisConfig()
+    config.capture.enabled = config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(path)])
+    with TestClient(create_app(engine, "test-model", agent=agent, config=config)) as client:
+        response = client.post("/v1/chat/completions", json={
+            "model": "test-model", "stream": stream,
+            "messages": [{"role": "user", "content": "Create a task called Alpha"}],
+        })
+    assert response.status_code == 200
+    assert "Would you like to add a deadline or notes?" in response.text
+    with ItemStore(path) as store:
+        task = store.list_items()[0]
+        assert task.title == "Alpha" and task.due_date is None
+
+
+@pytest.mark.parametrize("reply,expected_count", [
+    ("I saved the task without a deadline.", 1),
+    ("I saved the task. Would you like to add a deadline?", 0),
+])
+def test_optional_details_offer_is_not_repeated(reply, expected_count):
+    from openjarvis.agents._stubs import AgentResult
+    from openjarvis.core.types import ToolResult
+    from openjarvis.server.routes import _verified_agent_content
+
+    result = AgentResult(content=reply, tool_results=[ToolResult(
+        "item_store", json.dumps({"id": "a" * 12, "item_type": "task", "due_date": None, "notes": ""}),
+        metadata={"arguments": {"action": "add", "title": "Alpha"}},
+    )])
+    answer = _verified_agent_content(result, "Create a task called Alpha")
+    assert answer.count("Would you like to add a deadline or notes?") == expected_count
+
+
 @pytest.mark.parametrize("action", ["update", "delete"])
 def test_quoted_item_title_cannot_be_swapped_for_another(tmp_path, action):
     path = str(tmp_path / "items.db")
