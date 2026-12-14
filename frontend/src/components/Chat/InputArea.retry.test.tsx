@@ -57,4 +57,26 @@ describe('chat retry control', () => {
     await act(async () => root.unmount());
     container.remove();
   });
+
+  it('explicitly retries with the selected model and preserves the request identity', async () => {
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    useAppStore.setState({ selectedModel: 'primary', modelLoading: false, deepResearch: false });
+    await act(async () => root.render(<InputArea />));
+    await act(async () => window.dispatchEvent(new CustomEvent('friday:compose', { detail: 'Research' })));
+    await act(async () => {
+      (container.querySelector('[aria-label="Send message"]') as HTMLButtonElement).click();
+    });
+    await act(async () => useAppStore.setState({ selectedModel: 'fallback' }));
+    const button = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('Retry using fallback'));
+    expect(button).toBeDefined();
+    await act(async () => button!.click());
+    expect(sent.requests[1].model).toBe('fallback');
+    expect(sent.requests[1].request_id).toBe(sent.requests[0].request_id);
+    expect(sent.requests[1].messages).toEqual(sent.requests[0].messages);
+    await act(async () => root.unmount());
+    container.remove();
+  });
 });
