@@ -46,7 +46,12 @@ class ItemStoreTool(BaseTool):
             description=(
                 "Manage Friday personal items (hackathons, projects, tasks, "
                 "achievements): add, get, update, delete, list/search, check "
-                "upcoming deadlines, or list pending resume/portfolio updates."
+                "upcoming deadlines, or list pending resume/portfolio updates. "
+                "A clear request to save a title does not require a due date or "
+                "notes. Never invent missing details. After a successful save, "
+                "you may offer to add them. If another requested action needs "
+                "an unknown deadline, ask for clarification rather than guessing. "
+                "Saving an item does not schedule a reminder."
             ),
             parameters={
                 "type": "object",

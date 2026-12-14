@@ -56,6 +56,7 @@ def test_cloud_agent_follows_up_on_the_task_in_the_conversation(cloud_api):
     answer = _chat(client, model, [first])
     items = client.get("/v1/items").json()["items"]
     assert len(items) == 1 and items[0]["title"].lower() == "prepare the budget proposal"
+    assert items[0]["due_date"] is None
     item_id = items[0]["id"]
 
     _chat(client, model, [
