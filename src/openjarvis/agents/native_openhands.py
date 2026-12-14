@@ -13,6 +13,7 @@ import logging
 import re
 import time
 from dataclasses import replace
+from datetime import datetime, timedelta
 from typing import Any, List, Optional
 
 from openjarvis.agents._stubs import AgentContext, AgentResult, ToolUsingAgent
@@ -385,6 +386,57 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         # Only the server can grant this fast path, and only when it knows
         # there was no caller or memory context to interpret. Custom agent
         # prompts also retain the ordinary model-driven behavior.
+        due_lookup = re.fullmatch(
+            r"\s*(?:what(?:'s| is)|what items are)\s+due\s+(today|tomorrow)[.!?]*\s*",
+            input, re.IGNORECASE,
+        )
+        if (context and context.metadata.get("direct_lookup_allowed")
+                and self._prompt_builder is None
+                and not load_system_prompt_override("native_openhands") and due_lookup):
+            from openjarvis.prompt.time_context import resolve_timezone
+            from openjarvis.tools.item_tools import ItemStoreTool
+
+            if type(self._executor._tools.get("item_store")) is ItemStoreTool:
+                _, zone = resolve_timezone(context.metadata.get("configured_timezone", ""))
+                offset = 1 if due_lookup.group(1).lower() == "tomorrow" else 0
+                target = datetime.now(zone).date() + timedelta(days=offset)
+                date_text = target.isoformat()
+                results = []
+                items = []
+                for status in ("open", "in_progress"):
+                    result = self._executor.execute(ToolCall(
+                        id=f"due_{status}", name="item_store", arguments=_json.dumps({
+                            "action": "list", "status": status, "due_after": date_text,
+                            "due_before": date_text, "limit": 101,
+                        }),
+                    ))
+                    results.append(result)
+                    if result.success:
+                        try:
+                            payload = _json.loads(result.content)
+                            if not isinstance(payload, list):
+                                raise ValueError("Invalid item list")
+                            items.extend(payload)
+                        except (TypeError, ValueError):
+                            result.success = False
+                try:
+                    items.sort(key=lambda item: (str(item["item_type"]), str(item["title"]).casefold()))
+                    lines = []
+                    for item in items[:100]:
+                        title = re.sub(r"[\x00-\x1f\x7f]+", " ", str(item["title"]))[:500]
+                        kind = re.sub(r"[\x00-\x1f\x7f]+", " ", str(item["item_type"]))[:40]
+                        lines.append(f"    - {title} ({kind})")
+                    content = (f"Items due {date_text}:\n\n" + "\n".join(lines)
+                               if lines else f"There are no open or in-progress items due {date_text}.")
+                    if len(items) > 100:
+                        content += "\n\nShowing the first 100 items."
+                except (TypeError, KeyError):
+                    if results:
+                        results[0].success = False
+                    content = "I could not read the due items."
+                self._emit_turn_end(turns=1)
+                return AgentResult(content=content, tool_results=results, turns=1)
+
         lookup = re.fullmatch(
             r"\s*(?:please\s+)?(?:list|show)(?:\s+me)?\s+(?:my\s+)?"
             r"(?:(?P<prefix>open|done|completed|in progress|archived|all)\s+)?tasks"

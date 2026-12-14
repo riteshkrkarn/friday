@@ -786,6 +786,7 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                 trace_store=getattr(request.app.state, "trace_store", None),
                 bus=getattr(request.app.state, "bus", None),
                 direct_lookup_allowed=direct_lookup_allowed,
+                configured_timezone=getattr(getattr(config, "system_prompt", None), "timezone", ""),
                 memory_service=getattr(request.app.state, "memory_service", None),
                 timeout_seconds=getattr(
                     getattr(config, "server", None),
@@ -835,6 +836,7 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                 trace_store=getattr(request.app.state, "trace_store", None),
                 bus=getattr(request.app.state, "bus", None),
                 direct_lookup_allowed=direct_lookup_allowed,
+                configured_timezone=getattr(getattr(config, "system_prompt", None), "timezone", ""),
             )
         except Exception as exc:
             raise HTTPException(status_code=500, detail=_agent_error_message(exc)) from exc
@@ -1176,6 +1178,7 @@ def _handle_agent(
     research_callback=None,
     action_callback=None,
     direct_lookup_allowed=False,
+    configured_timezone="",
 ) -> ChatCompletionResponse:
     """Run through agent.
 
@@ -1191,6 +1194,7 @@ def _handle_agent(
     # Build context from prior messages
     ctx = AgentContext()
     ctx.metadata["direct_lookup_allowed"] = direct_lookup_allowed
+    ctx.metadata["configured_timezone"] = configured_timezone
     if len(req.messages) > 1:
         prior = _to_messages(req.messages[:-1])
         for m in prior:
@@ -1407,6 +1411,7 @@ async def _handle_agent_stream(
     memory_service=None,
     timeout_seconds=None,
     direct_lookup_allowed=False,
+    configured_timezone="",
 ):
     """Run the configured agent and return its result as an SSE response.
 
@@ -1506,6 +1511,7 @@ async def _handle_agent_stream(
                     research_callback=publish_research,
                     action_callback=publish_action,
                     direct_lookup_allowed=direct_lookup_allowed,
+                    configured_timezone=configured_timezone,
             )
         )
         pending_progress = None

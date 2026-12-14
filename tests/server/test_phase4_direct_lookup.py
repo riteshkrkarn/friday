@@ -1,6 +1,7 @@
 """Narrow first-turn lookups use the item tool without bypassing instructions."""
 
 from unittest.mock import MagicMock
+from datetime import datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -61,6 +62,39 @@ def test_common_first_turn_task_filters_are_direct(tmp_path, query, expected, ex
     assert response.status_code == 200
     assert all(value in response.text for value in expected)
     assert all(value not in response.text for value in excluded)
+    engine.generate.assert_not_called()
+
+
+@pytest.mark.parametrize("zone,expected,excluded,stream", [
+    ("UTC", "UTC deadline", "India deadline", False),
+    ("Asia/Kolkata", "India deadline", "UTC deadline", True),
+])
+def test_due_lookup_uses_caller_zone_and_combines_active_items(tmp_path, monkeypatch, zone, expected, excluded, stream):
+    class FrozenDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 1, 1, 23, 30, tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr("openjarvis.agents.native_openhands.datetime", FrozenDatetime)
+    path = str(tmp_path / "items.db")
+    with ItemStore(path) as store:
+        store.add_item("UTC deadline", "task", due_date="2026-01-02")
+        store.add_item("India deadline", "project", due_date="2026-01-03", status="in_progress")
+        store.add_item("Completed item", "task", due_date="2026-01-03", status="done")
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    config = JarvisConfig()
+    config.capture.enabled = config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(path)])
+    with TestClient(create_app(engine, "test-model", agent=agent, config=config)) as client:
+        response = client.post("/v1/chat/completions", headers={"X-OpenJarvis-Timezone": zone}, json={
+            "model": "test-model", "stream": stream,
+            "messages": [{"role": "user", "content": "What's due tomorrow?"}],
+        })
+    assert response.status_code == 200
+    assert expected in response.text and excluded not in response.text
+    assert "Completed item" not in response.text
     engine.generate.assert_not_called()
 
 
