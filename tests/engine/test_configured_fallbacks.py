@@ -65,6 +65,52 @@ def test_generate_uses_explicit_fallback_and_reports_model(engines):
     assert fallback.calls == ["groq/model"]
 
 
+def test_agent_fallback_keeps_completed_tool_result():
+    """A provider failure on the next step must not repeat a completed tool."""
+    from openjarvis.agents.native_openhands import NativeOpenHandsAgent
+    from openjarvis.core.types import Role, ToolResult
+    from openjarvis.tools._stubs import BaseTool, ToolSpec
+
+    class Lookup(BaseTool):
+        tool_id = "lookup"
+        calls = 0
+
+        @property
+        def spec(self):
+            return ToolSpec(name="lookup", description="Read a fact", parameters={"type": "object", "properties": {}})
+
+        def execute(self, **kwargs):
+            self.calls += 1
+            return ToolResult(tool_name="lookup", content="synthetic finding", success=True)
+
+    class Primary(FakeEngine):
+        def generate(self, messages, *, model, **kwargs):
+            self.calls.append(model)
+            if len(self.calls) == 1:
+                return {"content": "", "usage": {}, "tool_calls": [
+                    {"id": "lookup-1", "name": "lookup", "arguments": "{}"}
+                ]}
+            raise EngineConnectionError("offline")
+
+    class Fallback(FakeEngine):
+        def generate(self, messages, *, model, **kwargs):
+            self.received = list(messages)
+            return super().generate(messages, model=model, **kwargs)
+
+    primary, fallback = Primary("primary"), Fallback("fallback")
+    router = MultiEngine(
+        [("one", primary), ("two", fallback)],
+        fallbacks=[("primary", "one"), ("fallback", "two")],
+    )
+    tool = Lookup()
+    result = NativeOpenHandsAgent(router, "primary", tools=[tool]).run("Find the fact")
+
+    assert result.content == "fallback answer"
+    assert tool.calls == 1
+    assert any(m.role == Role.USER and m.text == "Find the fact" for m in fallback.received)
+    assert any(m.role == Role.TOOL and m.text == "synthetic finding" for m in fallback.received)
+
+
 def test_does_not_retry_bad_requests_or_unconfigured_models(engines):
     router, primary, fallback = engines
     request = httpx.Request("POST", "https://example.invalid")
