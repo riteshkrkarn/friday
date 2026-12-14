@@ -619,6 +619,7 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
 
     # Tell Friday about the actual running setup. Preserve caller-controlled
     # system prompts and the raw client-supplied tool-calling API.
+    direct_lookup_allowed = False
     if config is not None and not caller_supplied_system and not request_body.tools:
         from openjarvis.server.capabilities import capability_instructions, capability_snapshot
         from openjarvis.server.models import ChatMessage
@@ -631,6 +632,8 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
             identity = _ensure_identity_prompt([], config)
             if identity:
                 capability_text = f"{identity[0].text}\n\n{capability_text}"
+        direct_lookup_allowed = (use_server_agent and len(request_body.messages) == 1
+                                 and request_body.messages[0].role == "user")
         request_body.messages.insert(0, ChatMessage(role="system", content=capability_text))
 
     # Run complexity analysis on the last user message
@@ -709,6 +712,7 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                 complexity_info,
                 trace_store=getattr(request.app.state, "trace_store", None),
                 bus=getattr(request.app.state, "bus", None),
+                direct_lookup_allowed=direct_lookup_allowed,
                 memory_service=getattr(request.app.state, "memory_service", None),
                 timeout_seconds=getattr(
                     getattr(config, "server", None),
@@ -757,6 +761,7 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                 complexity_info,
                 trace_store=getattr(request.app.state, "trace_store", None),
                 bus=getattr(request.app.state, "bus", None),
+                direct_lookup_allowed=direct_lookup_allowed,
             )
         except Exception as exc:
             raise HTTPException(status_code=500, detail=_agent_error_message(exc)) from exc
@@ -1096,6 +1101,7 @@ def _handle_agent(
     cancel_event=None,
     progress_callback=None,
     research_callback=None,
+    direct_lookup_allowed=False,
 ) -> ChatCompletionResponse:
     """Run through agent.
 
@@ -1110,6 +1116,7 @@ def _handle_agent(
 
     # Build context from prior messages
     ctx = AgentContext()
+    ctx.metadata["direct_lookup_allowed"] = direct_lookup_allowed
     if len(req.messages) > 1:
         prior = _to_messages(req.messages[:-1])
         for m in prior:
@@ -1283,6 +1290,7 @@ async def _handle_agent_stream(
     bus=None,
     memory_service=None,
     timeout_seconds=None,
+    direct_lookup_allowed=False,
 ):
     """Run the configured agent and return its result as an SSE response.
 
@@ -1363,6 +1371,7 @@ async def _handle_agent_stream(
                     cancel_event=cancel_event,
                     progress_callback=publish_progress,
                     research_callback=publish_research,
+                    direct_lookup_allowed=direct_lookup_allowed,
             )
         )
         pending_progress = None

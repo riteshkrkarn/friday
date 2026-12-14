@@ -343,6 +343,46 @@ class NativeOpenHandsAgent(ToolUsingAgent):
     ) -> AgentResult:
         self._emit_turn_start(input)
 
+        # Only the server can grant this fast path, and only when it knows
+        # there was no caller or memory context to interpret. Custom agent
+        # prompts also retain the ordinary model-driven behavior.
+        if (context and context.metadata.get("direct_lookup_allowed")
+                and self._prompt_builder is None
+                and not load_system_prompt_override("native_openhands")
+                and re.fullmatch(
+                    r"\s*(?:please\s+)?(?:list|show)(?:\s+me)?\s+(?:my\s+)?"
+                    r"tasks\s+with\s+status\s+open[.!?]*\s*", input, re.IGNORECASE,
+                )):
+            from openjarvis.tools.item_tools import ItemStoreTool
+
+            if type(self._executor._tools.get("item_store")) is ItemStoreTool:
+                result = self._executor.execute(ToolCall(
+                    id="direct_open_tasks", name="item_store",
+                    arguments=_json.dumps({"action": "list", "item_type": "task", "status": "open", "limit": 100}),
+                ))
+                if result.success:
+                    try:
+                        items = _json.loads(result.content)
+                        if not isinstance(items, list):
+                            raise ValueError("Invalid item list")
+                        lines = []
+                        for item in items:
+                            title = re.sub(r"[\x00-\x1f\x7f]+", " ", str(item["title"])).strip()
+                            due = item.get("due_date")
+                            due = re.sub(r"[\x00-\x1f\x7f]+", " ", str(due))[:50] if due else ""
+                            lines.append("    - " + title[:500] + (f" (due {due})" if due else ""))
+                        content = ("Tasks with status open:\n\n" + "\n".join(lines)
+                                   if lines else "There are no tasks with status open.")
+                        if len(items) == 100:
+                            content += "\n\nShowing the first 100 tasks."
+                    except (ValueError, TypeError, KeyError):
+                        result.success = False
+                        content = "I could not read the task list."
+                else:
+                    content = "I could not list the tasks."
+                self._emit_turn_end(turns=1)
+                return AgentResult(content=content, tool_results=[result], turns=1)
+
         tool_descriptions = build_tool_descriptions(self._tools)
         prompt_template = (
             load_system_prompt_override("native_openhands") or OPENHANDS_SYSTEM_PROMPT
