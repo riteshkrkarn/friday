@@ -2,11 +2,17 @@
 
 import hashlib
 import json
+from unittest.mock import MagicMock
 
+from fastapi.testclient import TestClient
+
+from openjarvis.agents.native_openhands import NativeOpenHandsAgent
+from openjarvis.core.config import JarvisConfig
 from openjarvis.core.types import ToolCall
 from openjarvis.tools._stubs import ToolExecutor
 from openjarvis.tools.item_store import ItemStore
 from openjarvis.tools.item_tools import ItemStoreTool
+from openjarvis.server.app import create_app
 
 
 def test_confirmed_item_action_creates_private_scoped_receipt(tmp_path):
@@ -38,3 +44,97 @@ def test_confirmed_item_action_creates_private_scoped_receipt(tmp_path):
         store._conn.execute("UPDATE chat_action_receipts SET expires_at = '2000-01-01'")
         store._conn.commit()
         assert store.get_prior_action_receipts(scope, "second", "fingerprint") == []
+
+
+def test_retry_gives_model_historical_receipt_without_repeating_action(tmp_path):
+    path = str(tmp_path / "items.db")
+    config = JarvisConfig()
+    config.capture.enabled = config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    first = MagicMock()
+    first.engine_id = "mock"
+    first.generate.side_effect = [
+        {"content": "", "tool_calls": [{"id": "save", "name": "item_store",
+         "arguments": json.dumps({"action": "add", "title": "Register", "item_type": "task"})}], "usage": {}},
+        RuntimeError("provider failed"),
+    ]
+    request = {"model": "test-model", "request_id": "resume-action",
+               "messages": [{"role": "user", "content": "Create a task called Register"}]}
+    agent = NativeOpenHandsAgent(first, "test-model", tools=[ItemStoreTool(path)])
+    with TestClient(create_app(first, "test-model", agent=agent, config=config)) as client:
+        assert client.post("/v1/chat/completions", json=request).status_code == 500
+    second = MagicMock()
+    second.engine_id = "mock"
+    second.generate.return_value = {"content": "Done.", "usage": {}}
+    agent = NativeOpenHandsAgent(second, "test-model", tools=[ItemStoreTool(path)])
+    with TestClient(create_app(second, "test-model", agent=agent, config=config)) as client:
+        response = client.post("/v1/chat/completions", json=request)
+    assert response.status_code == 200
+    assert "Done." in response.text
+    with ItemStore(path) as store:
+        items = store.list_items()
+        assert len(items) == 1
+    prompt = second.generate.call_args.args[0]
+    assert any("historical receipts" in message.text and items[0].id in message.text for message in prompt)
+
+
+def test_stream_retry_failure_reports_confirmed_prior_action(tmp_path):
+    path = str(tmp_path / "items.db")
+    config = JarvisConfig()
+    config.capture.enabled = config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.side_effect = [
+        {"content": "", "tool_calls": [{"id": "save", "name": "item_store",
+         "arguments": json.dumps({"action": "add", "title": "Register"})}], "usage": {}},
+        RuntimeError("offline"),
+    ]
+    request = {"model": "test-model", "stream": True, "request_id": "action-error",
+               "messages": [{"role": "user", "content": "Create a task called Register"}]}
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(path)])
+    with TestClient(create_app(engine, "test-model", agent=agent, config=config)) as client:
+        client.post("/v1/chat/completions", json=request)
+    with ItemStore(path) as store:
+        item_id = store.list_items()[0].id
+    replacement = MagicMock()
+    replacement.engine_id = "mock"
+    replacement.generate.side_effect = RuntimeError("still offline")
+    agent = NativeOpenHandsAgent(replacement, "test-model", tools=[ItemStoreTool(path)])
+    with TestClient(create_app(replacement, "test-model", agent=agent, config=config)) as client:
+        response = client.post("/v1/chat/completions", json=request)
+    assert "Confirmed actions from the earlier attempt" in response.text
+    assert item_id in response.text
+    assert "current state may have changed" in response.text
+
+
+def test_retry_does_not_treat_changed_item_as_still_completed(tmp_path):
+    path = str(tmp_path / "items.db")
+    with ItemStore(path) as store:
+        item = store.add_item("Alpha", "task")
+    config = JarvisConfig()
+    config.capture.enabled = config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.side_effect = [
+        {"content": "", "tool_calls": [{"id": "change", "name": "item_store",
+         "arguments": json.dumps({"action": "update", "id": item.id, "status": "done"})}], "usage": {}},
+        RuntimeError("offline"),
+    ]
+    request = {"model": "test-model", "request_id": "changed-after-action",
+               "messages": [{"role": "user", "content": "Mark task Alpha done"}]}
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(path)])
+    with TestClient(create_app(engine, "test-model", agent=agent, config=config)) as client:
+        assert client.post("/v1/chat/completions", json=request).status_code == 500
+    with ItemStore(path) as store:
+        store.update_item(item.id, status="open")
+    replacement = MagicMock()
+    replacement.engine_id = "mock"
+    replacement.generate.return_value = {"content": "Done.", "usage": {}}
+    agent = NativeOpenHandsAgent(replacement, "test-model", tools=[ItemStoreTool(path)])
+    with TestClient(create_app(replacement, "test-model", agent=agent, config=config)) as client:
+        response = client.post("/v1/chat/completions", json=request)
+    assert "could not confirm" in response.text.lower()
+    with ItemStore(path) as store:
+        assert store.get_item(item.id).status == "open"

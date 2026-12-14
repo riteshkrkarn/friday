@@ -1129,6 +1129,7 @@ def _handle_agent(
     cancel_event=None,
     progress_callback=None,
     research_callback=None,
+    action_callback=None,
     direct_lookup_allowed=False,
 ) -> ChatCompletionResponse:
     """Run through agent.
@@ -1229,6 +1230,16 @@ def _handle_agent(
                             )
                     except Exception:
                         logger.warning("Could not migrate research checkpoints", exc_info=True)
+                if action_callback and scope and attempt_id:
+                    try:
+                        with ItemStore(db_path or "") as store:
+                            receipts = store.get_prior_action_receipts(
+                                scope, attempt_id, executor._request_fingerprint,
+                            )
+                        for receipt in receipts:
+                            action_callback(receipt)
+                    except Exception:
+                        logger.warning("Could not load prior action receipts", exc_info=True)
                 # Keep earlier verified web findings available to the stream's
                 # error response even if this attempt fails before tool replay.
                 if research_callback and scope and attempt_id:
@@ -1335,7 +1346,7 @@ def _handle_agent(
                 ),
                 reused=bool(item.metadata.get("deduplicated")),
             )
-            for item in result.tool_results
+            for item in result.tool_results if not item.metadata.get("recovered_receipt")
         ],
     )
 
@@ -1394,6 +1405,7 @@ async def _handle_agent_stream(
         progress: asyncio.Queue[tuple[str, dict]] = asyncio.Queue()
         seen_outcomes: Counter[tuple[str, str, bool]] = Counter()
         completed_research = []
+        prior_actions = []
 
         def publish_progress(event: str, data: dict) -> None:
             if not cancel_event.is_set():
@@ -1414,6 +1426,22 @@ async def _handle_agent_stream(
                 return ""
             return "\n\nExcerpts from completed web lookups (unverified source content):\n\n" + excerpt
 
+        def publish_action(receipt) -> None:
+            if not cancel_event.is_set():
+                def record() -> None:
+                    if len(prior_actions) < 32:
+                        prior_actions.append(receipt)
+                loop.call_soon_threadsafe(record)
+
+        def partial_actions() -> str:
+            if not prior_actions:
+                return ""
+            lines = [f"- {action.capitalize()} item `{item_id}`" +
+                     (f" (status then: {status})" if status else "") + "."
+                     for action, item_id, status in prior_actions]
+            return ("\n\nConfirmed actions from the earlier attempt (current state may have changed):\n"
+                    + "\n".join(lines))
+
         def progress_frame(event: str, data: dict) -> str:
             if event == "tool_result":
                 seen_outcomes[(data["tool"], data["status"], data["reused"])] += 1
@@ -1431,6 +1459,7 @@ async def _handle_agent_stream(
                     cancel_event=cancel_event,
                     progress_callback=publish_progress,
                     research_callback=publish_research,
+                    action_callback=publish_action,
                     direct_lookup_allowed=direct_lookup_allowed,
             )
         )
@@ -1472,7 +1501,7 @@ async def _handle_agent_stream(
                             content=(
                                 "The request timed out. Some actions may still be running "
                                 "or may already have completed. Check your results before "
-                                "retrying to avoid duplicates." + partial_research()
+                                "retrying to avoid duplicates." + partial_actions() + partial_research()
                             ),
                         ),
                         finish_reason="stop",
@@ -1501,7 +1530,7 @@ async def _handle_agent_stream(
                 choices=[
                     StreamChoice(
                         delta=DeltaMessage(
-                            content=_agent_error_message(exc) + partial_research(),
+                            content=_agent_error_message(exc) + partial_actions() + partial_research(),
                         ),
                         finish_reason="stop",
                     )

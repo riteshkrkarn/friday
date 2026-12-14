@@ -466,12 +466,57 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 from openjarvis.tools.item_store import ItemStore
                 from openjarvis.tools.web_search import WebSearchTool
 
-                if type(executor._tools.get("web_search")) is WebSearchTool:
-                    with ItemStore(executor._request_journal_path or "") as store:
+                with ItemStore(executor._request_journal_path or "") as store:
+                    receipts = store.get_prior_action_receipts(
+                        executor._request_scope, executor._request_attempt_id,
+                        executor._request_fingerprint,
+                    )
+                    saved_calls = []
+                    if type(executor._tools.get("web_search")) is WebSearchTool:
                         saved_calls = store.get_prior_research_arguments(
                             executor._request_scope, executor._request_attempt_id,
                             executor._request_fingerprint,
                         )
+                if receipts:
+                    details = []
+                    for action, item_id, status in receipts:
+                        details.append(f"- {action}: item {item_id}" + (f" (status then: {status})" if status else ""))
+                        # A historical receipt alone cannot establish the
+                        # current state. Re-check through the secured tool.
+                        if action == "delete":
+                            continue
+                        current_result = executor._execute(ToolCall(
+                            id=f"verify_{item_id}", name="item_store",
+                            arguments=_json.dumps({"action": "get", "id": item_id}),
+                        ))
+                        try:
+                            current = _json.loads(current_result.content) if current_result.success else None
+                        except (TypeError, ValueError):
+                            current = None
+                        still_matches = isinstance(current, dict) and current.get("id") == item_id
+                        if action == "update" and still_matches and status:
+                            still_matches = current.get("status") == status
+                        if not still_matches:
+                            continue
+                        payload = {"deleted" if action == "delete" else "id": item_id}
+                        if status:
+                            payload["status"] = status
+                        args = {"action": action, "id": item_id}
+                        if action == "update" and status:
+                            args["status"] = status
+                        all_tool_results.append(ToolResult(
+                            tool_name="item_store", content=_json.dumps(payload),
+                            metadata={"arguments": args, "recovered_receipt": True},
+                        ))
+                    recovery_note = (
+                        "\n\nConfirmed item actions from the earlier attempt of this exact request "
+                        "are listed below. These are historical receipts, not a guarantee of the "
+                        "current item state. Do not repeat them; continue only unfinished work.\n"
+                        + "\n".join(details)
+                    )
+                    if messages and messages[0].role == Role.SYSTEM:
+                        messages[0] = replace(messages[0], content=messages[0].text + recovery_note)
+                if saved_calls:
                     for index, arguments in enumerate(saved_calls):
                         params = _json.loads(arguments)
                         if not isinstance(params, dict):
