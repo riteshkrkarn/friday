@@ -63,6 +63,14 @@ def _agent_error_message(exc: Exception) -> str:
     """Explain recognized context limits without exposing provider error details."""
     if getattr(exc, "is_context_length_error", False) is True:
         return _AGENT_CONTEXT_LIMIT_MESSAGE
+    status = getattr(exc, "status_code", None) or getattr(
+        getattr(exc, "response", None), "status_code", None,
+    )
+    if status in (400, 413):
+        from openjarvis.engine._base import looks_like_context_length_error
+
+        if looks_like_context_length_error(str(exc)):
+            return _AGENT_CONTEXT_LIMIT_MESSAGE
     return _AGENT_ERROR_MESSAGE
 
 

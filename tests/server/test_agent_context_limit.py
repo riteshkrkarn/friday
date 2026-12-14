@@ -45,3 +45,16 @@ def test_agent_context_limit_explains_failure_and_possible_action(tmp_path, stre
     assert "private provider detail" not in response.text
     with ItemStore(path) as store:
         assert len(store.list_items()) == int(saved_first)
+
+
+def test_cloud_context_error_is_recognized_but_rate_limit_is_not():
+    from openjarvis.server.routes import _agent_error_message
+
+    class ProviderError(Exception):
+        def __init__(self, status):
+            self.status_code = status
+            super().__init__("context_length_exceeded and private provider detail")
+
+    assert "exceeds the model's context limit" in _agent_error_message(ProviderError(400))
+    assert "exceeds the model's context limit" not in _agent_error_message(ProviderError(429))
+    assert "private provider detail" not in _agent_error_message(ProviderError(400))
