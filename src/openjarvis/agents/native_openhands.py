@@ -913,7 +913,16 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 and self._can_direct_lookup()
                 and not load_system_prompt_override("native_openhands")):
             from openjarvis.agents.daily import reports_for, run_reports
+            from openjarvis.agents.daily_capture import CAPTURE, run_capture
 
+            capture = CAPTURE.fullmatch(input)
+            if capture and not links:
+                outcome = run_capture(
+                    executor, capture, context.metadata.get("configured_timezone", ""),
+                    all_tool_results,
+                )
+                self._emit_turn_end(turns=outcome.turns)
+                return outcome
             reports = reports_for(input)
             if reports:
                 outcome = run_reports(
