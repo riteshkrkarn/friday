@@ -593,10 +593,9 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         # Only the server can grant this fast path, and only when it knows
         # there was no caller or memory context to interpret. Custom agent
         # prompts also retain the ordinary model-driven behavior.
-        due_lookup = re.fullmatch(
-            r"\s*(?:what(?:'s| is)|what items are)\s+due\s+(today|tomorrow)[.!?]*\s*",
-            input, re.IGNORECASE,
-        )
+        from openjarvis.agents.context_sources import DUE, LIST, add_comparison_evidence
+
+        due_lookup = DUE.fullmatch(input)
         if (context and context.metadata.get("direct_lookup_allowed")
                 and self._can_direct_lookup()
                 and not load_system_prompt_override("native_openhands") and due_lookup):
@@ -632,7 +631,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                     for item in items[:100]:
                         title = re.sub(r"[\x00-\x1f\x7f]+", " ", str(item["title"]))[:500]
                         kind = re.sub(r"[\x00-\x1f\x7f]+", " ", str(item["item_type"]))[:40]
-                        lines.append(f"    - {title} ({kind})")
+                        lines.append(f"    - {title} ({kind}) [{item['id']}]")
                     content = (f"Items due {date_text}:\n\n" + "\n".join(lines)
                                if lines else f"There are no open or in-progress items due {date_text}.")
                     if len(items) > 100:
@@ -644,12 +643,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 self._emit_turn_end(turns=1)
                 return AgentResult(content=content, tool_results=results, turns=1)
 
-        lookup = re.fullmatch(
-            r"\s*(?:please\s+)?(?:list|show)(?:\s+me)?\s+(?:my\s+)?"
-            r"(?:(?P<prefix>open|done|completed|in progress|archived|all)\s+)?tasks"
-            r"(?:\s+with\s+status\s+(?P<suffix>open|done|in progress|archived))?[.!?]*\s*",
-            input, re.IGNORECASE,
-        )
+        lookup = LIST.fullmatch(input)
         if (context and context.metadata.get("direct_lookup_allowed")
                 and self._can_direct_lookup()
                 and not load_system_prompt_override("native_openhands")
@@ -659,7 +653,8 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             if type(self._executor._tools.get("item_store")) is ItemStoreTool:
                 selected = (lookup.group("prefix") or lookup.group("suffix") or "all").lower()
                 status = {"completed": "done", "in progress": "in_progress", "all": None}.get(selected, selected)
-                args = {"action": "list", "item_type": "task", "limit": 100}
+                plural = lookup["kind"].lower()
+                args = {"action": "list", "item_type": plural[:-1], "limit": 100}
                 if status is not None:
                     args["status"] = status
                 result = self._executor.execute(ToolCall(
@@ -678,12 +673,12 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                             label = str(item.get("status", "")) if status is None else ""
                             label = re.sub(r"[\x00-\x1f\x7f]+", " ", label)[:40]
                             suffix = (f" [{label}]" if label else "") + (f" (due {due})" if due else "")
-                            lines.append("    - " + title[:500] + suffix)
-                        description = "tasks" if status is None else f"tasks with status {status}"
+                            lines.append(f"    - {title[:500]}{suffix} [{item['id']}]")
+                        description = plural if status is None else f"{plural} with status {status}"
                         content = (f"Your {description}:\n\n" + "\n".join(lines)
                                    if lines else f"There are no {description}.")
                         if len(items) == 100:
-                            content += "\n\nShowing the first 100 tasks."
+                            content += f"\n\nShowing the first 100 {plural}."
                     except (ValueError, TypeError, KeyError):
                         result.success = False
                         content = "I could not read the task list."
@@ -742,6 +737,9 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         all_tool_results: list[ToolResult] = []
         replayed_queries: set[str] = set()
         executor = self._executor
+        if (context and context.metadata.get("allow_source_selection")
+                and self._can_direct_lookup() and not load_system_prompt_override("native_openhands")):
+            add_comparison_evidence(input, executor, messages, all_tool_results)
         # Resolve a narrow, explicit reference to an omitted detail without
         # depending on a model to decide whether it should search history.
         history_query = re.fullmatch(

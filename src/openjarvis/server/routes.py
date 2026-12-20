@@ -785,10 +785,14 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
     # Inject memory context into messages before dispatching
     config = getattr(request.app.state, "config", None)
     memory_backend = getattr(request.app.state, "memory_backend", None)
+    from openjarvis.agents.context_sources import needs_memory
+
+    select_sources = use_server_agent and not caller_supplied_system and not request_body.tools
     if (
         config is not None
         and config.agent.context_from_memory
         and request_body.messages
+        and (not select_sources or needs_memory(request_body.messages[-1].content or ""))
     ):
         try:
             from openjarvis.tools.storage.context import ContextConfig, inject_context
@@ -815,6 +819,7 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                     top_k=config.memory.context_top_k,
                     min_score=config.memory.context_min_score,
                     max_context_tokens=config.memory.context_max_tokens,
+                    relevant_only=select_sources,
                 )
                 enriched = inject_context(
                     query_text,
@@ -952,6 +957,7 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                 trace_store=getattr(request.app.state, "trace_store", None),
                 bus=getattr(request.app.state, "bus", None),
                 direct_lookup_allowed=direct_lookup_allowed,
+                allow_source_selection=select_sources,
                 configured_timezone=getattr(getattr(config, "system_prompt", None), "timezone", ""),
                 memory_service=getattr(request.app.state, "memory_service", None),
                 timeout_seconds=getattr(
@@ -1023,6 +1029,7 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                 action_callback=collect_action,
                 item_result_callback=collect_item_result,
                 direct_lookup_allowed=direct_lookup_allowed,
+                allow_source_selection=select_sources,
                 configured_timezone=getattr(getattr(config, "system_prompt", None), "timezone", ""),
             )
         except Exception as exc:
@@ -1371,6 +1378,7 @@ def _handle_agent(
     action_callback=None,
     item_result_callback=None,
     direct_lookup_allowed=False,
+    allow_source_selection=False,
     configured_timezone="",
 ) -> ChatCompletionResponse:
     """Run through agent.
@@ -1386,6 +1394,7 @@ def _handle_agent(
 
     # Build context from prior messages
     ctx = AgentContext()
+    ctx.metadata["allow_source_selection"] = allow_source_selection
     ctx.metadata["direct_lookup_allowed"] = direct_lookup_allowed
     ctx.metadata["configured_timezone"] = configured_timezone
     if len(req.messages) > 1:
@@ -1663,6 +1672,7 @@ async def _handle_agent_stream(
     memory_service=None,
     timeout_seconds=None,
     direct_lookup_allowed=False,
+    allow_source_selection=False,
     configured_timezone="",
 ):
     """Run the configured agent and return its result as an SSE response.
@@ -1766,6 +1776,7 @@ async def _handle_agent_stream(
                     action_callback=publish_action,
                     item_result_callback=publish_item_result,
                     direct_lookup_allowed=direct_lookup_allowed,
+                    allow_source_selection=allow_source_selection,
                     configured_timezone=configured_timezone,
             )
         )
