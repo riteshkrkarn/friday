@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 import uuid
 from dataclasses import dataclass
@@ -20,14 +21,56 @@ RULE_STATUSES = ("proposed", "accepted", "rejected")
 ITEM_REMINDER_TYPES = ("hackathon", "project", "task", "achievement")
 
 
-def item_reminder_proposal(item_type: str) -> str:
+DEFAULT_SCHEDULE = "0 9 * * *"
+WEEKDAYS = (
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+)
+
+
+def schedule_parts(value: str):
+    """Only one local time, either daily or on one weekday."""
+    match = re.fullmatch(
+        r"([0-9]|[1-5][0-9]) ([0-9]|1[0-9]|2[0-3]) \* \* ([0-6]|\*)", value
+    )
+    if not match:
+        return None
+    minute, hour, day = match.groups()
+    return int(hour), int(minute), None if day == "*" else int(day)
+
+
+def schedule_label(value: str) -> str:
+    parts = schedule_parts(value)
+    if not parts:
+        raise ValueError("Choose a daily or weekly reminder time")
+    hour, minute, day = parts
+    period = "daily" if day is None else "every " + WEEKDAYS[day]
+    return f"{period} at {hour:02}:{minute:02}"
+
+
+def item_reminder_proposal(item_type: str, schedule: str = DEFAULT_SCHEDULE) -> str:
+    if schedule != DEFAULT_SCHEDULE:
+        return (
+            f"Would you like a reminder {schedule_label(schedule)} "
+            f"to review your {item_type} items?"
+        )
     return (
         f"You've saved three {item_type} items. Would you like a "
         f"daily 9:00 AM reminder to review your {item_type} items?"
     )
 
 
-def brief_reminder_proposal() -> str:
+def brief_reminder_proposal(schedule: str = DEFAULT_SCHEDULE) -> str:
+    if schedule != DEFAULT_SCHEDULE:
+        return (
+            f"Would you like a reminder {schedule_label(schedule)} "
+            "to check your morning brief?"
+        )
     return (
         "You've asked for a morning brief three times. Would you like a "
         "daily 9:00 AM reminder to check your morning brief?"
@@ -59,15 +102,16 @@ class ProposedRule:
         return (
             self.action_key.startswith(prefix)
             and item_type in ITEM_REMINDER_TYPES
-            and self.suggested_schedule == "0 9 * * *"
-            and self.proposal_text == item_reminder_proposal(item_type)
+            and schedule_parts(self.suggested_schedule) is not None
+            and self.proposal_text
+            == item_reminder_proposal(item_type, self.suggested_schedule)
         )
 
     def supports_brief_reminder(self) -> bool:
         return (
             self.action_key == "chat:morning_brief"
-            and self.suggested_schedule == "0 9 * * *"
-            and self.proposal_text == brief_reminder_proposal()
+            and schedule_parts(self.suggested_schedule) is not None
+            and self.proposal_text == brief_reminder_proposal(self.suggested_schedule)
         )
 
     def supports_reminder(self) -> bool:
@@ -373,6 +417,15 @@ class RepetitionStore:
                 if updated_schedule is not None
                 else existing.suggested_schedule
             )
+
+            if existing.supports_reminder() and updated_schedule is not None:
+                if dec != "change" or updated_prompt is not None:
+                    raise ValueError("Use change with only the new schedule")
+                if existing.supports_brief_reminder():
+                    new_prompt = brief_reminder_proposal(new_schedule)
+                else:
+                    kind = existing.action_key.removeprefix("item:create:")
+                    new_prompt = item_reminder_proposal(kind, new_schedule)
 
         if (
             existing.status,

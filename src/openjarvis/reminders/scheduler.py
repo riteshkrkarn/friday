@@ -164,23 +164,25 @@ class DailyReminderScheduler:
         return True
 
     def check_accepted_rules(self) -> int:
-        """Run supported daily rules only after the user has accepted them."""
-        from openjarvis.learning.repetition import RepetitionStore
+        """Run supported daily or weekly rules only after the user has accepted them."""
+        from openjarvis.learning.repetition import RepetitionStore, schedule_parts
 
         now = self._clock()
         if now.tzinfo is None:
             now = now.astimezone()
-        scheduled = now.replace(hour=9, minute=0, second=0, microsecond=0)
-        if now < scheduled:
-            return 0
         with RepetitionStore(self._db_path) as store:
             rules = store.list_rules(status="accepted")
         delivered = 0
         for rule in rules:
-            if not (
-                rule.confirmed and rule.supports_reminder() and rule.decided_at
-            ):
+            if not (rule.confirmed and rule.supports_reminder() and rule.decided_at):
                 continue
+            hour, minute, weekday = schedule_parts(rule.suggested_schedule)
+            if weekday is not None and (now.weekday() + 1) % 7 != weekday:
+                continue
+            scheduled = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+            if now < scheduled:
+                continue
+            frequency = "weekly" if weekday is not None else "daily"
             decided = datetime.fromisoformat(rule.decided_at)
             if decided.tzinfo is None:
                 decided = decided.replace(tzinfo=timezone.utc)
@@ -194,14 +196,17 @@ class DailyReminderScheduler:
             if rule.supports_brief_reminder():
                 digest = ReminderDigest(
                     subject="Friday: Your morning brief",
-                    body="You asked for a daily reminder to check your morning brief.",
+                    body=(
+                        f"You asked for a {frequency} reminder "
+                        "to check your morning brief."
+                    ),
                 )
             else:
                 item_type = rule.action_key.removeprefix("item:create:")
                 digest = ReminderDigest(
                     subject=f"Friday: Review your {item_type} items",
                     body=(
-                        "You asked for a daily reminder to review your "
+                        f"You asked for a {frequency} reminder to review your "
                         f"{item_type} items."
                     ),
                 )
