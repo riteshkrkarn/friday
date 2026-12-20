@@ -132,6 +132,30 @@ def test_cloud_agent_can_inspect_omitted_conversation_evidence(cloud_api):
                for item in data["tool_outcomes"])
 
 
+def test_cloud_agent_can_find_detail_in_shortened_user_history(cloud_api):
+    client, model = cloud_api
+    earlier = ("Routine workshop background. " * 700 +
+               "The registration token is ZEBRA-LAKE. " +
+               "Additional workshop background. " * 700)
+    response = client.post("/v1/chat/completions", json={"model": model, "messages": [
+        {"role": "user", "content": "Help me plan the workshop."},
+        {"role": "assistant", "content": "Okay."},
+        {"role": "user", "content": earlier},
+        {"role": "assistant", "content": "Noted."},
+        {"role": "user", "content": "One recent thought."},
+        {"role": "assistant", "content": "Okay."},
+        {"role": "user", "content": "Another recent thought."},
+        {"role": "assistant", "content": "Okay."},
+        {"role": "user", "content": "What was the registration token?"},
+    ]})
+    assert response.status_code == 200
+    data = response.json()
+    answer = data["choices"][0]["message"]["content"]
+    assert "ZEBRA-LAKE" in answer, f"Assistant response: {answer}"
+    assert any(item["tool"] == "conversation_history" and item["status"] == "success"
+               for item in data["tool_outcomes"])
+
+
 def test_cloud_agent_can_save_a_task_after_reading_a_link(tmp_path, monkeypatch):
     model = os.getenv("FRIDAY_TEST_MODEL", "groq/openai/gpt-oss-20b")
     path = str(tmp_path / "items.db")

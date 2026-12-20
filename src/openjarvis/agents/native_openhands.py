@@ -740,6 +740,21 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                     messages.append(Message(role=Role.TOOL, content=result.content,
                                             name=call.name, tool_call_id=call.id))
                     break
+        elif executor._session_read_only and type(history_tool) is _ConversationHistoryTool:
+            question = re.fullmatch(
+                r"\s*what\s+was\s+(?:the\s+)?(?:exact\s+)?(?P<query>[\w -]{2,80}?)[.!?]*\s*",
+                input, re.IGNORECASE,
+            )
+            if question:
+                call = ToolCall(id="history_search_all", name="conversation_history", arguments=_json.dumps({
+                    "message_index": 0, "query": question.group("query"), "max_chars": 1200,
+                }))
+                result = executor.execute(call)
+                if not result.success or result.metadata.get("match_found"):
+                    all_tool_results.append(result)
+                    messages.append(Message(role=Role.ASSISTANT, content="", tool_calls=[call]))
+                    messages.append(Message(role=Role.TOOL, content=result.content,
+                                            name=call.name, tool_call_id=call.id))
         if executor._request_scope and executor._request_attempt_id and executor._request_fingerprint:
             try:
                 from openjarvis.tools.item_store import ItemStore

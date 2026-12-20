@@ -777,6 +777,12 @@ class ToolExecutor:
         if (tool_call.name == "web_search" and type(tool).__module__ == "openjarvis.tools.web_search"
                 and type(tool).__name__ == "WebSearchTool" and result.tool_name == "web_search"):
             result.metadata["_verified_web_source"] = True
+        result.metadata.pop("_verified_conversation_source", None)
+        if tool_call.name == "conversation_history":
+            from openjarvis.agents.native_openhands import _ConversationHistoryTool
+
+            if type(tool) is _ConversationHistoryTool and result.tool_name == "conversation_history":
+                result.metadata["_verified_conversation_source"] = True
 
         # Auto-detect taints in results and fold them into the running session
         # taint so later calls (e.g. http_request) are gated on what earlier

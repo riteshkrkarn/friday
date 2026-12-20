@@ -302,6 +302,39 @@ def _research_excerpts(tool_results) -> str:
     return "\n\n".join(excerpts)
 
 
+def _exact_history_value(result, input_text: str) -> str | None:
+    """Preserve literal simple codes when a verified history excerpt supplies them."""
+    question = re.fullmatch(
+        r"\s*what\s+(?:was|is)\s+(?:the\s+)?(?:exact\s+)?(?P<label>[\w -]{2,80}?)"
+        r"(?:\s+in\s+(?:your|the)\s+(?:earlier|previous)\s+(?:answer|response))?[.!?]*\s*",
+        input_text, re.IGNORECASE,
+    )
+    if not question:
+        return None
+    label = question.group("label").strip()
+    if not re.search(r"\b(?:token|code|identifier)\b", label, re.IGNORECASE):
+        return None
+    values = set()
+    for item in result.tool_results:
+        args = item.metadata.get("arguments")
+        if (not item.success or item.tool_name != "conversation_history"
+                or not item.metadata.get("_verified_conversation_source")
+                or not isinstance(args, dict) or str(args.get("query", "")).strip().casefold() != label.casefold()):
+            continue
+        pattern = (r"\b" + re.escape(label) + r"\s*(?:is|was|:|=)\s*[`\"']?"
+                   r"([A-Za-z0-9](?:[A-Za-z0-9_-]{0,98}[A-Za-z0-9])?)"
+                   r"(?![A-Za-z0-9_/-]|\.[A-Za-z0-9])")
+        values.update(re.findall(pattern, item.content or "", re.IGNORECASE))
+    if len(values) == 1:
+        value = next(iter(values))
+        if value not in (result.content or ""):
+            return f"The {label} in the earlier conversation was `{value}`."
+    elif 1 < len(values) <= 5:
+        formatted = ", ".join(f"`{value}`" for value in sorted(values))
+        return f"I found different values for {label} in earlier messages: {formatted}. Please check which applies."
+    return None
+
+
 def _verified_agent_content(result, input_text: str = "") -> str:
     """Do not relay an unverified success claim after a tool reports failure."""
     failures = [item for item in result.tool_results if not item.success]
@@ -421,7 +454,7 @@ def _verified_agent_content(result, input_text: str = "") -> str:
                         return (result.content or "Task saved.") + "\n\nWould you like to add a deadline or notes?"
                 except (TypeError, ValueError, AttributeError):
                     pass
-        return result.content
+        return _exact_history_value(result, input_text) or result.content
 
     names = sorted({item.tool_name or "unknown tool" for item in failures})
     successful = sum(1 for item in result.tool_results if item.success)
