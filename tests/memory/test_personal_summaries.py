@@ -12,7 +12,7 @@ def test_rollups_only_rebuild_affected_windows(tmp_path):
     now = datetime(2024, 2, 29, 12, tzinfo=timezone.utc).timestamp()
     key = m.save("I attended the hackathon", occurred=now, kind="event", shared=True)
     other = m.save("A private decision", occurred=now, kind="decision")
-    m.save("I won", occurred=now+86400, kind="event")
+    m.save("I won", occurred=now + 86400, kind="event")
     before = summary(m, "2024-03")
     for period in ("2024-02-29", "2024-W09", "2024-02", "2024"):
         report = summary(m, period)
@@ -22,7 +22,7 @@ def test_rollups_only_rebuild_affected_windows(tmp_path):
     assert summary(m, "2024", cloud=True) is None
     m.configure(cloud=True)
     assert summary(m, "2024", cloud=True)["counts"] == {"event": 1}
-    correct(m, other, "New decision", effective=now+10)
+    correct(m, other, "New decision", effective=now + 10)
     assert before == summary(m, "2024-03")
     assert "private decision" not in str(summary(m, "2024"))
     assert "New decision" in str(summary(m, "2024-02"))

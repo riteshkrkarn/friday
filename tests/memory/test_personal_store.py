@@ -8,14 +8,19 @@ from openjarvis.memory.personal import PersonalMemory, Scope
 
 def test_import_is_atomic_private_and_restart_safe(tmp_path):
     old = tmp_path / "facts.jsonl"
-    line = json.dumps(dict(text="I prefer tea", trust="trusted", source="chat", created_at=123))
+    line = json.dumps(
+        dict(text="I prefer tea", trust="trusted", source="chat", created_at=123)
+    )
     old.write_text(line + "\nbroken")
     memory = PersonalMemory(tmp_path / "personal.db")
     with pytest.raises(ValueError):
         memory.migrate(old)
     with memory.connect() as db:
         assert not db.execute("SELECT * FROM memories").fetchall()
-    original = line + '\n{"text":"guess","trust":"auto"}\n{"text":"blocked","trust":"untrusted"}'
+    original = (
+        line
+        + '\n{"text":"guess","trust":"auto"}\n{"text":"blocked","trust":"untrusted"}'
+    )
     old.write_text(original)
     assert memory.migrate(old) == 2
     key = memory.save("I prefer TEA", shared=True)
@@ -26,7 +31,10 @@ def test_import_is_atomic_private_and_restart_safe(tmp_path):
     assert row["confirmed"] and not row["shared"] and row["learned"] == 123
     assert {s["source"] for s in row["sources"]} == {"chat", "manual"}
     with memory.connect() as db:
-        assert db.execute("SELECT count(*) FROM memories WHERE confirmed=0").fetchone()[0] == 1
+        assert (
+            db.execute("SELECT count(*) FROM memories WHERE confirmed=0").fetchone()[0]
+            == 1
+        )
 
 
 def test_scopes_and_retention(tmp_path):
@@ -41,6 +49,6 @@ def test_scopes_and_retention(tmp_path):
     temp = m.save("maybe", confirmed=False, shared=True)
     assert not m.get(temp)["shared"]
     with m.connect(write=True) as db:
-        db.execute("UPDATE memories SET expires=? WHERE id=?", (time.time()-1, temp))
+        db.execute("UPDATE memories SET expires=? WHERE id=?", (time.time() - 1, temp))
     assert not PersonalMemory(m.path, "student").get(temp)
     assert m.get(key, private)["expires"] is None

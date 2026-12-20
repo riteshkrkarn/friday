@@ -14,7 +14,9 @@ from openjarvis.tools.item_tools import ItemStoreTool
 
 def personal_app(path):
     config = JarvisConfig()
-    config.capture.enabled = config.reminders.enabled = config.agent.context_from_memory = False
+    config.capture.enabled = config.reminders.enabled = (
+        config.agent.context_from_memory
+    ) = False
     config.memory.personal_enabled = True
     config.memory.personal_path = str(path / "personal.db")
     config.memory.facts_path = str(path / "facts.jsonl")
@@ -22,7 +24,9 @@ def personal_app(path):
     engine = MagicMock(engine_id="mock")
     engine.generate.return_value = {"content": "I prefer a fake answer.", "usage": {}}
     assert build_memory_service(config, engine, "example") is None
-    agent = NativeOpenHandsAgent(engine, "test", tools=[ItemStoreTool(str(path / "items.db"))])
+    agent = NativeOpenHandsAgent(
+        engine, "test", tools=[ItemStoreTool(str(path / "items.db"))]
+    )
     return create_app(engine, "test", agent=agent, config=config), engine
 
 
@@ -31,12 +35,21 @@ def test_capture_is_opt_in_and_scoped(tmp_path, stream):
     app, engine = personal_app(tmp_path)
     memory = app.state.personal_memory
     with TestClient(app) as client:
+
         def send(text, **extra):
-            result = client.post("/v1/chat/completions", json={
-                "model": "test", "stream": stream, "project_id": "college",
-                "conversation_id": "c", "messages": [{"role": "user", "content": text}], **extra,
-            })
+            result = client.post(
+                "/v1/chat/completions",
+                json={
+                    "model": "test",
+                    "stream": stream,
+                    "project_id": "college",
+                    "conversation_id": "c",
+                    "messages": [{"role": "user", "content": text}],
+                    **extra,
+                },
+            )
             assert result.status_code == 200
+
         send("Remember that I work at Example")
         memory.configure(capture=True)
         send("I prefer morning lectures", use_personal_memory=False)
@@ -47,17 +60,25 @@ def test_capture_is_opt_in_and_scoped(tmp_path, stream):
     with memory.connect() as db:
         rows = db.execute("SELECT * FROM memories ORDER BY rowid").fetchall()
     assert [(r["kind"], r["confirmed"]) for r in rows] == [
-        ("commitment", 0), ("decision", 0), ("preference", 1)]
+        ("commitment", 0),
+        ("decision", 0),
+        ("preference", 1),
+    ]
     assert not memory.get(rows[0]["id"])
     assert memory.get(rows[-1]["id"], Scope("local", "college"))["sources"] == [
-        {"source": "chat:abc", "conversation": "c"}]
+        {"source": "chat:abc", "conversation": "c"}
+    ]
     assert engine.generate.call_count == 6
 
 
 def test_disabled_or_unsafe_jobs_cannot_store(tmp_path):
     m = PersonalMemory(tmp_path / "db")
     m.configure(capture=True)
-    for text in ("Remember my password is cat", "I work for whom?", "Example: I prefer dogs"):
+    for text in (
+        "Remember my password is cat",
+        "I work for whom?",
+        "Example: I prefer dogs",
+    ):
         capture_turn(m, m.scope, text)
     m.configure(capture=False)
     capture_turn(m, m.scope, "Remember I prefer dogs")

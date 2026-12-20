@@ -1,4 +1,4 @@
-"""Single-profile personal memory controls, behind the server's existing authentication."""
+"""Single-profile memory controls behind the existing server authentication."""
 
 import sqlite3
 import time
@@ -17,29 +17,39 @@ from openjarvis.memory.timeline import correct
 router = APIRouter(prefix="/v1/personal-memory", tags=["personal memory"])
 
 
-def access(request: Request, response: Response, project_id: str = Query("", max_length=128),
-           conversation_id: str = Query("", max_length=128)):
+def access(
+    request: Request,
+    response: Response,
+    project_id: str = Query("", max_length=128),
+    conversation_id: str = Query("", max_length=128),
+):
     response.headers["Cache-Control"] = "no-store"
     memory = request.app.state.personal_memory
     if memory is None:
-        raise HTTPException(404, "Personal memory is disabled in the server configuration")
+        raise HTTPException(
+            404, "Personal memory is disabled in the server configuration"
+        )
     try:
         yield memory, Scope(memory.scope.owner, project_id, conversation_id)
     except sqlite3.IntegrityError as exc:
-        raise HTTPException(409, "A matching memory or connection already exists") from exc
+        raise HTTPException(
+            409, "A matching memory or connection already exists"
+        ) from exc
     except (ValueError, OverflowError) as exc:
         raise HTTPException(422, str(exc)) from exc
 
 
 class Input(BaseModel):
-    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, str_strip_whitespace=True)
+    model_config = ConfigDict(
+        extra="forbid", allow_inf_nan=False, str_strip_whitespace=True
+    )
 
 
 class Entry(Input):
     text: str = Field(min_length=1, max_length=4000)
     kind: Literal["fact", "preference", "event", "commitment", "decision"] = "fact"
     occurred: float | None = Field(None, ge=0, le=253402300799)
-    importance: float = Field(.5, ge=0, le=1)
+    importance: float = Field(0.5, ge=0, le=1)
 
 
 class Update(Input):
@@ -76,11 +86,20 @@ def detail(m, scope, ident):
 def browse(offset: int = Query(0, ge=0), ctx=Depends(access)):
     m, scope = ctx
     with m.connect() as db:
-        ids = [r[0] for r in db.execute("""SELECT id FROM memories WHERE scope=?
-            AND (expires IS NULL OR expires>?) ORDER BY learned DESC,id LIMIT 26 OFFSET ?""",
-            (scope.key, time.time(), offset))]
-    return {"settings": m.options(), "more": len(ids) > 25,
-            "records": [detail(m, scope, ident) for ident in ids[:25]]}
+        ids = [
+            r[0]
+            for r in db.execute(
+                """SELECT id FROM memories WHERE scope=?
+            AND (expires IS NULL OR expires>?)
+                ORDER BY learned DESC,id LIMIT 26 OFFSET ?""",
+                (scope.key, time.time(), offset),
+            )
+        ]
+    return {
+        "settings": m.options(),
+        "more": len(ids) > 25,
+        "records": [detail(m, scope, ident) for ident in ids[:25]],
+    }
 
 
 @router.patch("/settings")
@@ -92,8 +111,10 @@ def settings(body: dict[str, StrictBool], ctx=Depends(access)):
 def find(body: Search, ctx=Depends(access)):
     m, scope = ctx
     result = recall(m, scope=scope, **body.model_dump())
-    return {"records": [detail(m, scope, row["id"]) for row in result.records],
-            "clarification": result.clarification}
+    return {
+        "records": [detail(m, scope, row["id"]) for row in result.records],
+        "clarification": result.clarification,
+    }
 
 
 @router.get("/summary/{period}")
@@ -119,7 +140,9 @@ def read(ident: str, ctx=Depends(access)):
 def update(ident: str, body: Update, ctx=Depends(access)):
     m, scope = ctx
     if body.action == "correct":
-        ident = correct(m, ident, body.text or "", effective=body.effective, scope=scope)
+        ident = correct(
+            m, ident, body.text or "", effective=body.effective, scope=scope
+        )
     else:
         change(m, scope, ident, body.action, body.text)
     return detail(m, scope, ident)

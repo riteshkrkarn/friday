@@ -25,36 +25,69 @@ BEGIN DELETE FROM entities WHERE id=old.entity; END;
 """
 
 
-def link(memory, ident, *, scope=None, entity=None, name="", kind="person",
-         relation="mentions", item_id=None):
+def link(
+    memory,
+    ident,
+    *,
+    scope=None,
+    entity=None,
+    name="",
+    kind="person",
+    relation="mentions",
+    item_id=None,
+):
     """Create a new entity unless an explicit ID is supplied. Never merge on name."""
     key = memory.key(scope)
     with memory.connect(write=True) as db:
-        if not db.execute("SELECT 1 FROM memories WHERE scope=? AND id=? AND confirmed",
-                          (key, ident)).fetchone():
+        if not db.execute(
+            "SELECT 1 FROM memories WHERE scope=? AND id=? AND confirmed", (key, ident)
+        ).fetchone():
             raise ValueError("Select a confirmed memory in this scope")
         if entity:
-            if not db.execute("SELECT 1 FROM entities WHERE id=? AND scope=?", (entity, key)).fetchone():
+            if not db.execute(
+                "SELECT 1 FROM entities WHERE id=? AND scope=?", (entity, key)
+            ).fetchone():
                 raise ValueError("Unknown entity")
         else:
-            if not name.strip() or kind not in {"person", "event", "project", "task", "decision"}:
+            if not name.strip() or kind not in {
+                "person",
+                "event",
+                "project",
+                "task",
+                "decision",
+            }:
                 raise ValueError("Specify a name and entity type")
             entity = uuid.uuid4().hex
-            db.execute("INSERT INTO entities VALUES (?,?,?,?,?)", (entity, key, name.strip(), kind, item_id))
-            db.executemany("INSERT INTO names VALUES (?,?,?)", [(key, w, entity) for w in terms(name)])
-        db.execute("""INSERT INTO links VALUES (?,?,?) ON CONFLICT(entity,memory)
-                       DO UPDATE SET relation=excluded.relation""", (entity, ident, relation))
+            db.execute(
+                "INSERT INTO entities VALUES (?,?,?,?,?)",
+                (entity, key, name.strip(), kind, item_id),
+            )
+            db.executemany(
+                "INSERT INTO names VALUES (?,?,?)",
+                [(key, w, entity) for w in terms(name)],
+            )
+        db.execute(
+            """INSERT INTO links VALUES (?,?,?) ON CONFLICT(entity,memory)
+                       DO UPDATE SET relation=excluded.relation""",
+            (entity, ident, relation),
+        )
         return entity
 
 
 def references(memory, ident, scope=None):
     with memory.connect() as db:
-        rows = db.execute("""SELECT id,name,kind,item_id,relation FROM links JOIN entities ON entity=id
-            WHERE scope=? AND memory=? ORDER BY name,id""", (memory.key(scope), ident))
+        rows = db.execute(
+            """SELECT id,name,kind,item_id,relation FROM links
+                JOIN entities ON entity=id
+            WHERE scope=? AND memory=? ORDER BY name,id""",
+            (memory.key(scope), ident),
+        )
         return [dict(row) for row in rows]
 
 
-def associated(memory, query, seeds, *, scope=None, cloud=False, entity=None, limit=12, at=None):
+def associated(
+    memory, query, seeds, *, scope=None, cloud=False, entity=None, limit=12, at=None
+):
     """One hop from eligible seeds or a named entity. Return ambiguity separately."""
     key = memory.key(scope)
     from openjarvis.memory.timeline import window
@@ -67,10 +100,13 @@ def associated(memory, query, seeds, *, scope=None, cloud=False, entity=None, li
         if not entity:
             # Stop before automatically crossing either of two same-name people.
             for word in terms(query):
-                candidates = db.execute(f"""SELECT DISTINCT n.entity FROM names n JOIN links l
+                candidates = db.execute(
+                    f"""SELECT DISTINCT n.entity FROM names n JOIN links l
                     ON n.entity=l.entity JOIN memories m ON l.memory=m.id
-                    WHERE n.scope=? AND word=? AND m.scope=? AND m.confirmed {gate} LIMIT 2""",
-                    (key, word, key, *dates)).fetchall()
+                    WHERE n.scope=? AND word=? AND m.scope=?
+                        AND m.confirmed {gate} LIMIT 2""",
+                    (key, word, key, *dates),
+                ).fetchall()
                 if len(candidates) > 1:
                     return [], True
                 if candidates:
@@ -81,13 +117,22 @@ def associated(memory, query, seeds, *, scope=None, cloud=False, entity=None, li
         else:
             ids = []
             for row in seeds[:4]:
-                ids.extend(r[0] for r in db.execute(f"""SELECT entity FROM links JOIN memories m
-                    ON m.id=memory WHERE memory=? AND m.scope=? AND m.confirmed {gate} LIMIT 3""",
-                    (row["id"], key, *dates)))
+                ids.extend(
+                    r[0]
+                    for r in db.execute(
+                        f"""SELECT entity FROM links JOIN memories m
+                    ON m.id=memory WHERE memory=? AND m.scope=?
+                        AND m.confirmed {gate} LIMIT 3""",
+                        (row["id"], key, *dates),
+                    )
+                )
         if not ids:
             return [], False
         marks = ",".join("?" for _ in ids)
-        rows = db.execute(f"""SELECT DISTINCT m.* FROM links JOIN memories m ON memory=m.id
+        rows = db.execute(
+            f"""SELECT DISTINCT m.* FROM links JOIN memories m ON memory=m.id
             WHERE entity IN ({marks}) AND m.scope=? AND m.confirmed {gate}
-            ORDER BY m.occurred DESC LIMIT ?""", (*ids, key, *dates, min(12, max(1, limit))))
+            ORDER BY m.occurred DESC LIMIT ?""",
+            (*ids, key, *dates, min(12, max(1, limit))),
+        )
         return [{**r, "related": True} for r in rows], False

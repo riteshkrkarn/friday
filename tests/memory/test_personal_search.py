@@ -26,7 +26,10 @@ def test_indexed_search_respects_scope_sharing_and_outages(tmp_path):
     assert not search(m, "Robin", cloud=True, semantic=True) and not m.embedder.calls
     m.configure(cloud=True, embeddings=True)
     assert not search(m, "lab", cloud=True)
-    assert search(m, "supervisor", cloud=True, semantic=True)[0]["text"] == "my manager is Robin"
+    assert (
+        search(m, "supervisor", cloud=True, semantic=True)[0]["text"]
+        == "my manager is Robin"
+    )
     assert m.embedder.calls == [["supervisor", "my manager is Robin"]]
     search(m, "boss", semantic=True)
     assert m.embedder.calls[-1] == ["boss"]

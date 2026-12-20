@@ -35,14 +35,27 @@ def test_model_switch_preserves_consent_and_evidence(tmp_path):
     second.list_models.return_value = ["two"]
     first.generate.side_effect = EngineConnectionError("offline")
     second.generate.return_value = {"content": "Draft for Aurora", "usage": {}}
-    router = MultiEngine([("a", first), ("b", second)], fallbacks=[("one", "a"), ("two", "b")])
-    agent = NativeOpenHandsAgent(router, "one", tools=[ItemStoreTool(str(tmp_path / "items.db"))])
+    router = MultiEngine(
+        [("a", first), ("b", second)], fallbacks=[("one", "a"), ("two", "b")]
+    )
+    agent = NativeOpenHandsAgent(
+        router, "one", tools=[ItemStoreTool(str(tmp_path / "items.db"))]
+    )
     replacement = create_app(router, "one", agent=agent, config=app.state.config)
     with TestClient(replacement) as client:
-        r = client.post("/v1/chat/completions", json={"model":"one", "messages":[
-            {"role":"user","content":"Suggest a campus project outline"}]})
+        r = client.post(
+            "/v1/chat/completions",
+            json={
+                "model": "one",
+                "messages": [
+                    {"role": "user", "content": "Suggest a campus project outline"}
+                ],
+            },
+        )
         assert r.status_code == 200 and r.json()["model"] == "two"
     for provider in (first, second):
         provider.generate.assert_called_once()
-        sent = "\n".join(message.text for message in provider.generate.call_args.args[0])
+        sent = "\n".join(
+            message.text for message in provider.generate.call_args.args[0]
+        )
         assert "Aurora" in sent and "HIDDEN" not in sent

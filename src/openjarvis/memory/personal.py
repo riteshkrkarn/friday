@@ -22,7 +22,9 @@ class Scope:
     def key(self) -> str:
         if not self.owner.strip():
             raise ValueError("A memory owner is required")
-        return json.dumps([self.owner, self.project, self.conversation], separators=(",", ":"))
+        return json.dumps(
+            [self.owner, self.project, self.conversation], separators=(",", ":")
+        )
 
 
 def digest(text: str) -> str:
@@ -31,31 +33,38 @@ def digest(text: str) -> str:
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS memories(
-    id TEXT PRIMARY KEY, scope TEXT NOT NULL, text TEXT NOT NULL, fingerprint TEXT NOT NULL,
-    kind TEXT NOT NULL, origin TEXT NOT NULL, confirmed INTEGER NOT NULL, shared INTEGER NOT NULL,
-    confidence REAL NOT NULL, importance REAL NOT NULL, learned REAL NOT NULL, occurred REAL NOT NULL,
+    id TEXT PRIMARY KEY, scope TEXT NOT NULL, text TEXT NOT NULL,
+        fingerprint TEXT NOT NULL,
+    kind TEXT NOT NULL, origin TEXT NOT NULL, confirmed INTEGER NOT NULL,
+        shared INTEGER NOT NULL,
+    confidence REAL NOT NULL, importance REAL NOT NULL,
+        learned REAL NOT NULL, occurred REAL NOT NULL,
     expires REAL, UNIQUE(scope, fingerprint)
 );
 CREATE INDEX IF NOT EXISTS recent_memory ON memories(scope, occurred DESC);
-CREATE INDEX IF NOT EXISTS pending_expiry ON memories(expires) WHERE expires IS NOT NULL;
+CREATE INDEX IF NOT EXISTS pending_expiry ON memories(expires)
+    WHERE expires IS NOT NULL;
 CREATE TABLE IF NOT EXISTS sources(
-    memory_id TEXT REFERENCES memories(id) ON DELETE CASCADE, source TEXT, conversation TEXT,
+    memory_id TEXT REFERENCES memories(id) ON DELETE CASCADE,
+        source TEXT, conversation TEXT,
     PRIMARY KEY(memory_id, source, conversation)
 );
-CREATE TABLE IF NOT EXISTS blocked(scope TEXT, fingerprint TEXT, PRIMARY KEY(scope, fingerprint));
-CREATE TABLE IF NOT EXISTS settings(scope TEXT, name TEXT, value TEXT, PRIMARY KEY(scope,name));
+CREATE TABLE IF NOT EXISTS blocked(scope TEXT, fingerprint TEXT,
+    PRIMARY KEY(scope, fingerprint));
+CREATE TABLE IF NOT EXISTS settings(scope TEXT, name TEXT, value TEXT,
+    PRIMARY KEY(scope,name));
 """
 
 
 class PersonalMemory:
-    """Short transactions allow capture workers and API readers to use separate connections."""
+    """Use separate short transactions for capture workers and readers."""
 
     def __init__(self, path: str | Path, owner: str = "local"):
         from openjarvis.memory.controls import DEPENDENCIES
         from openjarvis.memory.relationships import SCHEMA as GRAPH
-        from openjarvis.memory.timeline import upgrade
-        from openjarvis.memory.summaries import SCHEMA as SUMMARIES
         from openjarvis.memory.search import INDEX, CloudVectors
+        from openjarvis.memory.summaries import SCHEMA as SUMMARIES
+        from openjarvis.memory.timeline import upgrade
 
         self.embedder = CloudVectors()
         self.path = Path(path)
@@ -97,8 +106,15 @@ class PersonalMemory:
         if db is None:
             with self.connect() as conn:
                 return self.options(conn)
-        values = dict(db.execute("SELECT name,value FROM settings WHERE scope=?", (self.scope.key,)))
-        return {name: values.get(name) == "1" for name in ("capture", "recall", "cloud", "embeddings")}
+        values = dict(
+            db.execute(
+                "SELECT name,value FROM settings WHERE scope=?", (self.scope.key,)
+            )
+        )
+        return {
+            name: values.get(name) == "1"
+            for name in ("capture", "recall", "cloud", "embeddings")
+        }
 
     def configure(self, **options):
         from openjarvis.memory.controls import invalidate
@@ -108,69 +124,134 @@ class PersonalMemory:
             for name, value in options.items():
                 if name not in current or type(value) is not bool:
                     raise ValueError("Invalid memory setting")
-                db.execute("INSERT OR REPLACE INTO settings VALUES (?,?,?)",
-                           (self.scope.key, name, str(int(value))))
+                db.execute(
+                    "INSERT OR REPLACE INTO settings VALUES (?,?,?)",
+                    (self.scope.key, name, str(int(value))),
+                )
             if any(options.get(k) is False for k in ("cloud", "embeddings", "recall")):
                 owner = self.scope.owner
-                db.execute("""DELETE FROM vectors WHERE id IN
-                    (SELECT id FROM memories WHERE json_extract(scope,'$[0]')=?)""", (owner,))
-                db.execute("DELETE FROM rollups WHERE cloud=1 AND json_extract(scope,'$[0]')=?", (owner,))
-                ids = [r[0] for r in db.execute("""SELECT DISTINCT memory FROM dependencies
-                    JOIN memories ON id=memory WHERE json_extract(scope,'$[0]')=?""", (owner,))]
+                db.execute(
+                    """DELETE FROM vectors WHERE id IN
+                    (SELECT id FROM memories WHERE json_extract(scope,'$[0]')=?)""",
+                    (owner,),
+                )
+                db.execute(
+                    "DELETE FROM rollups WHERE cloud=1 "
+                    "AND json_extract(scope,'$[0]')=?",
+                    (owner,),
+                )
+                ids = [
+                    r[0]
+                    for r in db.execute(
+                        """SELECT DISTINCT memory FROM dependencies
+                    JOIN memories ON id=memory WHERE json_extract(scope,'$[0]')=?""",
+                        (owner,),
+                    )
+                ]
                 invalidate(db, self, ids)
             return self.options(db)
 
     def get(self, ident, scope=None):
         with self.connect() as db:
             row = db.execute(
-                "SELECT * FROM memories WHERE scope=? AND id=? AND (expires IS NULL OR expires>?)",
+                "SELECT * FROM memories WHERE scope=? AND id=? "
+                "AND (expires IS NULL OR expires>?)",
                 (self.key(scope), ident, time.time()),
             ).fetchone()
             if not row:
                 return None
-            sources = db.execute("SELECT source, conversation FROM sources WHERE memory_id=?", (ident,))
+            sources = db.execute(
+                "SELECT source, conversation FROM sources WHERE memory_id=?", (ident,)
+            )
             return {**row, "sources": [dict(s) for s in sources]}
 
     def save(self, text, **kwargs):
         with self.connect(write=True) as db:
             return self.insert(db, text, **kwargs)
 
-    def insert(self, db, text, *, scope=None, kind="fact", origin="user", source="manual",
-               conversation="", confirmed=True, shared=False, occurred=None, learned=None,
-               importance=0.5, confidence=1.0, subject=None):
+    def insert(
+        self,
+        db,
+        text,
+        *,
+        scope=None,
+        kind="fact",
+        origin="user",
+        source="manual",
+        conversation="",
+        confirmed=True,
+        shared=False,
+        occurred=None,
+        learned=None,
+        importance=0.5,
+        confidence=1.0,
+        subject=None,
+    ):
         from openjarvis.memory.timeline import subject_for
 
         key = self.key(scope)
         text = text.strip()
-        if not text or len(text) > 4000 or not 0 <= importance <= 1 or not 0 <= confidence <= 1:
+        if (
+            not text
+            or len(text) > 4000
+            or not 0 <= importance <= 1
+            or not 0 <= confidence <= 1
+        ):
             raise ValueError("Invalid memory")
         fingerprint = digest(text)
-        if db.execute("SELECT 1 FROM blocked WHERE scope=? AND fingerprint=?", (key, fingerprint)).fetchone():
+        if db.execute(
+            "SELECT 1 FROM blocked WHERE scope=? AND fingerprint=?", (key, fingerprint)
+        ).fetchone():
             return None
         now = time.time()
         learned = now if learned is None else learned
         occurred = learned if occurred is None else occurred
         ident = uuid.uuid4().hex
         # A duplicate may add a source, never promote trust or expand disclosure.
-        db.execute("""INSERT INTO memories
-            (id,scope,text,fingerprint,kind,origin,confirmed,shared,confidence,importance,learned,occurred,expires,valid_from,subject)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(scope,fingerprint) DO NOTHING""",
-            (ident, key, text, fingerprint, kind, origin, confirmed, bool(shared and confirmed),
-             confidence, importance, learned, occurred, None if confirmed else now + 30 * 86400,
-             occurred, subject or subject_for(text)))
-        stored = db.execute("SELECT id FROM memories WHERE scope=? AND fingerprint=?",
-                            (key, fingerprint)).fetchone()[0]
-        db.execute("INSERT OR IGNORE INTO sources VALUES (?,?,?)", (stored, source, conversation))
+        db.execute(
+            """INSERT INTO memories
+            (id,scope,text,fingerprint,kind,origin,confirmed,shared,
+                confidence,importance,learned,occurred,expires,valid_from,subject)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(scope,fingerprint) DO NOTHING""",
+            (
+                ident,
+                key,
+                text,
+                fingerprint,
+                kind,
+                origin,
+                confirmed,
+                bool(shared and confirmed),
+                confidence,
+                importance,
+                learned,
+                occurred,
+                None if confirmed else now + 30 * 86400,
+                occurred,
+                subject or subject_for(text),
+            ),
+        )
+        stored = db.execute(
+            "SELECT id FROM memories WHERE scope=? AND fingerprint=?",
+            (key, fingerprint),
+        ).fetchone()[0]
+        db.execute(
+            "INSERT OR IGNORE INTO sources VALUES (?,?,?)",
+            (stored, source, conversation),
+        )
         return stored
 
     def migrate(self, path):
-        """Import the local JSONL file once without changing the original or sharing its contents."""
+        """Import local JSONL once, preserving the original file and privacy."""
         path = Path(path)
         if not path.is_file():
             return 0
         key = self.scope.key
         with self.connect(write=True) as db:
-            if db.execute("SELECT 1 FROM settings WHERE scope=? AND name='imported'", (key,)).fetchone():
+            if db.execute(
+                "SELECT 1 FROM settings WHERE scope=? AND name='imported'", (key,)
+            ).fetchone():
                 return 0
             count = 0
             with path.open(encoding="utf-8") as f:
@@ -181,10 +262,15 @@ class PersonalMemory:
                     tier = row.get("trust", "")
                     if tier not in ("", "auto", "trusted"):
                         continue
-                    self.insert(db, row["text"], source=row.get("source") or "legacy",
-                                origin="import", confirmed=tier == "trusted",
-                                confidence=1 if tier == "trusted" else 0.5,
-                                learned=row.get("created_at") or None)
+                    self.insert(
+                        db,
+                        row["text"],
+                        source=row.get("source") or "legacy",
+                        origin="import",
+                        confirmed=tier == "trusted",
+                        confidence=1 if tier == "trusted" else 0.5,
+                        learned=row.get("created_at") or None,
+                    )
                     count += 1
             db.execute("INSERT INTO settings VALUES (?, 'imported', '1')", (key,))
             return count
