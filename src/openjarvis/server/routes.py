@@ -24,6 +24,7 @@ from fastapi.responses import StreamingResponse
 
 from openjarvis.core.paths import get_config_dir
 from openjarvis.core.types import Message, Role, ToolCall
+from openjarvis.engine.multi import fallback_router as _fallback_router
 from openjarvis.server.model_capabilities import is_embed_only_model
 from openjarvis.server.models import (
     ChatCompletionChunk,
@@ -40,7 +41,6 @@ from openjarvis.server.models import (
     UsageInfo,
 )
 
-from openjarvis.engine.multi import fallback_router as _fallback_router
 
 router = APIRouter()
 _AGENT_STREAM_TIMEOUT_SECONDS = 120.0
@@ -1028,29 +1028,40 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
             if len(current_actions) < 32 and _successful_item_receipts([result]):
                 current_actions.append(result)
 
+        cancel_event = threading.Event()
+        timeout = _agent_deadline(getattr(getattr(config, "server", None), "agent_stream_timeout_seconds", None))
+        deadline = asyncio.timeout(timeout)
         try:
-            response = await asyncio.to_thread(
-                _handle_agent,
-                agent,
-                model,
-                request_body,
-                complexity_info,
-                trace_store=getattr(request.app.state, "trace_store", None),
-                bus=getattr(request.app.state, "bus", None),
-                research_callback=collect_research,
-                action_callback=collect_action,
-                item_result_callback=collect_item_result,
-                direct_lookup_allowed=direct_lookup_allowed,
-                allow_source_selection=select_sources,
-                configured_timezone=getattr(getattr(config, "system_prompt", None), "timezone", ""),
-            )
+            async with deadline:
+                response = await asyncio.to_thread(
+                    _handle_agent,
+                    agent,
+                    model,
+                    request_body,
+                    complexity_info,
+                    cancel_event=cancel_event,
+                    trace_store=getattr(request.app.state, "trace_store", None),
+                    bus=getattr(request.app.state, "bus", None),
+                    research_callback=collect_research,
+                    action_callback=collect_action,
+                    item_result_callback=collect_item_result,
+                    direct_lookup_allowed=direct_lookup_allowed,
+                    allow_source_selection=select_sources,
+                    configured_timezone=getattr(getattr(config, "system_prompt", None), "timezone", ""),
+                )
+        except asyncio.CancelledError:
+            cancel_event.set()
+            raise
         except Exception as exc:
-            detail = (_agent_error_message(exc) + _historical_action_summary(prior_actions)
+            cancel_event.set()
+            reason = ("The request timed out. Check your results before retrying. "
+                      "An action may still finish." if deadline.expired() else _agent_error_message(exc))
+            detail = (reason + _historical_action_summary(prior_actions)
                       + _current_action_summary(current_actions))
             excerpts = _research_excerpts(completed_research)
             if excerpts:
                 detail += "\n\nExcerpts from completed web lookups (unverified source content):\n\n" + excerpts
-            raise HTTPException(status_code=500, detail=detail) from exc
+            raise HTTPException(status_code=504 if deadline.expired() else 500, detail=detail) from exc
     else:
         bus = getattr(request.app.state, "bus", None)
         response = await asyncio.to_thread(
@@ -1644,6 +1655,18 @@ def _handle_agent(
     )
 
 
+def _agent_deadline(timeout_seconds) -> float:
+    if timeout_seconds is None:
+        timeout_seconds = _AGENT_STREAM_TIMEOUT_SECONDS
+    if (isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float))
+            or not math.isfinite(timeout_seconds) or timeout_seconds <= 0):
+        raise HTTPException(
+            status_code=500,
+            detail="server.agent_stream_timeout_seconds must be a positive finite number",
+        )
+    return timeout_seconds
+
+
 async def _handle_agent_stream(
     agent,
     model: str,
@@ -1669,14 +1692,7 @@ async def _handle_agent_stream(
     Requests that explicitly supply OpenAI ``tools`` continue to use
     ``_handle_stream_tools`` so their raw tool-call deltas are preserved.
     """
-    if timeout_seconds is None:
-        timeout_seconds = _AGENT_STREAM_TIMEOUT_SECONDS
-    if (isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float))
-            or not math.isfinite(timeout_seconds) or timeout_seconds <= 0):
-        raise HTTPException(
-            status_code=500,
-            detail="server.agent_stream_timeout_seconds must be a positive finite number",
-        )
+    timeout_seconds = _agent_deadline(timeout_seconds)
     chunk_id = f"chatcmpl-{uuid.uuid4().hex[:12]}"
     cancel_event = threading.Event()
     query_text = ""

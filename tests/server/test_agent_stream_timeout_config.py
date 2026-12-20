@@ -60,3 +60,37 @@ def test_invalid_deadline_returns_clear_error(timeout):
 
     with pytest.raises(HTTPException, match="positive finite"):
         asyncio.run(call())
+
+
+def test_nonstream_deadline_preserves_completed_receipt_and_cancels_next_step(tmp_path):
+    import threading
+
+    from openjarvis.tools.item_store import ItemStore
+
+    path = str(tmp_path / "items.db")
+    release = threading.Event()
+    engine = MagicMock(engine_id="mock")
+
+    def generate(messages, **kwargs):
+        if engine.generate.call_count > 1:
+            release.wait(5)
+        return {"content": "", "tool_calls": [{
+            "id": "save", "name": "item_store", "arguments": '{"action":"add","title":"Demo"}',
+        }]}
+
+    engine.generate.side_effect = generate
+    config = JarvisConfig()
+    config.capture.enabled = config.reminders.enabled = config.agent.context_from_memory = False
+    config.server.agent_stream_timeout_seconds = 0.75
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(path)])
+    try:
+        with TestClient(create_app(engine, "test-model", agent=agent, config=config)) as client:
+            response = client.post("/v1/chat/completions", json={"model": "test-model",
+                "request_id": "deadline", "messages": [{"role": "user", "content": "Save task Demo"}]})
+            assert response.status_code == 504
+            assert "timed out" in response.json()["detail"]
+            with ItemStore(path) as store:
+                items = store.list_items()
+                assert len(items) == 1 and items[0].id in response.json()["detail"]
+    finally:
+        release.set()
