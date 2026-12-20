@@ -29,6 +29,24 @@ def test_groq_alone_is_discoverable_and_closed(groq_engine):
     assert not engine.health()
 
 
+def test_groq_client_has_bounded_request_timeout_and_no_hidden_sdk_retries(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    calls = []
+
+    def client_factory(**kwargs):
+        calls.append(kwargs)
+        return MagicMock()
+
+    monkeypatch.setattr("openai.OpenAI", client_factory)
+    engine = CloudEngine()
+    try:
+        groq = next(call for call in calls if call.get("base_url") == "https://api.groq.com/openai/v1")
+        assert 0 < groq["timeout"] < 300
+        assert groq["max_retries"] == 0
+    finally:
+        engine.close()
+
+
 def test_groq_generate_preserves_tool_calls(groq_engine):
     engine, client = groq_engine
     function = SimpleNamespace(name="item_store", arguments='{"action":"list"}')

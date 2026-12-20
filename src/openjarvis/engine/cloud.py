@@ -26,6 +26,7 @@ from openjarvis.engine._base import (
 from openjarvis.engine._stubs import StreamChunk
 
 logger = logging.getLogger(__name__)
+GROQ_REQUEST_TIMEOUT_SECONDS = 90.0
 
 # Pricing per million tokens (input, output)
 PRICING: Dict[str, tuple[float, float]] = {
@@ -518,6 +519,10 @@ class CloudEngine(InferenceEngine):
                 self._groq_client = openai.OpenAI(
                     base_url="https://api.groq.com/openai/v1",
                     api_key=groq_key,
+                    # Keep one provider call bounded. The agent and configured
+                    # fallback router own retry decisions and cancellation.
+                    timeout=GROQ_REQUEST_TIMEOUT_SECONDS,
+                    max_retries=0,
                 )
             except ImportError:
                 pass
