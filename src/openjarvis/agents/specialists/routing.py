@@ -9,6 +9,8 @@ from urllib.parse import urlsplit
 
 from openjarvis.core.types import Role
 
+from .language import interpret
+
 MAX_LINKS = 3
 MAX_SESSIONS = 7
 
@@ -21,6 +23,8 @@ class Objective:
     sessions: int = 5
     urls: tuple[str, ...] = ()
     clarification: str = ""
+    window: str = ""
+    projects_only: bool = False
 
     @property
     def roles(self) -> tuple[str, ...]:
@@ -105,10 +109,12 @@ def route(text: str, day: date, history=()) -> Objective | None:
         text = text.split(":", 1)[1].strip()
     command, sep, raw = text.partition(":")
     command = command.strip().rstrip(".!?")
-    research = _RESEARCH.fullmatch(command)
     sources = _LINKS.search(command)
     if sources and sources.end() == len(command):
         command = command[: sources.start()]
+    request = interpret(command)
+    command = request.command
+    research = _RESEARCH.fullmatch(command)
     plan = _PLAN.fullmatch(command)
     follow = _FOLLOW.fullmatch(command)
     reuse = re.fullmatch(r"(.+) using the same links", command, re.I)
@@ -160,7 +166,7 @@ def route(text: str, day: date, history=()) -> Objective | None:
             revision = re.sub(
                 r" using the same links$", "", last.rstrip(".!?"), flags=re.I
             )
-            if _FOLLOW.fullmatch(revision):
+            if _FOLLOW.fullmatch(interpret(revision).command):
                 continue
             original = route(last, day) if not _FOLLOW.match(last) else None
             if original and original.kind in ("plan", "weekly"):
@@ -181,6 +187,7 @@ def route(text: str, day: date, history=()) -> Objective | None:
                     original.days,
                     count,
                     original.urls if reuse else urls,
+                    window=original.window,
                 )
             break
         return _ask(day, "Which day or week should I plan?")
@@ -189,7 +196,10 @@ def route(text: str, day: date, history=()) -> Objective | None:
         count = int(plan[3] or (3 if days == 1 else 5))
         if not 1 <= count <= MAX_SESSIONS:
             return _ask(day, "Choose one to seven work sessions.")
-        return Objective("plan", day, days, count, urls)
+        return Objective("plan", day, days, count, urls, window=request.window)
     return Objective(
-        "weekly" if _REVIEW.fullmatch(command) else "portfolio", day, urls=urls
+        "weekly" if _REVIEW.fullmatch(command) else "portfolio",
+        day,
+        urls=urls,
+        projects_only=request.projects_only,
     )

@@ -77,6 +77,11 @@ def _run(plan, executor, generate):
     if "planner" in plan.roles:
         end = plan.day + timedelta(days=plan.days - 1)
         sections.append(f"**{plan.day} to {end}** · up to {plan.sessions} sessions")
+        if plan.window:
+            sections.append(
+                f"Suggested window — {plan.window}. "
+                "Confirm your availability before committing to dates."
+            )
     for role in plan.roles:
         step = Step(role, "running")
         steps.append(step)
@@ -132,6 +137,18 @@ def _run(plan, executor, generate):
                     )
                     records = reviewed(plan, report, ledger, portfolio)
                     lines = review_lines(records, portfolio)
+                    if plan.projects_only and records:
+                        lines.insert(
+                            0,
+                            "Completed projects to consider. Prioritize those where "
+                            "you can show your contribution and a measurable result.",
+                        )
+                    if plan.kind == "weekly" and not portfolio:
+                        overdue = sum(
+                            1 for item in records if item.due and item.due < plan.day
+                        )
+                        if overdue:
+                            lines.insert(0, f"Overdue items in this review: {overdue}.")
                     gaps = list(report.gaps)
                     if not portfolio:
                         work = records

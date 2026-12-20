@@ -38,7 +38,7 @@ class SourceError(Exception):
     """Only controlled messages from this boundary are shown in chat."""
 
 
-def _project(raw: str, status: str) -> Evidence:
+def _project(raw: str, status: str, *, projects_only=False) -> Evidence:
     rows = json.loads(raw)
     if not isinstance(rows, list) or len(rows) > LIMIT + 1:
         raise ValueError
@@ -59,7 +59,10 @@ def _project(raw: str, status: str) -> Evidence:
         due = date.fromisoformat(row["due_date"]) if row["due_date"] else None
         if identity in records:
             raise ValueError
-        if status == "done" and row.get("needs_update") is not True:
+        if projects_only:
+            if status != "done" or kind != "project":
+                raise ValueError
+        elif status == "done" and row.get("needs_update") is not True:
             raise ValueError
         records[identity] = Record(
             identity, " ".join(title.split())[:140], kind, status, due
@@ -77,7 +80,12 @@ def grant(plan: Objective, role: str, executor, results: list[ToolResult]) -> Re
         if role == "workload":
             allowed = {key: {"status": key} for key in ("open", "in_progress")}
         elif role == "portfolio":
-            allowed = {"updates": {"status": "done", "needs_update": True}}
+            filters = (
+                {"item_type": "project"}
+                if plan.projects_only
+                else {"needs_update": True}
+            )
+            allowed = {"updates": {"status": "done", **filters}}
         elif role == "research":
             allowed = {
                 str(i + 1): {"query": url}
@@ -133,7 +141,9 @@ def grant(plan: Objective, role: str, executor, results: list[ToolResult]) -> Re
                 )
             if not metadata.get("_verified_item_source"):
                 raise ValueError
-            return _project(result.content, params["status"])
+            return _project(
+                result.content, params["status"], projects_only=plan.projects_only
+            )
         except (KeyError, TypeError, ValueError, AttributeError):
             result.success = False
             raise SourceError("Source returned unusable evidence") from None
