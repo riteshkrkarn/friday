@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from openjarvis.core.paths import get_config_dir
+from openjarvis.learning.assistance import preferences
 from openjarvis.reminders.delivery import DeliveryConflict, deliver_once, receipt
 from openjarvis.reminders.service import (
     DeliveryReport,
@@ -145,16 +146,31 @@ class DailyReminderScheduler:
             digest = build_reminder_digest(items, **kwargs)
             return self._send_once("daily", kwargs["today"].isoformat(), digest, web)
 
+    def _permitted(self, now, rule=None) -> bool:
+        from openjarvis.learning.repetition import RepetitionStore
+
+        with RepetitionStore(self._db_path) as store:
+            settings = preferences(store._conn)
+            if settings.pause_reminders or settings.quiet(now):
+                return False
+            return rule is None or store.get_rule(rule.id) == rule
+
     def check(self) -> bool:
         """Run today's check once after its scheduled time; return whether run."""
         now = self._clock()
         if (now.hour, now.minute) < (self._hour, self._minute):
             return False
         day = now.date().isoformat()
+        if not self._permitted(now):
+            return False
         owner = self._claim("daily", day, now)
         if owner is None:
             return False
         try:
+            current = self._clock()
+            if current.date() != now.date() or not self._permitted(current):
+                self._finish_claim("daily", day, owner, success=False)
+                return False
             self._run(within_days=self._within_days, today=now.date())
         except Exception:
             # A failed check can be retried on the next poll.
@@ -170,6 +186,8 @@ class DailyReminderScheduler:
         now = self._clock()
         if now.tzinfo is None:
             now = now.astimezone()
+        if not self._permitted(now):
+            return 0
         with RepetitionStore(self._db_path) as store:
             rules = store.list_rules(status="accepted")
         delivered = 0
@@ -211,6 +229,11 @@ class DailyReminderScheduler:
                     ),
                 )
             try:
+                # Approval may have been withdrawn after the initial list read.
+                current = self._clock()
+                if current.date() != now.date() or not self._permitted(current, rule):
+                    self._finish_claim(job, day, owner, success=False)
+                    continue
                 with WebNotificationStore(self._db_path) as web_store:
                     confirmed = self._send_once(job, day, digest, web_store, force=True)
             except Exception:

@@ -58,3 +58,38 @@ def test_old_mismatched_schedule_is_inert(tmp_path):
     rule = proposed(path)
     rule.suggested_schedule = "0 10 * * *"
     assert not rule.supports_reminder()
+
+
+def test_pause_quiet_hours_and_last_second_rejection(tmp_path, monkeypatch):
+    from openjarvis.learning.assistance import update_preferences
+
+    path = str(tmp_path / "data.db")
+    rule = proposed(path)
+    with RepetitionStore(path) as db:
+        db.decide_rule(rule.id, "accept")
+        update_preferences(db._conn, 0, quiet_start="22:00", quiet_end="10:00")
+    now = [datetime(2035, 1, 8, 9, tzinfo=timezone.utc)]
+    send, run = Mock(), Mock()
+    job = DailyReminderScheduler(
+        db_path=path, clock=lambda: now[0], deliver=send, run=run
+    )
+    assert not job.check() and not job.check_accepted_rules()
+    now[0] = now[0].replace(hour=10)
+    with RepetitionStore(path) as db:
+        update_preferences(db._conn, 1, pause_reminders=True)
+    assert not job.check() and not job.check_accepted_rules()
+    with RepetitionStore(path) as db:
+        update_preferences(db._conn, 2, pause_reminders=False, learning=False)
+    assert job.check()
+    run.assert_called_once()
+    original = job._claim
+
+    def withdraw(*args):
+        owner = original(*args)
+        with RepetitionStore(path) as db:
+            db.decide_rule(rule.id, "reject")
+        return owner
+
+    monkeypatch.setattr(job, "_claim", withdraw)
+    assert job.check_accepted_rules() == 0
+    send.assert_not_called()
