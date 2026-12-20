@@ -47,3 +47,18 @@ def test_fts_updates_and_reopens(tmp_path):
     with m.connect(write=True) as db:
         db.execute("DELETE FROM memories")
     assert not search(m, "meeting")
+
+
+def test_sparse_vectors_survive_crowded_buckets_and_lexical_results(tmp_path):
+    m = PersonalMemory(tmp_path / "db")
+    m.configure(cloud=True, embeddings=True)
+    m.embedder = Vectors()
+    m.embedder.embed = lambda texts: [
+        [1, 0] if "bike" in text or "cycle" in text else [0, 1] for text in texts
+    ]
+    key = m.save("My bike", shared=True)
+    for i in range(160):
+        m.save(f"Budget note {i}", shared=True)
+    for _ in range(11):
+        search(m, "notes", semantic=True)
+    assert key in {r["id"] for r in search(m, "cycle budget", semantic=True, limit=5)}

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import heapq
 import json
 import math
 import os
@@ -72,26 +73,30 @@ def unit(vector):
 
 
 def bands(vector):
-    # Four short sign hashes cap candidate reads before exact cosine scoring.
-    return [str(i) + ":" + "".join("1" if v >= 0 else "0" for v in vector[i:i+6])
-            for i in range(0, min(24, len(vector)), 6)]
+    # Sign bands alone collapse sparse/nonnegative embeddings into a single
+    # bucket. Also probe the strongest signed dimensions, independent of order.
+    peaks = heapq.nlargest(3, range(len(vector)), key=lambda i: abs(vector[i]))
+    keys = [f"peak:{i}:{vector[i] > 0}" for i in peaks if vector[i]]
+    return keys + [str(i) + ":" + "".join("1" if v >= 0 else "0" for v in vector[i:i+6])
+                   for i in range(0, min(24, len(vector)), 6)]
 
 
 def _semantic(memory, key, query, provider, at):
     from openjarvis.memory.timeline import window
 
     period, dates = window(at)
+    version = "bands2:" + provider.version
     with memory.connect() as db:
         opts = memory.options(db)
         if not (opts["embeddings"] and opts["cloud"] and safe_text(query)):
             return {}
         changes = db.execute(f"""SELECT m.* FROM memories m LEFT JOIN vectors v ON v.id=m.id
             WHERE scope=? AND confirmed AND shared {period} AND (v.id IS NULL OR v.version!=?)
-            ORDER BY occurred DESC LIMIT 16""", (key, *dates, provider.version)).fetchall()
+            ORDER BY occurred DESC LIMIT 16""", (key, *dates, version)).fetchall()
         changes = [row for row in changes if safe_text(row["text"])]
         if not changes and not db.execute(f"""SELECT 1 FROM vectors v JOIN memories m ON m.id=v.id
                 WHERE m.scope=? AND version=? AND confirmed AND shared {period} LIMIT 1""",
-                (key, provider.version, *dates)).fetchone():
+                (key, version, *dates)).fetchone():
             return {}
     vectors = [unit(v) for v in provider.embed([query] + [row["text"] for row in changes])]
     target = vectors[0]
@@ -105,14 +110,14 @@ def _semantic(memory, key, query, provider, at):
             # The user could have revoked sharing during provider I/O.
             changed = db.execute("""INSERT OR REPLACE INTO vectors SELECT id,?,fingerprint,?
                 FROM memories WHERE id=? AND fingerprint=? AND shared AND confirmed""",
-                (provider.version, json.dumps(vector), row["id"], row["fingerprint"]))
+                (version, json.dumps(vector), row["id"], row["fingerprint"]))
             if changed.rowcount:
                 db.executemany("INSERT OR IGNORE INTO buckets VALUES (?,?,?)",
                                [(key, b, row["id"]) for b in bands(vector)])
         candidates = {}
         for band in bands(target):
             for row in db.execute("""SELECT v.id,vector FROM buckets b JOIN vectors v ON b.id=v.id
-                    WHERE scope=? AND band=? AND version=? LIMIT 48""", (key, band, provider.version)):
+                    WHERE scope=? AND band=? AND version=? LIMIT 48""", (key, band, version)):
                 candidates[row["id"]] = row["vector"]
     scores = {i: math.fsum(a*b for a, b in zip(target, json.loads(v), strict=True))
               for i, v in candidates.items()}
@@ -163,4 +168,11 @@ def search(memory, query, *, scope=None, kind=None, cloud=False, semantic=False,
             for row in db.execute(f"SELECT m.* FROM memories m WHERE {conditions} AND id IN ({marks})",
                                   (*args, *vectors)):
                 matches[row["id"]] = {**row, "similarity": vectors[row["id"]]}
-        return list(matches.values())[:limit]
+        rows = list(matches.values())
+        if vectors and len(rows) > limit:
+            # Reserve room for independent semantic evidence before final reranking.
+            semantic_rows = sorted((r for r in rows if "similarity" in r),
+                                   key=lambda r: -r["similarity"])[:max(1, limit // 3)]
+            selected = {r["id"] for r in semantic_rows}
+            rows = semantic_rows + [r for r in rows if r["id"] not in selected]
+        return rows[:limit]
