@@ -12,6 +12,7 @@ import concurrent.futures
 import hashlib
 import json
 import logging
+import math
 import queue
 import re
 import threading
@@ -582,6 +583,13 @@ class ToolExecutor:
                         f" Retry after {wait_seconds:.1f}s."
                     ),
                     success=False,
+                    metadata={
+                        "_rate_limit_delay": (
+                            max(1, math.ceil(wait_seconds))
+                            if math.isfinite(wait_seconds)
+                            else None
+                        )
+                    },
                 )
 
         # Boundary guard: scan external tool arguments

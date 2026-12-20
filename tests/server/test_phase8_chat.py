@@ -90,3 +90,32 @@ def test_caller_prompt_keeps_control(tmp_path):
         )
         assert "Caller answer" in r.text and not r.json()["specialists"]
     engine.generate.assert_called_once()
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_tool_throttle_keeps_completed_work_and_gives_safe_retry_delay(
+    tmp_path, stream
+):
+    path = tmp_path / "items.db"
+    app, engine = friday(path)
+    with ItemStore(str(path)) as db:
+        db.add_item("Lab prep", "task")
+    limiter = MagicMock()
+    limiter.check.side_effect = [(True, 0), (True, 0), (False, 1.2)]
+    app.state.agent._executor._rate_limiter = limiter
+    with TestClient(app) as c:
+        result = ask(c, "Prepare my weekly review", stream)
+        assert "Lab prep" in result.text and "partial_delegation" in result.text
+        assert "Tool rate limit reached" in result.text
+        assert "Wait at least 2 seconds" in result.text
+        assert limiter.check.call_count == 3
+        if not stream:
+            assert [s["status"] for s in result.json()["specialists"]] == [
+                "complete",
+                "failed",
+                "complete",
+            ]
+        limiter.check.side_effect = None
+        limiter.check.return_value = (True, 0)
+        assert ask(c, "Prepare my weekly review").json()["interruption_reason"] is None
+    engine.generate.assert_not_called()

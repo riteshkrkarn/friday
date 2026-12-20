@@ -105,6 +105,15 @@ def grant(plan: Objective, role: str, executor, results: list[ToolResult]) -> Re
             raise SourceError("Source check failed") from None
         results.append(result)
         metadata = result.metadata
+        if not result.success and "_rate_limit_delay" in metadata:
+            delay = metadata["_rate_limit_delay"]
+            if type(delay) is int and delay > 0:
+                unit = "second" if delay == 1 else "seconds"
+                raise SourceError(
+                    f"Tool rate limit reached. Wait at least {delay} {unit} "
+                    "before retrying."
+                )
+            raise SourceError("Tool rate limit reached. Try again later.")
         if not result.success or metadata.get("outcome_unknown"):
             raise SourceError("Source check was unsuccessful")
         try:
