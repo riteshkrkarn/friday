@@ -1,9 +1,9 @@
-"""Repetition tracker — detects repeated habits and proposes confirmation-gated rules."""
+"""Detect repeated habits and propose rules that require confirmation."""
 
 from __future__ import annotations
 
+import hashlib
 import json
-import re
 import sqlite3
 import uuid
 from dataclasses import dataclass
@@ -130,6 +130,9 @@ class RepetitionStore:
 
     def _create_tables(self) -> None:
         self._conn.execute(
+            "CREATE TABLE IF NOT EXISTS counted_requests (token TEXT PRIMARY KEY)"
+        )
+        self._conn.execute(
             """
             CREATE TABLE IF NOT EXISTS repetition_events (
                 action_key TEXT PRIMARY KEY,
@@ -157,13 +160,31 @@ class RepetitionStore:
             """
         )
         self._conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_learned_rules_key ON learned_rules(action_key)"
+            "CREATE INDEX IF NOT EXISTS idx_learned_rules_key "
+            "ON learned_rules(action_key)"
         )
         self._conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_learned_rules_status ON learned_rules(status)"
+            "CREATE INDEX IF NOT EXISTS idx_learned_rules_status "
+            "ON learned_rules(status)"
         )
 
     def record_event(
+        self, action_key: str, label: str, *, operation=None, **options
+    ) -> Optional[ProposedRule]:
+        """Count distinct requests and create at most one proposal per action."""
+        with self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            if operation is not None:
+                payload = json.dumps([action_key, operation], ensure_ascii=False)
+                token = hashlib.sha256(payload.encode()).hexdigest()
+                added = self._conn.execute(
+                    "INSERT OR IGNORE INTO counted_requests VALUES (?)", (token,)
+                )
+                if not added.rowcount:
+                    return None
+            return self._record_event(action_key, label, **options)
+
+    def _record_event(
         self,
         action_key: str,
         label: str,
@@ -187,7 +208,8 @@ class RepetitionStore:
         meta_json = json.dumps(metadata or {})
         self._conn.execute(
             """
-            INSERT INTO repetition_events (action_key, label, count, last_seen, metadata)
+            INSERT INTO repetition_events
+                (action_key, label, count, last_seen, metadata)
             VALUES (?, ?, 1, ?, ?)
             ON CONFLICT(action_key) DO UPDATE SET
                 label = excluded.label,
@@ -197,7 +219,6 @@ class RepetitionStore:
             """,
             (key, clean_label, now, meta_json),
         )
-        self._conn.commit()
 
         cur = self._conn.execute(
             "SELECT count FROM repetition_events WHERE action_key = ?",
@@ -259,7 +280,6 @@ class RepetitionStore:
                 rule.decided_at,
             ),
         )
-        self._conn.commit()
         return rule
 
     def get_rule(self, rule_id: str) -> Optional[ProposedRule]:
@@ -280,7 +300,7 @@ class RepetitionStore:
             norm = status.strip().lower()
             if norm not in RULE_STATUSES:
                 raise ValueError(
-                    f"Invalid status {status!r}; expected one of {', '.join(RULE_STATUSES)}"
+                    f"Invalid status {status!r}. Choose from {', '.join(RULE_STATUSES)}"
                 )
             cur = self._conn.execute(
                 """
@@ -304,10 +324,19 @@ class RepetitionStore:
         return [ProposedRule.from_row(row) for row in cur.fetchall()]
 
     def decide_rule(
+        self, rule_id: str, decision: str, *, version=None, **changes
+    ) -> Optional[ProposedRule]:
+        """Do not let a delayed decision silently override a newer one."""
+        with self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            return self._decide_rule(rule_id, decision, version=version, **changes)
+
+    def _decide_rule(
         self,
         rule_id: str,
         decision: str,
         *,
+        version: Optional[str] = None,
         updated_prompt: Optional[str] = None,
         updated_schedule: Optional[str] = None,
     ) -> Optional[ProposedRule]:
@@ -319,7 +348,7 @@ class RepetitionStore:
         dec = decision.strip().lower()
         if dec not in ("accept", "change", "reject"):
             raise ValueError(
-                f"Invalid decision {decision!r}; expected 'accept', 'change', or 'reject'"
+                f"Invalid decision {decision!r}. Choose accept, change or reject."
             )
 
         now = _utc_now_iso()
@@ -342,6 +371,19 @@ class RepetitionStore:
                 else existing.suggested_schedule
             )
 
+        if (
+            existing.status,
+            existing.confirmed,
+            existing.proposal_text,
+            existing.suggested_schedule,
+        ) == (new_status, confirmed, new_prompt, new_schedule):
+            return existing
+        if version is not None and version != (
+            existing.decided_at or existing.created_at
+        ):
+            from openjarvis.tools.item_store import IdempotencyConflict
+
+            raise IdempotencyConflict("This routine has changed. Review it again.")
         self._conn.execute(
             """
             UPDATE learned_rules
@@ -351,7 +393,6 @@ class RepetitionStore:
             """,
             (new_prompt, new_schedule, new_status, int(confirmed), now, rule_id),
         )
-        self._conn.commit()
         return self.get_rule(rule_id)
 
     def can_execute_rule(self, rule_id: str) -> bool:
@@ -369,9 +410,13 @@ class RepetitionStore:
         self.close()
 
 
-def track_chat_request(text: str, *, db_path: str = "") -> Optional[ProposedRule]:
+def track_chat_request(
+    text: str, *, db_path: str = "", request_id=None, conversation_id=None
+) -> Optional[ProposedRule]:
     """Track explicit brief requests without storing arbitrary chat contents."""
-    if not re.search(r"\b(?:morning|daily)\s+brief(?:ing)?s?\b", text, re.I):
+    from openjarvis.agents.daily import reports_for
+
+    if "morning_brief" not in reports_for(text):
         return None
     with RepetitionStore(db_path) as store:
         return store.record_event(
@@ -379,4 +424,5 @@ def track_chat_request(text: str, *, db_path: str = "") -> Optional[ProposedRule
             "check your morning brief",
             suggested_schedule="0 9 * * *",
             proposal_text=brief_reminder_proposal(),
+            operation=[conversation_id, request_id] if request_id else None,
         )

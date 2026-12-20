@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 from openjarvis.learning.repetition import DEFAULT_REPEAT_THRESHOLD, RepetitionStore
 from openjarvis.server.friday_stores import open_store
+from openjarvis.tools.item_store import IdempotencyConflict
 
 router = APIRouter(prefix="/v1/repetitions", tags=["repetitions"])
 
@@ -23,6 +24,7 @@ class TrackRepetitionRequest(BaseModel):
 
 class DecideRuleRequest(BaseModel):
     decision: str = Field(..., description="accept, change, or reject")
+    version: Optional[str] = None
     updated_prompt: Optional[str] = None
     updated_schedule: Optional[str] = None
 
@@ -51,7 +53,9 @@ async def track_repetition(request: Request, body: TrackRepetitionRequest):
 
 
 @router.get("/rules")
-async def list_learned_rules(request: Request, status: Optional[str] = Query(default=None)):
+async def list_learned_rules(
+    request: Request, status: Optional[str] = Query(default=None)
+):
     """List proposed, accepted, or rejected rules."""
     try:
         with open_store(request, _open_store) as store:
@@ -70,10 +74,15 @@ async def decide_learned_rule(request: Request, rule_id: str, body: DecideRuleRe
                 rule_id,
                 body.decision,
                 updated_prompt=body.updated_prompt,
+                version=body.version,
                 updated_schedule=body.updated_schedule,
             )
             if rule is None:
-                raise HTTPException(status_code=404, detail=f"Rule {rule_id!r} not found")
+                raise HTTPException(
+                    status_code=404, detail=f"Rule {rule_id!r} not found"
+                )
             return rule.to_dict()
+    except IdempotencyConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

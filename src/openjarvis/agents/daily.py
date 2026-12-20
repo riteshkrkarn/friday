@@ -22,7 +22,7 @@ _PREFIX = re.compile(
 
 
 def reports_for(text):
-    text = " ".join(text.casefold().split()).rstrip(".!?")
+    text = " ".join(text.casefold().split()).rstrip(".!?").removesuffix(" please")
     if text in {"what needs my attention today", "daily overview"}:
         return ["morning_brief", "reminder_preview", "notifications"]
     actions = []

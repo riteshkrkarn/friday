@@ -844,13 +844,19 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
         if scope and background_tasks is not None and personal.options()["capture"]:
             background_tasks.add_task(capture_turn, *capture_args)
 
-    if request_body.messages and request_body.messages[-1].role == "user":
+    if (not request_body.tools and not caller_supplied_system
+            and request_body.messages and request_body.messages[-1].role == "user"):
         try:
             from openjarvis.learning.repetition import track_chat_request
 
+            tracking = {}
+            if db_path := getattr(request.app.state, "friday_items_path", ""):
+                tracking["db_path"] = db_path
+            if request_body.request_id:
+                tracking.update(request_id=request_body.request_id,
+                                conversation_id=request_body.conversation_id)
             await asyncio.to_thread(
-                track_chat_request, request_body.messages[-1].content or "",
-                db_path=getattr(request.app.state, "friday_items_path", ""),
+                track_chat_request, request_body.messages[-1].content or "", **tracking
             )
         except Exception:
             logger.exception("Could not record repeated chat request")
