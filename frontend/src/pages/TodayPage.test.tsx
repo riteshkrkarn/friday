@@ -536,3 +536,24 @@ it('distinguishes a stopped scheduler from earlier delivery outcomes', async () 
   expect(history.textContent).toContain('Unconfirmed via email');
   expect(history.textContent).not.toContain('Confirmed via email');
 });
+
+
+it('opens a new proposal only after refreshing routines from another client', async () => {
+  mockRequests();
+  const base = fetchMock.getMockImplementation()!;
+  const rule = { id: 'fresh', label: 'check brief', status: 'proposed', supported: true, created_at: 'today' };
+  let available = false;
+  fetchMock.mockImplementation(async (path, init) => {
+    if (path === '/v1/repetitions/rules') return json({ rules: available ? [rule] : [] });
+    if (path === '/v1/repetitions/assistance') return json({ ...overview(), suggestions: [
+      { id: 'card', source_id: 'fresh', kind: 'routine', title: 'Brief', reason: 'Repeated requests' },
+    ] });
+    return base(path, init);
+  });
+  await mount();
+  available = true;
+  await act(async () => { [...container.querySelectorAll('button')].find(b => b.textContent === 'Review routine')!.click(); });
+  expect(container.querySelector<HTMLDetailsElement>('#pending-routines')!.open).toBe(true);
+  expect(container.querySelector('#routine-fresh')?.textContent).toContain('check brief');
+  expect(fetchMock.mock.calls.some(([path]) => path.endsWith('/decide'))).toBe(false);
+});

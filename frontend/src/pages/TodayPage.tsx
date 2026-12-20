@@ -201,6 +201,7 @@ export function TodayPage() {
   const [briefSaving, setBriefSaving] = useState(false);
   const briefVersion = useRef<string | undefined>(undefined);
   const [routineRevision, setRoutineRevision] = useState(0);
+  const pendingReview = useRef<string | null>(null);
   const [rulesError, setRulesError] = useState(false);
   const [ruleBusy, setRuleBusy] = useState(false);
   const [briefRevision, setBriefRevision] = useState(0);
@@ -310,6 +311,21 @@ export function TodayPage() {
       cancelled = true;
     };
   }, [items, routineRevision]);
+
+  useEffect(() => {
+    const id = pendingReview.current;
+    if (!id) return;
+    pendingReview.current = null;
+    const target = document.getElementById('routine-' + id);
+    if (!target || rulesError) {
+      toast.error('This routine is no longer available for review.');
+      return;
+    }
+    const details = target.closest('details');
+    if (details) details.open = true;
+    target.focus();
+    target.scrollIntoView({ block: 'center' });
+  }, [rules, rulesError]);
 
   useEffect(() => {
     let cancelled = false;
@@ -683,15 +699,15 @@ export function TodayPage() {
           </form>
 
           <AssistancePanel items={items} rules={rules} review={(kind, id) => {
-            const routine = kind === 'routine';
-            if (routine) {
-              const pending = document.querySelector<HTMLDetailsElement>('#pending-routines');
-              if (pending) pending.open = true;
+            if (kind === 'routine') {
+              pendingReview.current = id;
               setRoutineRevision(r => r + 1);
+              return;
             }
-            else { setSearch(''); setFilterType('all'); }
+            setSearch('');
+            setFilterType('all');
             requestAnimationFrame(() => {
-              const target = document.getElementById((routine ? 'routine-' : 'item-') + id);
+              const target = document.getElementById('item-' + id);
               if (!target) {
                 toast.error('This record is unavailable in the current list. Refresh Today.');
                 return;
@@ -889,41 +905,41 @@ export function TodayPage() {
                 )}
 
                 <details id="pending-routines" className="mt-3">
-                <summary className="text-[13px] cursor-pointer">Review proposed routines</summary>
-                <ul className="mt-3" style={{ borderTop: '1px solid var(--color-border)' }}>
-                  {pendingRules.length === 0 ? (
-                    <li className="py-3 text-[13px]" style={{ color: 'var(--color-text-tertiary)', borderBottom: '1px solid var(--color-border)' }}>
-                      No suggestions waiting.
-                    </li>
-                  ) : (
-                    pendingRules.map((rule) => (
-                      <li key={rule.id} id={'routine-' + rule.id} tabIndex={-1} className="py-3 flex flex-col gap-1.5" style={{ borderBottom: '1px solid var(--color-border)' }}>
-                        <div className="tn-mono text-[12px]" style={{ color: 'var(--color-text-tertiary)' }}>
-                          {rule.repeats}× · {rule.pattern}
-                        </div>
-                        <div className="text-[14px] font-medium" style={{ color: 'var(--color-text)' }}>
-                          {rule.proposal}
-                        </div>
-                        <div className="flex items-center gap-2 pt-1">
-                          <button type="button" disabled={!rule.supported || rulesError || ruleBusy} onClick={() => updateRule(rule.id, 'accepted')} className="tn-btn tn-btn-sm tn-btn-primary">
-                            <Check size={14} aria-hidden="true" />
-                            Accept
-                          </button>
-                          <button type="button" disabled={rulesError || ruleBusy} onClick={() => updateRule(rule.id, 'dismissed')} className="tn-btn tn-btn-sm tn-btn-ghost">
-                            Dismiss
-                          </button>
-                        </div>
-                        {rule.supported && <EditRoutine key={rule.version} rule={rule} disabled={rulesError || ruleBusy}
-                          change={time => updateRule(rule.id, 'accepted', time)} />}
-                        {!rule.supported && (
-                          <p className="text-[13px]" style={{ color: 'var(--color-text-secondary)' }}>
-                            This older suggestion cannot be scheduled. You can dismiss it.
-                          </p>
-                        )}
+                  <summary className="text-[13px] cursor-pointer">Review proposed routines</summary>
+                  <ul className="mt-3" style={{ borderTop: '1px solid var(--color-border)' }}>
+                    {pendingRules.length === 0 ? (
+                      <li className="py-3 text-[13px]" style={{ color: 'var(--color-text-tertiary)', borderBottom: '1px solid var(--color-border)' }}>
+                        No suggestions waiting.
                       </li>
-                    ))
-                  )}
-                </ul>
+                    ) : (
+                      pendingRules.map((rule) => (
+                        <li key={rule.id} id={'routine-' + rule.id} tabIndex={-1} className="py-3 flex flex-col gap-1.5" style={{ borderBottom: '1px solid var(--color-border)' }}>
+                          <div className="tn-mono text-[12px]" style={{ color: 'var(--color-text-tertiary)' }}>
+                            {rule.repeats}× · {rule.pattern}
+                          </div>
+                          <div className="text-[14px] font-medium" style={{ color: 'var(--color-text)' }}>
+                            {rule.proposal}
+                          </div>
+                          <div className="flex items-center gap-2 pt-1">
+                            <button type="button" disabled={!rule.supported || rulesError || ruleBusy} onClick={() => updateRule(rule.id, 'accepted')} className="tn-btn tn-btn-sm tn-btn-primary">
+                              <Check size={14} aria-hidden="true" />
+                              Accept
+                            </button>
+                            <button type="button" disabled={rulesError || ruleBusy} onClick={() => updateRule(rule.id, 'dismissed')} className="tn-btn tn-btn-sm tn-btn-ghost">
+                              Dismiss
+                            </button>
+                          </div>
+                          {rule.supported && <EditRoutine key={rule.version} rule={rule} disabled={rulesError || ruleBusy}
+                            change={time => updateRule(rule.id, 'accepted', time)} />}
+                          {!rule.supported && (
+                            <p className="text-[13px]" style={{ color: 'var(--color-text-secondary)' }}>
+                              This older suggestion cannot be scheduled. You can dismiss it.
+                            </p>
+                          )}
+                        </li>
+                      ))
+                    )}
+                  </ul>
                 </details>
                 {activeRules.length > 0 && (
                   <ul className="mt-3" aria-label="Accepted reminders">
