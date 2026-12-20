@@ -51,6 +51,7 @@ class PersonalMemory:
     """Short transactions allow capture workers and API readers to use separate connections."""
 
     def __init__(self, path: str | Path, owner: str = "local"):
+        from openjarvis.memory.relationships import SCHEMA as GRAPH
         from openjarvis.memory.search import INDEX, CloudVectors
 
         self.embedder = CloudVectors()
@@ -60,6 +61,7 @@ class PersonalMemory:
         with self.connect() as db:
             db.executescript(_SCHEMA)
             db.executescript(INDEX)
+            db.executescript(GRAPH)
             if db.execute("PRAGMA user_version").fetchone()[0] < 1:
                 db.execute("INSERT INTO personal_fts(personal_fts) VALUES ('rebuild')")
                 db.execute("PRAGMA user_version=1")
