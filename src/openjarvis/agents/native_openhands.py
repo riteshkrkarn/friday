@@ -787,6 +787,9 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 from openjarvis.tools.web_search import WebSearchTool
 
                 with ItemStore(executor._request_journal_path or "") as store:
+                    steps = store.prior_workflow_steps(
+                        executor._request_scope, executor._request_attempt_id, executor._request_fingerprint,
+                    )
                     receipts = store.get_prior_action_receipts(
                         executor._request_scope, executor._request_attempt_id,
                         executor._request_fingerprint,
@@ -801,6 +804,27 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                         failed_calls = store.get_prior_failed_research(
                             executor._request_scope, executor._request_attempt_id,
                             executor._request_fingerprint,
+                        )
+                if steps:
+                    from collections import Counter
+
+                    counts = Counter(steps)
+                    # Names come only from registered tools. Never put arbitrary
+                    # integration responses in the system prompt on recovery.
+                    summary = [
+                        f"{count} x {name} ({'action' if action else 'read'}): {outcome}"
+                        for (name, action, outcome), count in counts.items()
+                        if name in executor._tools and re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_.-]{0,63}", name)
+                    ]
+                    if messages and messages[0].role == Role.SYSTEM:
+                        note = ("\n\nEarlier workflow steps for this request, reported by tools. "
+                                "Use verified findings below. Refresh missing read evidence as needed. "
+                                "Never repeat external actions. Ask the user to reconcile uncertain outcomes.\n"
+                                + "\n".join(summary[:16]))
+                        messages[0] = replace(messages[0], content=messages[0].text + note)
+                    if context:
+                        context.metadata["unresolved_actions"] = sum(
+                            action and outcome != "success" for _, action, outcome in steps
                         )
                 if receipts:
                     details = []

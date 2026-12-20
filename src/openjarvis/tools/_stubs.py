@@ -693,6 +693,20 @@ class ToolExecutor:
                     success=False,
                     metadata={"retry_blocked": True},
                 )
+        step_id = None
+        if (self._request_scope and self._request_attempt_id and self._request_fingerprint
+                and not cache_only and not (read_only and tool_call.name == "think")):
+            from openjarvis.tools.item_store import ItemStore
+
+            with ItemStore(self._request_journal_path or "") as store:
+                step_id = store.start_workflow_step(
+                    self._request_scope, self._request_attempt_id, self._request_fingerprint,
+                    tool.spec.name, not read_only,
+                )
+            if not step_id and not read_only:
+                return ToolResult(tool_call.name, "Unable to track this action safely.",
+                                  success=False, metadata={"retry_blocked": True})
+
         # Emit start event. ``agent`` carries the managed-agent UUID so the
         # AgentExecutor's trace subscriber (which filters by agent_id) can
         # actually match this event — without it, every tool call is silently
@@ -970,6 +984,15 @@ class ToolExecutor:
                                 )
             except Exception:
                 logger.warning("Could not save an item action receipt", exc_info=True)
+
+        if step_id:
+            outcome = ("unknown" if result.metadata.get("outcome_unknown") or result.metadata.get("_executor_exception")
+                       else "success" if result.success else "failure")
+            try:
+                with ItemStore(self._request_journal_path or "") as store:
+                    store.finish_workflow_step(step_id, outcome)
+            except Exception:
+                logger.warning("Could not finalize workflow step, leaving outcome unknown")
 
         # Emit end event
         if self._bus:

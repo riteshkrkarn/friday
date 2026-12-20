@@ -411,9 +411,16 @@ def _check_item_outcome(intent, results) -> str | None:
     return f"I could not confirm that the item was {verb} as requested. Please check its title or ID."
 
 
-def _verified_agent_content(result, input_text: str = "", *, intent=None) -> str:
+def _verified_agent_content(result, input_text: str = "", *, intent=None, unresolved=0) -> str:
     """Do not relay an unverified success claim after a tool reports failure."""
     failures = [item for item in result.tool_results if not item.success]
+    if unresolved and not failures:
+        message = (f"I could not verify {unresolved} earlier action(s). Check the affected service "
+                   "before starting a new request. I haven't repeated those actions.")
+        excerpts = _research_excerpts(result.tool_results)
+        if excerpts:
+            message += "\n\nCompleted web lookups (unverified source content):\n\n" + excerpts
+        return message + _current_action_summary(result.tool_results)
     if (getattr(result, "metadata", None) or {}).get("max_turns_exceeded"):
         message = "I reached the step limit before completing the request."
         if failures:
@@ -1639,7 +1646,10 @@ def _handle_agent(
             Choice(
                 message=ChoiceMessage(
                     role="assistant",
-                    content=_verified_agent_content(result, input_text, intent=ctx.metadata.get("item_intent")),
+                    content=_verified_agent_content(
+                        result, input_text, intent=ctx.metadata.get("item_intent"),
+                        unresolved=ctx.metadata.get("unresolved_actions", 0),
+                    ),
                     audio=audio_meta,
                 ),
                 finish_reason="stop",

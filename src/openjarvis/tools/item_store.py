@@ -244,6 +244,61 @@ class ItemStore:
             )"""
         )
 
+        self._conn.execute(
+            """CREATE TABLE IF NOT EXISTS chat_workflow_steps (
+                step_id TEXT PRIMARY KEY,
+                request_scope TEXT NOT NULL,
+                request_fingerprint TEXT NOT NULL,
+                attempt TEXT NOT NULL,
+                tool TEXT NOT NULL,
+                is_action INTEGER NOT NULL,
+                outcome TEXT NOT NULL,
+                expires_at TEXT NOT NULL
+            )"""
+        )
+        self._conn.execute("CREATE INDEX IF NOT EXISTS workflow_scope ON chat_workflow_steps(request_scope)")
+        self._conn.execute("CREATE INDEX IF NOT EXISTS workflow_expiry ON chat_workflow_steps(expires_at)")
+
+    def start_workflow_step(self, scope: str, attempt: str, request: str,
+                            tool: str, is_action: bool) -> str | None:
+        """Record uncertainty before dispatch. Never store arguments or raw tool output."""
+        now = datetime.now(timezone.utc)
+        step = uuid.uuid4().hex
+        label = tool if re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_.-]{0,63}", tool) else "integration"
+        with self._conn:
+            self._conn.execute("DELETE FROM chat_workflow_steps WHERE expires_at <= ?", (now.isoformat(),))
+            cursor = self._conn.execute(
+                """INSERT INTO chat_workflow_steps
+                   SELECT ?, ?, ?, ?, ?, ?, 'unknown', ?
+                   WHERE EXISTS (SELECT 1 FROM chat_active_attempts WHERE request_scope=? AND attempt=?)
+                     AND (SELECT count(*) FROM chat_workflow_steps
+                          WHERE request_scope=? AND is_action=?) < 64""",
+                (step, scope, request, attempt, label, int(is_action),
+                 (now + timedelta(hours=24)).isoformat(), scope, attempt, scope, int(is_action)),
+            )
+            return step if cursor.rowcount else None
+
+    def finish_workflow_step(self, step: str, outcome: str) -> None:
+        if outcome not in ("success", "failure", "unknown"):
+            raise ValueError("Invalid workflow outcome")
+        with self._conn:
+            self._conn.execute(
+                """UPDATE chat_workflow_steps SET outcome=? WHERE step_id=? AND outcome='unknown'
+                   AND EXISTS (SELECT 1 FROM chat_active_attempts a
+                               WHERE a.request_scope=chat_workflow_steps.request_scope
+                                 AND a.attempt=chat_workflow_steps.attempt)""", (outcome, step),
+            )
+
+    def prior_workflow_steps(self, scope: str, attempt: str, request: str) -> list[tuple[str, bool, str]]:
+        rows = self._conn.execute(
+            """SELECT s.tool, s.is_action, s.outcome FROM chat_workflow_steps s
+               JOIN chat_active_attempts a USING(request_scope)
+               WHERE s.request_scope=? AND s.request_fingerprint=? AND s.attempt!=?
+                 AND a.attempt=? AND s.expires_at>? ORDER BY s.rowid""",
+            (scope, request, attempt, attempt, _utc_now_iso()),
+        ).fetchall()
+        return [(name, bool(action), outcome) for name, action, outcome in rows]
+
     def save_failed_research(self, scope: str, attempt: str, request: str, call: str, arguments: str) -> bool:
         """Retain a safe call description, never the provider's raw error."""
         if not arguments or len(arguments.encode("utf-8")) > 4096:
