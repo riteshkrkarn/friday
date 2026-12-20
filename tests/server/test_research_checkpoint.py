@@ -472,6 +472,54 @@ def test_failed_web_lookup_is_not_cached(tmp_path, monkeypatch):
     assert len(calls) == 2
 
 
+def test_interruption_during_lookup_preserves_safe_unfinished_query(tmp_path, monkeypatch):
+    path = str(tmp_path / "items.db")
+    started, release = threading.Event(), threading.Event()
+
+    def wait(self, **kwargs):
+        started.set()
+        release.wait(5)
+        return ToolResult("web_search", "Late answer")
+
+    monkeypatch.setattr(WebSearchTool, "execute", wait)
+    request = {"model": "test-model", "stream": True, "request_id": "mid-tool",
+               "messages": [{"role": "user", "content": "Research the conference"}]}
+    first = MagicMock(engine_id="mock")
+    first.generate.return_value = {"content": "", "tool_calls": [
+        {"name": "web_search", "id": "read", "arguments": '{"query":"workshop schedule"}'},
+    ]}
+    try:
+        with TestClient(_app(path, first, 0.6)) as client:
+            response = client.post("/v1/chat/completions", json=request)
+            assert started.is_set() and '"reason":"timeout"' in response.text
+    finally:
+        release.set()
+    other = MagicMock(engine_id="mock")
+    other.generate.return_value = {"content": "Need the schedule.", "usage": {}}
+    with TestClient(_app(path, other, 5)) as client:
+        client.post("/v1/chat/completions", json=request)
+    messages = other.generate.call_args.args[0]
+    assert any("workshop schedule" in call.arguments for msg in messages for call in (msg.tool_calls or []))
+    assert all("Late answer" not in msg.text for msg in messages)
+
+
+def test_removed_web_tool_cannot_disclose_cached_source_on_provider_failure(tmp_path, monkeypatch):
+    path = str(tmp_path / "items.db")
+    monkeypatch.setattr(WebSearchTool, "execute", lambda *a, **kw: ToolResult("web_search", "Public finding"))
+    engine = MagicMock(engine_id="mock")
+    engine.generate.side_effect = RuntimeError("offline")
+    request = {"model": "test-model", "request_id": "revoked", "messages": [
+        {"role": "user", "content": "Check https://example.org/event"}]}
+    with TestClient(_app(path, engine, 5)) as client:
+        first = client.post("/v1/chat/completions", json=request)
+        assert "Source: https://example.org/event" in first.text
+    app = _app(path, engine, 5)
+    app.state.agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(path)])
+    with TestClient(app) as client:
+        retry = client.post("/v1/chat/completions", json=request)
+        assert retry.status_code == 500 and "Public finding" not in retry.text
+
+
 def test_failed_web_step_is_carried_forward_and_can_be_retried(tmp_path, monkeypatch):
     path = str(tmp_path / "items.db")
     calls = []
@@ -618,6 +666,7 @@ def test_sensitive_web_result_is_not_persisted_for_retry(tmp_path, monkeypatch):
     assert len(calls) == 2
     with ItemStore(path) as store:
         assert store._conn.execute("SELECT COUNT(*) FROM chat_research_checkpoints").fetchone()[0] == 0
+        assert store._conn.execute("SELECT COUNT(*) FROM chat_failed_research").fetchone()[0] == 0
 
 
 def test_provider_failure_shows_completed_research_without_leaking_flagged_source(tmp_path, monkeypatch):

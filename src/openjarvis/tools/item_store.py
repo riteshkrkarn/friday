@@ -344,6 +344,13 @@ class ItemStore:
         ).fetchall()
         return [row[0] for row in rows]
 
+    def discard_pending_lookup(self, scope: str, attempt: str, request: str, call: str) -> None:
+        with self._conn:
+            self._conn.execute(
+                """DELETE FROM chat_failed_research WHERE request_scope=? AND attempt=?
+                   AND request_fingerprint=? AND call_fingerprint=?""", (scope, attempt, request, call),
+            )
+
     def save_chat_action_receipt(
         self, scope: str, attempt: str, request: str, action: str, item_id: str, status: str = "",
     ) -> bool:
@@ -419,6 +426,10 @@ class ItemStore:
                 (scope, request, call, attempt, content, (now + timedelta(hours=24)).isoformat()),
             )
             if arguments and len(arguments.encode("utf-8")) <= 4096:
+                self._conn.execute(
+                    """DELETE FROM chat_failed_research WHERE request_scope=? AND
+                       request_fingerprint=? AND call_fingerprint=?""", (scope, request, call),
+                )
                 self._conn.execute(
                     "INSERT OR IGNORE INTO chat_research_arguments VALUES (?, ?, ?, ?, ?)",
                     (scope, request, call, arguments, (now + timedelta(hours=24)).isoformat()),

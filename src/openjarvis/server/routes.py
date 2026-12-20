@@ -320,7 +320,7 @@ def _research_excerpts(tool_results) -> str:
         if (item.tool_name != "web_search" or not item.success
                 or not item.metadata.get("_verified_web_source")
                 or item.metadata.get("outcome_unknown")
-                or item.metadata.get("injection_flagged") or not item.content):
+                or item.metadata.get("injection_flagged") or item.metadata.get("_taint") or not item.content):
             continue
         content = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", item.content)
         excerpt = content[:1200].strip()
@@ -328,6 +328,9 @@ def _research_excerpts(tool_results) -> str:
             continue
         if len(content) > 1200:
             excerpt += "\n[Excerpt truncated]"
+        query = (item.metadata.get("arguments") or {}).get("query")
+        if isinstance(query, str) and re.fullmatch(r"https?://[A-Za-z0-9.:-]+(?:/[\w./-]*)?", query):
+            excerpt = "Source: " + query[:240] + "\n" + excerpt
         excerpts.append("\n".join("    " + line for line in excerpt.splitlines()))
         if len(excerpts) == 2:
             break
@@ -1551,23 +1554,8 @@ def _handle_agent(
                             action_callback(receipt)
                     except Exception:
                         logger.warning("Could not load prior action receipts", exc_info=True)
-                # Keep earlier verified web findings available to the stream's
-                # error response even if this attempt fails before tool replay.
-                if research_callback and scope and attempt_id:
-                    try:
-                        from openjarvis.core.types import ToolResult
-
-                        with ItemStore(db_path or "") as store:
-                            prior = store.get_prior_research_excerpts(
-                                scope, attempt_id, executor._request_fingerprint,
-                            )
-                        for content in prior:
-                            research_callback(ToolResult(
-                                tool_name="web_search", content=content,
-                                metadata={"_verified_web_source": True},
-                            ))
-                    except Exception:
-                        logger.warning("Could not load prior research excerpts", exc_info=True)
+                # Prior excerpts reach the error callbacks only through the
+                # agent's secured cache-only replay under the current policy.
         has_max_tokens = hasattr(agent, "_max_tokens")
         has_temperature = hasattr(agent, "_temperature")
         original_max_tokens = getattr(agent, "_max_tokens", None)
