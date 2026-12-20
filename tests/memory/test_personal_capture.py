@@ -84,3 +84,29 @@ def test_disabled_or_unsafe_jobs_cannot_store(tmp_path):
     capture_turn(m, m.scope, "Remember I prefer dogs")
     with m.connect() as db:
         assert not db.execute("SELECT id FROM memories").fetchall()
+
+
+@pytest.mark.parametrize(
+    "bad_line",
+    [
+        "broken",
+        "null",
+        "{}",
+        '{"text":"x","source":4}',
+        '{"text":"x","created_at":"nan"}',
+    ],
+)
+def test_bad_legacy_file_allows_startup_and_repair(tmp_path, bad_line, caplog):
+    path = tmp_path / "facts.jsonl"
+    valid = '{"text":"personal detail","trust":"trusted"}'
+    path.write_text(valid + "\n" + bad_line)
+    app, _ = personal_app(tmp_path)
+    assert "Legacy facts import skipped" in caplog.text
+    assert "personal detail" not in caplog.text
+    with app.state.personal_memory.connect() as db:
+        assert not db.execute("SELECT id FROM memories").fetchall()
+    path.write_text(valid)
+    restarted, _ = personal_app(tmp_path)
+    with restarted.state.personal_memory.connect() as db:
+        records = db.execute("SELECT text FROM memories").fetchall()
+    assert [r["text"] for r in records] == ["personal detail"]

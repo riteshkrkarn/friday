@@ -313,7 +313,14 @@ def create_app(
         item_path = getattr(item_tool, "_db_path", "")
         personal.items_path = Path(item_path) if item_path else get_config_dir() / "items.db"
         if storage.personal_profile == "local":
-            personal.migrate(storage.facts_path)
+            try:
+                personal.migrate(storage.facts_path)
+            except (OSError, ValueError, TypeError, OverflowError):
+                # The import is atomic. Leave it unmarked for a retry after repair.
+                logger.warning(
+                    "Legacy facts import skipped. Check the configured JSONL file "
+                    "and restart Friday to retry."
+                )
         app.state.personal_memory = personal
     app.state.speech_backend = speech_backend
     app.state.agent_manager = agent_manager

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import sqlite3
 import time
 import uuid
@@ -259,17 +260,27 @@ class PersonalMemory:
                     if not line.strip():
                         continue
                     row = json.loads(line)
+                    if not isinstance(row, dict):
+                        raise ValueError("Expected a legacy fact object")
                     tier = row.get("trust", "")
                     if tier not in ("", "auto", "trusted"):
                         continue
+                    source = row.get("source") or "legacy"
+                    if not isinstance(row.get("text"), str) or not isinstance(
+                        source, str
+                    ):
+                        raise ValueError("Invalid legacy fact or source")
+                    learned = float(row.get("created_at") or 0)
+                    if not math.isfinite(learned):
+                        raise ValueError("Invalid legacy date")
                     self.insert(
                         db,
                         row["text"],
-                        source=row.get("source") or "legacy",
+                        source=source,
                         origin="import",
                         confirmed=tier == "trusted",
                         confidence=1 if tier == "trusted" else 0.5,
-                        learned=row.get("created_at") or None,
+                        learned=learned or None,
                     )
                     count += 1
             db.execute("INSERT INTO settings VALUES (?, 'imported', '1')", (key,))
