@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sqlite3
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
@@ -77,7 +78,8 @@ def normalize_section_name(raw: str) -> str:
     if key in ALL_BRIEF_SECTIONS:
         return key
     raise ValueError(
-        f"Unknown brief section {raw!r}; expected one of {', '.join(ALL_BRIEF_SECTIONS)}"
+        f"Unknown brief section {raw!r}. "
+        f"Choose one of {', '.join(ALL_BRIEF_SECTIONS)}"
     )
 
 
@@ -154,7 +156,8 @@ class BriefPreferencesStore:
         prefs.updated_at = now
         self._conn.execute(
             """
-            INSERT INTO report_preferences (id, included_sections, excluded_sections, updated_at)
+            INSERT INTO report_preferences
+                (id, included_sections, excluded_sections, updated_at)
             VALUES ('default', ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 included_sections = excluded.included_sections,
@@ -171,53 +174,62 @@ class BriefPreferencesStore:
         return prefs
 
     def include_section(self, section: str) -> BriefPreferences:
-        canonical = normalize_section_name(section)
-        prefs = self.get_preferences()
-        if canonical in prefs.excluded_sections:
-            prefs.excluded_sections.remove(canonical)
-        if canonical not in prefs.included_sections:
-            prefs.included_sections.append(canonical)
-        return self._save(prefs)
+        return self.update(include=section)
 
     def exclude_section(self, section: str) -> BriefPreferences:
-        canonical = normalize_section_name(section)
-        prefs = self.get_preferences()
-        if canonical in prefs.included_sections:
-            prefs.included_sections.remove(canonical)
-        if canonical not in prefs.excluded_sections:
-            prefs.excluded_sections.append(canonical)
-        return self._save(prefs)
+        return self.update(exclude=section)
 
     def apply_instruction(self, instruction: str) -> BriefPreferences:
-        """Parse natural-language include/exclude instructions and persist them."""
-        lower = instruction.strip().lower()
-        if not lower:
-            raise ValueError("Instruction must not be empty")
+        return self.update(instruction=instruction)
 
-        is_exclude = any(
-            kw in lower for kw in ("remove", "exclude", "hide", "drop", "skip", "without")
-        )
-        is_include = any(
-            kw in lower for kw in ("include", "add", "show", "keep", "with")
-        )
+    def update(self, *, include=None, exclude=None, instruction=None, version=None):
+        """Validate the entire edit before changing any saved preference."""
+        changes = {}
 
-        matched: List[str] = []
-        for alias, canonical in _SECTION_ALIASES.items():
-            if alias in lower and canonical not in matched:
-                matched.append(canonical)
+        def select(section, enabled):
+            canonical = normalize_section_name(section)
+            if canonical in changes and changes[canonical] != enabled:
+                raise ValueError("Choose whether to include or exclude this section")
+            changes[canonical] = enabled
 
-        if not matched:
-            raise ValueError(
-                f"Could not identify a brief section in {instruction!r}"
+        for name, enabled in ((include, True), (exclude, False)):
+            if name is not None:
+                select(name, enabled)
+        if instruction is not None:
+            lower = " ".join(instruction.lower().split())
+            if re.search(r"\b(?:don't|do not|never|not|except|or)\b", lower):
+                raise ValueError("Please specify one clear include or exclude action")
+            match = re.fullmatch(
+                r"(?:please )?(?:my (?:morning )?brief )?"
+                r"(include|add|show|keep|with|remove|exclude|hide|drop|skip|without) "
+                r"(.+?)(?: (?:in|from|to) (?:my |the )?(?:morning )?brief)?[.!]?",
+                lower,
             )
+            if not match:
+                raise ValueError("Specify which sections to include or exclude")
+            for name in re.split(r",\s*(?:and )?| and ", match[2]):
+                select(name, match[1] in {"include", "add", "show", "keep", "with"})
+        if not changes:
+            raise ValueError("Specify at least one section")
+        with self._conn:
+            self._conn.execute("BEGIN IMMEDIATE")
+            prefs = self.get_preferences()
+            original = prefs.to_dict()
+            for section, enabled in changes.items():
+                add, remove = prefs.included_sections, prefs.excluded_sections
+                if not enabled:
+                    add, remove = remove, add
+                if section in remove:
+                    remove.remove(section)
+                if section not in add:
+                    add.append(section)
+            if original == prefs.to_dict():
+                return prefs
+            if version is not None and prefs.updated_at != version:
+                from openjarvis.tools.item_store import IdempotencyConflict
 
-        prefs = self.get_preferences()
-        for sec in matched:
-            if is_exclude and not is_include:
-                prefs = self.exclude_section(sec)
-            else:
-                prefs = self.include_section(sec)
-        return prefs
+                raise IdempotencyConflict("Brief preferences changed. Refresh first.")
+            return self._save(prefs)
 
     def close(self) -> None:
         self._conn.close()
@@ -321,7 +333,8 @@ def generate_morning_brief(
             "morning_brief",
             fallback=(
                 "Write a concise, personalized morning briefing for Friday using ONLY "
-                "the data below. Keep the exact section priority order. Do not invent items.\n\n"
+                "the data below. Keep the exact section priority order. "
+                "Do not invent items.\n\n"
                 "{template_text}"
             ),
             template_text=template_text,
@@ -338,7 +351,9 @@ def generate_morning_brief(
                 final_text = llm_text
                 synthesized_by = "llm"
         except Exception as exc:
-            logger.warning("Morning brief LLM synthesis failed; using template: %s", exc)
+            logger.warning(
+                "Morning brief LLM synthesis failed; using template: %s", exc
+            )
 
     return MorningBrief(
         date=ref_day.isoformat(),
