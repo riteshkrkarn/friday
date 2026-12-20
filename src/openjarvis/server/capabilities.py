@@ -11,7 +11,9 @@ def capability_snapshot(
     """Describe current chat tools and separately accessible product features."""
     from openjarvis.agents.native_openhands import NativeOpenHandsAgent
     from openjarvis.agents.prompt_loader import load_system_prompt_override
+    from openjarvis.agents.specialists.routing import MAX_LINKS
     from openjarvis.tools.item_tools import ItemStoreTool
+    from openjarvis.tools.web_search import WebSearchTool
 
     state = app.state
     agent = getattr(state, "agent", None) if use_agent else None
@@ -27,17 +29,32 @@ def capability_snapshot(
     memory = getattr(config, "agent", None)
     personal = getattr(state, "personal_memory", None)
     choices = personal.options() if personal is not None and use_personal_memory else {}
-    item_tool = getattr(getattr(agent, "_executor", None), "_tools", {}).get(
-        "item_store"
-    )
+    mapping = getattr(getattr(agent, "_executor", None), "_tools", {})
+    item_tool = mapping.get("item_store")
     native = type(agent) is NativeOpenHandsAgent
-    daily = (
+    standard = (
         native
-        and type(item_tool) is ItemStoreTool
         and agent._can_direct_lookup()
         and not load_system_prompt_override("native_openhands")
     )
+    daily = standard and type(item_tool) is ItemStoreTool
+    specialists = {}
+    if daily:
+        specialists.update(
+            {
+                "workload": {"reads": ["open", "in_progress"]},
+                "portfolio": {"reads": ["completed portfolio updates pending"]},
+                "planner": {"reads": ["verified workload", "optional research"]},
+            }
+        )
+    if standard and type(mapping.get("web_search")) is WebSearchTool:
+        specialists["research"] = {
+            "reads": ["supplied links"],
+            "max_sources": MAX_LINKS,
+            "cloud_input": "selected page passages",
+        }
     snapshot = {
+        "specialists": specialists,
         "agent": getattr(agent, "agent_id", None),
         "chat_tools": tools,
         "features": {
@@ -94,6 +111,18 @@ def workflow_access(snapshot, choices):
                 "Review suggestions and scheduled reminder activity",
                 "Read unread reminder notifications and pending routine suggestions",
             ]
+        )
+    specialists = snapshot.get("specialists", {})
+    if "workload" in specialists:
+        chat.append(
+            "Use read-only specialists for workload, planning and "
+            "portfolio reviews. Try “Plan my week in 3 sessions” "
+            "or “Prepare my weekly review”."
+        )
+    if "research" in specialists:
+        chat.append(
+            "Research up to three links. Try “Compare these opportunities: "
+            "<links>”. Selected page excerpts may go to the cloud model."
         )
     if features["personal_items"]:
         elsewhere.append("Today · manage tasks, projects, achievements and hackathons")

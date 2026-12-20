@@ -957,7 +957,7 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
             request.app, use_agent=use_server_agent,
             use_personal_memory=request_body.use_personal_memory,
         )
-        if (snapshot["features"]["daily_chat"] and request_body.messages
+        if (snapshot["specialists"] and request_body.messages
                 and request_body.messages[-1].role == "user"
                 and CAPABILITIES.fullmatch(request_body.messages[-1].content)):
             answer = describe_workflows(snapshot)
