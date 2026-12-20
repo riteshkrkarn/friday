@@ -121,3 +121,11 @@ The website timeout became a recovery test. We interrupted a request after a mix
 Live verification exposed another failure. NVIDIA returned a bad-request status for a degraded deployment. Friday now recognizes that specific response and can try the next configured model. We verified the switch from Nemotron Ultra to Super on the live service. The shipped configuration now starts with Super. We removed the unavailable Muse Glimmer deployment and left slower models out of automatic selection after repeated timeouts. The source of the earlier website timeout is still unknown.
 
 This completes the [Phase IV prototype milestone](AGENT_ROADMAP.md) for native agent chat. The next challenge is retrieving older personal information with clear sources and controls for correction and deletion.
+
+### Phase V — remembering across conversations
+
+We started with a college and internship workload in mind. A project decision might matter months later, even after hundreds of unrelated updates. We kept the history in SQLite and gave each entry a source, scope and ID. Friday can now combine text search, optional semantic matches and links between people and projects. Users decide which records can enter cloud chat.
+
+The first long-history experiment exposed a retrieval problem. A question about cycling sometimes missed the record about a bicycle. Too many unrelated entries shared the same vector buckets, and text matches could fill every candidate slot. We added stronger ways to locate similar vectors and reserved space for semantic matches. The [offline evaluation](CONTEXT_AND_MEMORY.md#phase-v-offline-evaluation) now finds that record at all three history sizes with a simulated provider.
+
+We also made “Remember that…” report what the database actually saved. The [Phase V prototype](AGENT_ROADMAP.md) is complete for native chat. Phase VI will connect more of Friday's features and make partial results easier to see. Live memory-provider testing and broader everyday examples remain open.

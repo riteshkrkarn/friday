@@ -88,23 +88,25 @@ Friday's native agent keeps the original request available during tool use, chec
 
 **Limits.** Recognized English patterns and lexical matching can miss other phrasing. A successful page read cannot establish that every claim on that page is true. Retry is explicit and requires the original request. There is no unattended job runner or universal replay of integrations. The original website timeout remains undiagnosed. Phase V adds searchable long-term memory. Phase VI extends action coverage and visible progress.
 
-## 5. Personal memory, retrieval and preference management — planned
+## 5. Personal memory, retrieval and preference management — prototype milestone complete
 
-Make memory behavior and controls explicit and server-authoritative. Retrieve relevant, trusted context; support inspection, correction and deletion; prevent outdated facts from resurfacing. Treat cloud transmission and automatic fact extraction as visible choices.
+The native chat prototype now uses a local, server-managed personal history. The [memory guide](CONTEXT_AND_MEMORY.md#phase-v--build-searchable-personal-history) covers setup, examples, API scope, privacy and evaluation. All four opt-ins start off in a new profile.
 
-Follow the [nine implementation steps and evaluation plan](CONTEXT_AND_MEMORY.md). Enforce privacy and scope from the first step, including when switching cloud providers.
+- [x] 5.1 — Store stable IDs, source references, dates and trust in scoped SQLite records. Import eligible legacy facts atomically and keep confirmed preferences across restarts. [Storage tests](tests/memory/test_personal_store.py)
+- [x] 5.2 — Collect deduplicated suggestions from eligible user statements after chat. Report standalone saves from the actual database result. Expire unconfirmed suggestions after 30 days. [Capture tests](tests/memory/test_personal_capture.py)
+- [x] 5.3 — Index text with FTS5 and optionally index shared records with cloud embeddings. Fall back to local text search on provider failure. [Search tests](tests/memory/test_personal_search.py)
+- [x] 5.4 — Link records to people, events, decisions, tasks and projects by ID. Limit traversal to one hop and ask about ambiguous names. [Relationship tests](tests/memory/test_personal_relationships.py)
+- [x] 5.5 — Keep correction history, resolve dated lookups against validity intervals and ask about conflicting values for recognized subjects. [Timeline tests](tests/memory/test_personal_timeline.py)
+- [x] 5.6 — Build daily through yearly counts and linked highlights on demand. Invalidate affected cached periods after changes. [Summary tests](tests/memory/test_personal_summaries.py)
+- [x] 5.7 — Rank text, semantic and linked evidence within a prompt budget. Require confirmation, individual sharing and profile consent for cloud chat. [Recall tests](tests/memory/test_personal_recall.py)
+- [x] 5.8 — Manage capture, sharing, sources, corrections, exclusions and forgetting from Settings and the API. Clear derived evidence and tracked research checkpoints when appropriate. [Control tests](tests/memory/test_personal_controls.py)
+- [x] 5.9 — Evaluate 14, 182 and 365 days of synthetic history, including ambiguity, missing evidence, privacy, corrections, an embedding outage and simulated model failover. [Evaluation tests](tests/memory/test_personal_evaluation.py)
 
-- [ ] 5.1 — Introduce stable IDs, provenance and retention rules for local memory. Preserve existing items and trusted facts.
-- [ ] 5.2 — Extract and deduplicate useful facts and events in the background when enabled.
-- [ ] 5.3 — Combine indexed text search with optional semantic search. Preserve local lookup during cloud outages.
-- [ ] 5.4 — Link people, events, projects, tasks and decisions without forcing each record into a single category.
-- [ ] 5.5 — Track changes over time, resolve conflicting evidence and distinguish current facts from historical ones.
-- [ ] 5.6 — Build incremental daily through yearly summaries with references to underlying records.
-- [ ] 5.7 — Rank a limited set of relevant memories by evidence, time, relationships and trust.
-- [ ] 5.8 — Provide inspection, correction, deletion and sharing controls that also cover derived records.
-- [ ] 5.9 — Evaluate two weeks, six months and one year of synthetic history for accuracy, latency, cloud usage and privacy.
+**Verification.** In the [offline evaluation](CONTEXT_AND_MEMORY.md#phase-v-offline-evaluation), ranked retrieval found all six expected records in the first five results at each history size. The full-text baseline found four. The checked outputs contained no planted stale or unauthorized markers. The direct answers correctly abstained in all 15 missing-evidence trials.
 
-**Completion check.** Friday should retrieve older relevant facts, distinguish same-name entities, respect corrections and deletion, and say when evidence is missing. Verify bounded prompt size and continuity across model changes.
+The milestone run passed 799 selected backend tests across 47 files, including 30 Phase V tests. The legacy document-search checks ran with the Rust extension built locally. The personal-memory checks also passed without that extension. All 166 frontend tests and the TypeScript check passed. A separate API walkthrough verified private saves, corrections, recall after restart, summaries and forgetting.
+
+**Limits.** The service assumes a single user. Capture uses English patterns. Creating links and selecting project or conversation scopes require API calls. Deleting a record cannot erase the user's original messages or retract data already sent to providers. The benchmark uses simulated embeddings and fixed questions. Live memory-provider behavior and installed desktop builds still need validation. Phase VI is next.
 
 ## 6. Unify Friday's existing features — planned
 

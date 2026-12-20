@@ -1,8 +1,8 @@
 # Friday’s context and personal memory
 
-**Design direction for Phases IV and V · 14 December 2026**
+**Phases IV and V · Native chat prototype**
 
-Friday should understand a follow-up in the current conversation and find the right detail from a year ago without sending a year of history to a cloud model. Phase IV delivered working context and recovery for native agent chat. Phase V will build the personal history it can search. The [agent roadmap](AGENT_ROADMAP.md) tracks implementation. The memory layers and longer-term examples below describe the design direction.
+Phase IV keeps a conversation on track and lets Friday recover eligible work. Phase V adds a local history that Friday can search across conversations. The [agent roadmap](AGENT_ROADMAP.md) tracks the tested paths. The example below describes the longer-term goal. Today, linking people and projects requires an explicit API call, and dated recall works best with an exact date.
 
 ## A conversation that should work
 
@@ -24,7 +24,7 @@ Categories help narrow a search. A single record can belong to several categorie
 
 - The [item store](src/openjarvis/tools/item_store.py) indexes type, status and due date. It remains the authority for saved items. A conversation summary should never override a current task status.
 - [SQLite document retrieval](src/openjarvis/tools/storage/sqlite.py) supports full-text search with BM25 ranking. [Connector search](src/openjarvis/connectors/hybrid_search.py) combines text and vector results, but its vector path currently compares every embedding that passes the filters.
-- The [sample configuration](configs/openjarvis/config.toml) disables automatic context injection. With the memory service enabled, native chat skips simple greetings and direct lists. For other requests [context selection](src/openjarvis/tools/storage/context.py) ranks matching trusted facts and uses recency to break ties. This still reads the fact list. The [default settings](src/openjarvis/core/config.py) cap stored facts at 1,000, with the oldest evicted. Indexed personal retrieval and preference retention belong to Phase V.
+- The [sample configuration](configs/openjarvis/config.toml) enables local personal memory under `[tools.storage]` with `personal_enabled = true`. The separate legacy document option `agent.context_from_memory` stays off. The server skips the old background extractor when personal memory is enabled. Confirmed entries in [personal.db](src/openjarvis/memory/personal.py) have no automatic age or count limit.
 - The [chat composer](frontend/src/components/Chat/InputArea.tsx) builds requests from the current conversation. A protected retry can recover eligible web findings and confirmed item-action receipts across a backend restart or model change. The original messages are stored on the client for up to 24 hours while the retry is pending.
 - The native agent reconstructs [working context](src/openjarvis/agents/working_context.py) from the supplied turns. It tracks the objective, corrections, constraints, visible item IDs and last question. When the prompt grows, it can shorten tool output and assistant text, retrieve bounded excerpts from the original messages and shorten selected older user turns for informational requests. Shortened user history disables writes for that run. This works within the supplied conversation.
 
@@ -49,7 +49,7 @@ The layers describe how Friday uses information. They can share storage.
 4. **Build a bounded prompt.** Reserve room for instructions, the objective, tool results and a reply. Keep recent relevant turns, compress older material and retain references to the originals. Preserve exact IDs, dates, corrections and prohibitions. Treat retrieved documents as evidence. They cannot grant permission or change instructions.
 5. **Plan, execute and verify.** For dependent steps, verify each result against the requested outcome before continuing. Report completed, failed and uncertain steps separately. Keep simple requests lightweight.
 
-The examples below span both phases. Historical summaries, broad semantic recall and finding an old workflow by description are future work. Today, use **Retry request** for the interrupted conversation. For an ambiguous weekday, Friday asks for an exact date.
+The examples below span both phases. Period summaries and optional semantic search cover personal records. Finding old workflows by description and combining summaries with item histories still need integration. Today, use **Retry request** for the interrupted conversation. For an ambiguous weekday, Friday asks for an exact date.
 
 | Request | First lookup | When to widen the search |
 | --- | --- | --- |
@@ -70,30 +70,67 @@ If two pages succeeded and a third timed out, Friday can show excerpts from the 
 
 ## Phase V — build searchable personal history
 
-The local Friday backend owns memory independently of the inference provider. Start with SQLite tables for facts, events, entities, relationships and source references. Keep the existing task store authoritative. No local language model or separate graph server is required for this design.
+### Try it with a college project
 
-| Step | Planned work |
+1. Start Friday with the [checked-in configuration](README.md#2-start-the-backend). In **Settings → Memory**, add “My capstone supervisor is Morgan”. Search for “supervisor” there. The entry stays private, and Settings searches locally. No model or embedding key is needed for these operations.
+2. Choose **Correct** in the entry's edit controls to record “My capstone supervisor is Robin”. Search again to see the current version. **Show all** also shows the historical record. Use **Replace** for a typo when keeping the old wording would be unhelpful.
+3. To use the current version in cloud chat, mark it shared, enable **Allow cloud processing** and **Use shared memories in chat**, then start a fresh chat and ask “Recall capstone supervisor”. The direct reply includes a record ID. A dated question such as “Recall capstone supervisor as of 2026-10-01” uses the end of the specified UTC day. The earlier version must be valid on that date and separately shared for chat to return it.
+4. To try capture, switch on **Capture memories**. “Remember that I prefer morning lectures” is a standalone save request. Friday confirms the result locally and new entries start private. “I prefer morning lectures” on its own can produce a suggestion for review after a normal model reply. Capture never schedules a reminder or creates a task.
+
+**What can leave the computer.** Capture, cloud processing, chat recall and semantic search start off. The first two steps above use the local API. Normal chat messages, including prior turns resent by the client, may reach the selected provider and its fallbacks even when personal memory is off. A local save confirmation leaves the original message in the conversation. Use Settings for private notes. The optional embedding provider receives queries and eligible shared text when enabled. The local SQLite files depend on the host's file permissions.
+
+### What happens to a record
+
+- **Storage and import.** The [store](src/openjarvis/memory/personal.py) uses stable IDs, source references and an exact profile, project and conversation scope. The server chooses one profile, defaulting to `local`. This is a single-user feature. Scope labels organize records within the profile and grant no additional authentication. The local profile imports eligible legacy JSONL facts in one transaction, preserving the original file. Trusted facts stay confirmed, uncertain entries need review, and untrusted records are skipped. A failed import can retry on restart after repair.
+- **Capture.** [English rules](src/openjarvis/memory/capture.py) inspect only the latest user text, skip likely secrets or instructions to avoid capture, and deduplicate case and whitespace within a scope. These checks can miss phrasing. Background candidates expire after 30 days and are cleaned up at startup. Confirmed facts, preferences, commitments, events and decisions survive restarts and provider changes.
+- **Search and relationships.** [SQLite FTS5](src/openjarvis/memory/search.py) indexes text. Optional semantic search requires cloud consent, the embeddings switch and `OPENAI_API_KEY`. It sends the query and up to 16 eligible new or changed entries per batch to OpenAI's `text-embedding-3-small`. Vectors stay indexed locally. Approximate matching can miss records, especially while the index warms up. Keyword and [relationship lookup](src/openjarvis/memory/relationships.py) still work during an outage. A one-hop lookup follows stable entity IDs and asks for clarification on ambiguous name matches.
+- **Time and ranking.** [Corrections](src/openjarvis/memory/timeline.py) preserve the old validity interval and create a private version. Event, learning and validity times are distinct. Overlapping statements of the form “My … is …” can trigger clarification. [Recall](src/openjarvis/memory/recall.py) merges up to 36 text and semantic results with up to 12 related records, then weighs relevance, relationships, importance, confidence, source and recency. Default prompt limits are five records and an estimated 2,048 tokens, using four bytes per token. A request may receive zero records.
+- **Summaries.** [Period summaries](src/openjarvis/memory/summaries.py) count current confirmed records by type and link up to eight short highlights. Friday caches results locally and invalidates affected periods on changes. Try “Summarize my memories for 2026-12”. UTC day, ISO week, month and year are supported. Use dated recall to inspect superseded facts.
+- **Forgetting and exclusion.** [Excluding](src/openjarvis/memory/controls.py) keeps the entry available for review and removes it from recall. Forget removes all linked versions, index entries, associated links, affected summaries and tracked research checkpoints. Friday keeps fingerprints to block exact normalized repeats. Paraphrases may still produce new suggestions. Original conversations, legacy files, tasks, backups, logs and previously sent provider data remain outside this operation. A retained chat can still supply its own context.
+
+### API and scope
+
+The [personal memory API](src/openjarvis/server/personal_routes.py) uses the existing server authentication. Keep this single-user server local. The Settings panel manages the default scope. API clients can append `?project_id=college`, `?conversation_id=chat-1` or both to select a specific scope. Settings apply to the entire profile.
+
+| Endpoint under `/v1/personal-memory` | Use |
 | --- | --- |
-| 5.1 · Storage | Assign stable IDs and user, conversation and project scope. Preserve existing trusted facts and source references during migration. Replace blanket oldest-first eviction with retention rules that protect confirmed preferences. |
-| 5.2 · Capture | When enabled, extract candidate facts, decisions and commitments in the background from new or changed material. Deduplicate repeats, distinguish user statements from inferences and keep uncertain claims out of trusted recall. |
-| 5.3 · Search | Index names and text with SQLite FTS5. Use optional cloud embeddings for permitted records and keep the vector index local. Recompute changed records only. Keep keyword and structured search available during an embedding outage. |
-| 5.4 · Relationships | Link people, events, projects, tasks and decisions by ID. Follow a limited number of relevant links. Keep people with the same name separate until identity is clear. |
-| 5.5 · Time and corrections | Record when an event happened, when Friday learned it and when a fact was valid. Mark superseded facts historical. Prefer explicit corrections and ask about unresolved conflicts. |
-| 5.6 · Summaries | Build daily, weekly, monthly and yearly summaries incrementally. Link each to supporting records so Friday can check details and rebuild affected summaries after a change. |
-| 5.7 · Ranking | Merge and deduplicate candidates. Rank by relevance, relationship, applicable time, importance and trust. A recent unrelated chat should never displace an older directly relevant fact solely because of age. |
-| 5.8 · User controls | Let the user inspect sources, confirm, edit, forget and exclude information. Explain what remains in original chats. Invalidate affected summaries, indexes, caches and checkpoints, and prevent deleted facts from being extracted again from retained sources. |
-| 5.9 · Evaluation | Measure retrieval quality, latency and cloud usage over simulated daily use. Compare each new search method with the simpler indexed baseline. |
+| `GET` or `POST` at the base path | Page through records using `offset` or create a private entry with `{"text":"My project is Aurora","kind":"fact"}`. |
+| `PATCH /settings` | Set individual booleans such as `{"capture":true}`. Other keys are `cloud`, `recall` and `embeddings`. |
+| `GET /{id}` or `PATCH /{id}` | Inspect sources and links. Set `action` to `confirm`, `share`, `private`, `exclude`, `edit` or `correct`. Edits and corrections need `text`. An optional correction `effective` is in Unix seconds. |
+| `DELETE /{id}` | Forget the version chain. |
+| `POST /{id}/links` | Create a typed link with `{"name":"Morgan","kind":"person","relation":"supervisor"}`. Reuse an existing `entity` ID to connect another record. For an existing task or project, pass its `kind` and `item_id`. |
+| `POST /search` | Search confirmed entries with `{"query":"capstone"}`. Optional filters include `kind`, `entity` and `at` in Unix seconds. Semantic search also requires `semantic: true`. |
+| `GET /summary/{period}` | Use `YYYY-MM-DD`, `YYYY-Www`, `YYYY-MM` or `YYYY`. |
 
-**Privacy applies from the first step.** Make automatic extraction and cloud processing explicit choices. Sending text for embedding or summarization also counts as cloud processing. Filter by scope, trust and sharing permissions before disclosure, including on fallback. Use local lookups or explain limitations when cloud processing is unavailable. Changing inference providers should leave the user's history intact.
+On `POST /v1/chat/completions`, `project_id` selects a project. Add `conversation_only: true` and a `conversation_id` to restrict memory to that conversation. Without that flag, the ID identifies the source conversation and retry scope. Set `use_personal_memory: false` to bypass this layer for one request. Caller-supplied system prompts or tools bypass it. Simple greetings and direct item lists skip recall.
 
-For each record, store its source, creation and event times, validity period, related entities, confidence, importance, trust and confirmation status, sharing policy and last access where useful. Keep the profile small and include only relevant fields. Maintain a distinction between factual corrections, which can preserve history, and deletion requests, which must remove the forgotten information from future recall.
+## Verification
 
-## How we will know it works
+Phase IV passed the [multi-turn cloud checks](tests/server/test_phase3_live_cloud.py) and [isolated restart tests](tests/server/test_research_checkpoint.py). These include capture, conflicting task names, a link followed by an action, correction after compression and a mixed research workflow interrupted by a timeout. The [workflow tests](tests/server/test_phase4_workflow.py) also verify that an uncertain external action is held for reconciliation.
 
-- **Phase IV** passed the [multi-turn cloud checks](tests/server/test_phase3_live_cloud.py) and [isolated restart tests](tests/server/test_research_checkpoint.py). These include capture, conflicting task names, a link followed by an action, correction after compression and a mixed research workflow interrupted by a timeout. The [workflow tests](tests/server/test_phase4_workflow.py) also verify that an uncertain external action is held for reconciliation.
-- **Phase V** should use synthetic histories spanning two weeks, six months and one year. Include repeated names, paraphrases, changing preferences, deleted facts, unrelated projects and questions with no recorded answer. Test a provider switch and an embedding outage. Verify the evidence retrieved as well as the final answer.
-- **Measure cost and quality together.** Record correct evidence among the top results, answer accuracy, stale or unauthorized disclosures, correct abstentions, median and 95th-percentile search latency, input tokens and provider calls per request. Treat unauthorized disclosure and resurfacing deleted memories as failures.
-- **Tune against measurements.** Start experiments with 30–50 candidates and 5–10 useful memories at most when relevant, subject to the prompt budget. Return zero if nothing qualifies. These are starting values. Evaluate an approximate vector index such as HNSW if measured latency warrants the trade-off in recall.
+### Phase V offline evaluation
+
+Run these checks from the repository root using the [development setup](README.md#quick-start).
+
+```powershell
+uv run --extra server --extra dev --extra inference-cloud pytest -q tests/memory -k test_personal_
+uv run --extra server python -m openjarvis.memory.evaluate
+npm --prefix frontend test
+```
+
+The [evaluation](src/openjarvis/memory/evaluate.py) builds temporary histories with 12 routine events per day plus planted cases. It asks eight fixed questions five times per history. Six have known answers, one requires clarification and one should receive no answer. An additional query tests provider failure. A separate [chat test](tests/memory/test_personal_evaluation.py) verifies the shared evidence supplied to two simulated providers during failover.
+
+One local run produced the following timings. The baseline is date-filtered SQLite full-text search. Ranked retrieval includes relationship checks, simulated embeddings and construction of a direct answer.
+
+| History | Routine events | Baseline median / p95 | Ranked median / p95 | Max estimated evidence tokens |
+| --- | ---: | ---: | ---: | ---: |
+| 14 days | 168 | 2.14 / 3.52 ms | 18.70 / 27.64 ms | 205 |
+| 182 days | 2,184 | 2.27 / 3.75 ms | 30.49 / 41.71 ms | 206 |
+| 365 days | 4,380 | 2.44 / 3.98 ms | 31.69 / 54.46 ms | 206 |
+
+The expected record appeared in the first five results for four of six answerable questions with text search and six of six with ranked retrieval at each size. All 120 direct answers contained the expected text, including all 15 abstentions. No planted stale, deleted, private, pending or out-of-scope marker appeared in the checked outputs. Local search recovered during the simulated outage.
+
+There were 40 simulated embedding calls per history and zero live calls. The simulated provider knows the bicycle/cycling synonym pair. These results measure the retrieval pipeline on fixed cases. They cannot establish open-ended answer accuracy, real cloud latency or provider costs. Live provider testing and broader examples from daily use remain follow-up work.
 
 ## Design references
 

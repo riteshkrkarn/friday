@@ -19,7 +19,7 @@
 
 **Friday** is a cloud-first personal assistant for Windows and the web. Ask it to research a link, save a task, or check what is due tomorrow. Chat and **Today** share the same local records for tasks, projects, hackathons and achievements.
 
-Friday runs its backend on your computer and uses cloud models for reasoning. You can use the web app without a local language model, a GPU or the Rust desktop toolchain. The native chat prototype supports multi-step requests and protected retries. Searchable long-term personal history is planned for Phase V.
+Friday runs its backend on your computer and uses cloud models for reasoning. You can use the web app without a local language model, a GPU or the Rust desktop toolchain. The native chat prototype supports multi-step requests, protected retries and opt-in recall from a searchable local history.
 
 [Quick start](#quick-start) · [Technical architecture](#technical-architecture) · [API example](#api-example) · [Storage and memory](#storage-and-memory) · [Roadmap](AGENT_ROADMAP.md)
 
@@ -90,10 +90,11 @@ From the repository root, run the API and recovery tests with scripted models an
 
 ```powershell
 uv run --extra server --extra dev --extra inference-cloud pytest -q tests/server/test_phase3_api_workflow.py tests/server/test_phase4_direct_lookup.py tests/server/test_research_checkpoint.py tests/server/test_phase4_workflow.py
+uv run --extra server python -m openjarvis.memory.evaluate
 npm --prefix frontend test
 ```
 
-For live provider checks, run `uv run --extra server --extra dev pytest tests/engine/test_cloud_endpoints.py -v`. The [agent testing guide](test.md) covers opt-in cloud scenarios and manual web and desktop checks. Live tests use provider quota.
+The [memory evaluation](src/openjarvis/memory/evaluate.py) uses temporary databases and simulated embeddings. For live provider checks, run `uv run --extra server --extra dev pytest tests/engine/test_cloud_endpoints.py -v`. The [agent testing guide](test.md) covers opt-in cloud scenarios and manual web and desktop checks. Live tests use provider quota.
 
 ---
 
@@ -112,6 +113,8 @@ flowchart TD
     Tools <--> Web["External sources"]
     Tools <--> DB[("Local SQLite item store")]
     Items <--> DB
+    Settings["Settings / Memory"] <-->|/v1/personal-memory| Memory[("Local SQLite personal history")]
+    API <-->|Opt-in capture and recall| Memory
 ```
 
 At startup, [`friday serve`](src/openjarvis/cli/serve.py) loads the agent selected by `[server].agent`. The shipped `native_openhands` configuration requests `code_interpreter`, `web_search`, `file_read`, `calculator`, `think` and `item_store`. Check `GET /v1/capabilities` to see which tools loaded and which features are available elsewhere in the app.
@@ -163,17 +166,22 @@ For a follow-up, include the previous user and assistant turns in `messages`, ke
 | Tasks, projects, hackathons and achievements | [`items.db`](src/openjarvis/tools/item_store.py) in the local data directory | Chat and [Today’s item API](src/openjarvis/server/item_routes.py) read and write the same SQLite records. |
 | Pending chat retry | [Browser or desktop webview storage](frontend/src/lib/chat-retry.ts) | Retains the original messages and IDs for up to 24 hours. Session storage is the fallback. |
 | Recovery evidence | SQLite tables in `items.db` | Keeps bounded tool outcomes, eligible web results and item receipts for 24 hours. Expired entries are cleaned up on later writes. Creation keys have separate retention. |
-| Optional memory | [Local facts](src/openjarvis/memory/store.py) in `memory_facts.jsonl` and [SQLite document search](src/openjarvis/tools/storage/sqlite.py) in `memory.db` by default | The [background fact service](src/openjarvis/memory/service.py) defaults to off. The shipped configuration also sets `agent.context_from_memory = false`. |
+| Personal history | [`personal.db`](src/openjarvis/memory/personal.py) in the local data directory | Stores facts, events, decisions, preferences, commitments, sources, relationships, search indexes and period summaries. The [Memory panel](frontend/src/pages/PersonalMemoryPanel.tsx) manages the default scope. |
+| Legacy facts and documents | [Local facts](src/openjarvis/memory/store.py) in `memory_facts.jsonl` and [SQLite document search](src/openjarvis/tools/storage/sqlite.py) in `memory.db` by default | The local profile imports eligible facts once as private entries. Personal memory replaces the legacy background extractor. Document injection remains off in the shipped configuration. |
 
 The [default data directory](src/openjarvis/core/paths.py) is `~/.openjarvis`. Set `OPENJARVIS_HOME` to a directory outside the source tree to override it. `OPENJARVIS_CONFIG` selects the configuration file. Local storage still allows selected messages, tool results and relevant context to be sent to a configured cloud provider.
 
-**Planned for Phase V.** The [nine-step memory plan](CONTEXT_AND_MEMORY.md#phase-v--build-searchable-personal-history) starts with scoped SQLite records, source references and opt-in background capture. It adds indexed text search, optional cloud embeddings, relationships, historical corrections, summaries and relevance ranking. User controls and long-term evaluation cover what Friday can recall, share and forget. The design requires no local language model or separate graph server.
+**Try personal memory.** Open **Settings → Memory** with the shipped configuration. Save “My capstone project is Aurora” and search for “capstone” there. Both operations stay local. Capture, chat recall, cloud processing and semantic search all start off.
+
+To try recall in a new chat, mark the entry as shared and enable **Allow cloud processing** and **Use shared memories in chat**. Ask “What do you remember about my capstone?” Sharing allows eligible evidence to reach the configured model and its fallbacks. Ordinary chat messages can reach those providers regardless of memory settings. Use Settings for private notes.
+
+Optional semantic search sends queries and eligible shared text to OpenAI and requires `OPENAI_API_KEY`. Indexed text search works without it. See the [memory guide](CONTEXT_AND_MEMORY.md#phase-v--build-searchable-personal-history) for the API, correction history, deletion limits and offline measurements.
 
 ---
 
 ## Implementation Status & Roadmap
 
-Phases I and II established cloud failover, identity and runtime capability awareness. Phases III and IV reached their prototype milestones for native agent chat and personal items. Integration coverage, progress visibility in the UI and installed desktop validation remain open. See the [eight-phase roadmap](AGENT_ROADMAP.md), [original scope](PLAN.md) and [project history](JOURNEY.md).
+Phases I and II established cloud failover, identity and runtime capability awareness. Phases III through V reached their prototype milestones for actions, working context and personal memory. Phase VI will connect more of Friday's existing features. Progress visibility, live memory-provider testing and installed desktop validation remain open. See the [eight-phase roadmap](AGENT_ROADMAP.md), [original scope](PLAN.md) and [project history](JOURNEY.md).
 
 ### Agent reliability
 
