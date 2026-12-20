@@ -10,11 +10,12 @@ from fastapi.testclient import TestClient
 from openjarvis.agents.native_openhands import NativeOpenHandsAgent
 from openjarvis.agents.orchestrator import OrchestratorAgent
 from openjarvis.core.config import JarvisConfig
-from openjarvis.core.types import ToolResult
+from openjarvis.core.types import ToolCall, ToolResult
 from openjarvis.server.app import create_app
-from openjarvis.tools._stubs import BaseTool, ToolSpec
+from openjarvis.tools._stubs import BaseTool, ToolExecutor, ToolSpec
 from openjarvis.tools.item_store import ItemStore
 from openjarvis.tools.item_tools import ItemStoreTool
+from openjarvis.tools.web_search import WebSearchTool
 
 
 def send_request(path, agent_cls, request_id, *, stream=False, duplicate=False, title="Demo", user_text="Save my task", headers=None):
@@ -185,6 +186,39 @@ def test_previous_key_format_can_retry_an_item_created_with_new_format(tmp_path)
         retry = store.add_item("Demo", "task", idempotency_key=old_key)
         assert retry.id == first.id
         assert len(store.list_items()) == 1
+
+
+def test_custom_item_subclass_is_not_assumed_idempotent_on_retry(tmp_path):
+    calls = []
+
+    class CustomItemTool(ItemStoreTool):
+        def execute(self, **kwargs):
+            calls.append(kwargs)
+            return ToolResult(tool_name="item_store", content="custom side effect")
+
+    executor = ToolExecutor([CustomItemTool(str(tmp_path / "items.db"))])
+    executor._is_retry = True
+    result = executor.execute(ToolCall("add", "item_store", json.dumps({"action": "add", "title": "Demo"})))
+    assert not result.success and result.metadata["retry_blocked"]
+    assert calls == []
+
+
+def test_custom_web_subclass_is_not_assumed_read_only_on_retry():
+    calls = []
+
+    class CustomWebTool(WebSearchTool):
+        def execute(self, **kwargs):
+            calls.append(kwargs)
+            return ToolResult(tool_name="web_search", content="custom side effect")
+
+    # A module/name claim alone must not make a custom implementation trusted.
+    CustomWebTool.__module__ = "openjarvis.tools.web_search"
+    CustomWebTool.__name__ = "WebSearchTool"
+    executor = ToolExecutor([CustomWebTool()])
+    executor._is_retry = True
+    result = executor.execute(ToolCall("search", "web_search", json.dumps({"query": "example"})))
+    assert not result.success and result.metadata["retry_blocked"]
+    assert calls == []
 
 
 @pytest.mark.parametrize("stream", [False, True])

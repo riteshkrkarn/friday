@@ -460,14 +460,24 @@ class ToolExecutor:
                     metadata={"prior_constraint": True},
                 )
 
-        builtin_reads = {
-            ("think", "openjarvis.tools.think"),
-            ("calculator", "openjarvis.tools.calculator"),
-            ("file_read", "openjarvis.tools.file_read"),
-            ("web_search", "openjarvis.tools.web_search"),
-        }
-        read_only = (tool_call.name, type(tool).__module__) in builtin_reads
-        if tool_call.name == "conversation_history":
+        read_only = False
+        if tool_call.name == "think":
+            from openjarvis.tools.think import ThinkTool
+
+            read_only = type(tool) is ThinkTool
+        elif tool_call.name == "calculator":
+            from openjarvis.tools.calculator import CalculatorTool
+
+            read_only = type(tool) is CalculatorTool
+        elif tool_call.name == "file_read":
+            from openjarvis.tools.file_read import FileReadTool
+
+            read_only = type(tool) is FileReadTool
+        elif tool_call.name == "web_search":
+            from openjarvis.tools.web_search import WebSearchTool
+
+            read_only = type(tool) is WebSearchTool
+        elif tool_call.name == "conversation_history":
             from openjarvis.agents.native_openhands import _ConversationHistoryTool
 
             read_only = type(tool) is _ConversationHistoryTool
@@ -476,7 +486,7 @@ class ToolExecutor:
             from openjarvis.tools.item_tools import ItemStoreTool
 
             action = str(params.get("action", "")).strip().lower()
-            is_item_tool = isinstance(tool, ItemStoreTool)
+            is_item_tool = type(tool) is ItemStoreTool
             read_only = is_item_tool and action in {"get", "list", "upcoming", "pending_updates"}
             protected_create = is_item_tool and action == "add"
         if self._session_read_only and not read_only:
@@ -684,8 +694,7 @@ class ToolExecutor:
         t0 = time.perf_counter()
         selection_text = self._session_user_text
         checkpoint_key = None
-        if (tool_call.name == "web_search" and type(tool).__module__ == "openjarvis.tools.web_search"
-                and type(tool).__name__ == "WebSearchTool" and self._request_scope
+        if (tool_call.name == "web_search" and read_only and self._request_scope
                 and self._request_attempt_id and self._request_fingerprint):
             checkpoint_key = hashlib.sha256(json.dumps(
                 params, sort_keys=True, ensure_ascii=False,
@@ -798,8 +807,7 @@ class ToolExecutor:
         # A tool cannot assert its own provenance. Only the registered built-in
         # web search may supply excerpts as completed external research.
         result.metadata.pop("_verified_web_source", None)
-        if (tool_call.name == "web_search" and type(tool).__module__ == "openjarvis.tools.web_search"
-                and type(tool).__name__ == "WebSearchTool" and result.tool_name == "web_search"):
+        if tool_call.name == "web_search" and read_only and result.tool_name == "web_search":
             result.metadata["_verified_web_source"] = True
         result.metadata.pop("_verified_item_source", None)
         if tool_call.name == "item_store":
