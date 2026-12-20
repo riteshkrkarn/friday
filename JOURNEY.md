@@ -137,3 +137,11 @@ The web tests left us with a practical question. If a task is saved quickly and 
 We also found two ways a growing history can mislead the assistant. Completed tasks could push current deadlines out of a report, and a retried brief could look like a new habit. We changed the database queries and how requests are counted. Another regression surfaced when a retry used a different item tool. The new setup description had changed the request comparison. We separated that description from the caller's instructions and memory evidence.
 
 The [Phase VI prototype](AGENT_ROADMAP.md) connects the existing daily workflows. It leaves sending reminders and approving proposed routines under separate controls. The next question for Phase VII is when Friday should offer help, especially after someone has dismissed a suggestion.
+
+### Phase VII — deciding when to offer help
+
+The first repetition tracker counted events over the entire history. It could suggest a daily review after three unrelated saves months apart. We narrowed the evidence to 30 days. Three saves on separate Mondays can now lead to a Monday proposal. Three saves on one day give no evidence of a weekly pattern. The user chooses whether and when the reminder runs.
+
+We used the same principle for current work. A large overdue backlog could fill every suggestion slot. Friday now reserves space for different kinds of work, shows why it selected each one and links back to the source. The empty chat screen receives only a count. A user can hide that notice, snooze an individual suggestion, pause learning or stop an approved routine.
+
+A scheduled job finishing also tells us little about whether a message arrived. Our [restart test](tests/server/test_phase7_workflow.py) exercises a web success and an uncertain Telegram result. Friday keeps both outcomes visible and avoids a duplicate send. The [Phase VII prototype](AGENT_ROADMAP.md) is complete. The next step is to preserve those permissions and reporting standards when Friday delegates work.

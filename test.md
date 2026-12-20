@@ -40,6 +40,23 @@ For an optional live check, use the web app or the desktop app with a test profi
 4. If a report failed, use **Retry request** for the same message. Confirm the saved task appears once. If the save itself is unconfirmed, check Today first.
 5. Remove the test task in Today. Skip real delivery calls unless you intend to contact the configured destinations.
 
+## Phase VII workflows
+
+Use these focused tests from the repository root. They use local test data and simulate delivery. No email or Telegram message is sent.
+
+```powershell
+$checks = Get-ChildItem tests/server, tests/learning, tests/reminders -Filter test_phase7_*.py
+uv run --extra dev --extra server --extra inference-cloud pytest -q $checks.FullName
+npm --prefix frontend test -- src/pages/TodayPage.test.tsx src/components/Chat/SuggestionNotice.test.tsx
+```
+
+Optional web walkthrough with a separate test profile and no external delivery configured
+
+1. In Today, save **TEST-Review lab** due today. Review the suggestion and snooze it. Refresh the page. The task should stay in Today and the suggestion should stay hidden until tomorrow.
+2. Ask **Show my morning brief** in three distinct messages. A retry with the original request ID counts once. In Today, open **Learned rules → Review proposed routines**. Check that the routine still needs approval.
+3. Choose **Change schedule**, select Monday at 07:15 and use **Change and accept**. Confirm the approved time, then stop the reminder. A stopped scheduler should still show the approval separately from delivery history.
+4. Turn off suggestions in **Assistance preferences**. Ask **What do you suggest today?** and check that Friday explains they are off. Restore the preference and remove your test task.
+
 ## 1. Start Friday
 
 1. Open a **new PowerShell window**. A new window picks up the Rust installation.

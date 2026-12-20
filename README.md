@@ -181,7 +181,7 @@ Optional semantic search sends queries and eligible shared text to OpenAI and re
 
 ## Implementation Status & Roadmap
 
-Phases I through VI cover cloud failover, identity, actions, working context, personal memory and connected daily workflows. The next milestone is Phase VII, proactive assistance and learning. Live memory-provider testing and installed desktop validation remain open. See the [eight-phase roadmap](AGENT_ROADMAP.md), [original scope](PLAN.md) and [project history](JOURNEY.md).
+Phases I through VII cover cloud failover, identity, actions, working context, personal memory, connected daily workflows and proactive assistance. Phase VIII will address specialized agent delegation. Live memory-provider testing and installed desktop validation remain open. See the [eight-phase roadmap](AGENT_ROADMAP.md), [original scope](PLAN.md) and [project history](JOURNEY.md).
 
 ### Daily workflows
 
@@ -193,6 +193,18 @@ Try these in the default native chat with the built-in item tool.
 - **“Show my routine suggestions”** lists pending proposals. Review and decide in **Today**.
 
 Chat shows which tools are running and saves a step summary with the reply. If one report fails, Friday keeps the successful results and names the missing report. Use **Retry request** to preserve the original request identity. Sending a new message starts a new operation.
+
+### Proactive assistance
+
+Open **Today → Suggestions** to review up to three suggestions. Friday looks for upcoming or overdue work, finished projects and wins with a pending portfolio update, and routines awaiting approval. **Snooze until tomorrow** pauses a suggestion until the next local day. **Hide suggestion** hides that signal and keeps the underlying record. A changed due date can produce a new suggestion.
+
+- **Assistance preferences** controls new learning, suggestion categories and the deadline window (0–14 days, default 2). Learning and suggestions start enabled. Quiet hours pause suggestions and scheduled reminders. You can also pause scheduled delivery separately. Existing approvals remain in place.
+- **Learned rules → Review proposed routines** lets you accept, change or dismiss a reminder. Friday proposes a routine after three recent saves of one type or three recognized brief requests within 30 days. The default proposal is daily at 09:00. Three distinct dates on the same weekday produce a weekly proposal. You can change the time before approval or stop an accepted reminder later.
+- **Scheduled reminders** shows the scheduler state and recent delivery results. Approved reminders may use configured email, Telegram and web channels while the server runs. Schedules follow the server's local time. Check unconfirmed channels before sending again.
+
+Try **“What do you suggest today?”** or **“Show my reminder activity”**. Empty chat shows only a count. Reviewing or hiding that notice silences it in this browser for the rest of the day. It never sends a chat message.
+
+For API clients, `GET /v1/repetitions/assistance` returns settings, suggestions and activity. Append `?summary=true` to fetch only the day and count. Send changed settings and the current numeric `version` with `PATCH` to the same endpoint. Use `POST /v1/repetitions/suggestions/{id}/respond` with the returned `day` and a `decision` of `snooze` or `dismiss`. Refresh on `409`.
 
 ### Agent reliability
 
@@ -219,7 +231,7 @@ Chat shows which tools are running and saves a step summary with the reply. If o
 3. **Quick Capture Flow:** Windows `Right Ctrl` double-tap hotkey listener ([hotkey_listener.py](src/openjarvis/capture/hotkey_listener.py)), configurable Whisper or Deepgram STT ([quick_capture.py](src/openjarvis/capture/quick_capture.py)), Telegram `/capture` fallback ([telegram_fallback.py](src/openjarvis/capture/telegram_fallback.py)), and `POST /v1/items/capture`.
 4. **Smart Reminders:** Daily overdue/upcoming deadline checks and resume/portfolio update reminders ([service.py](src/openjarvis/reminders/service.py)) with configured delivery and `/v1/reminders` routes.
 5. **Personalized Reports:** Morning brief and custom reports ([morning_brief.py](src/openjarvis/reports/morning_brief.py)) built from your saved items and remembered include/exclude preferences via `/v1/brief`.
-6. **Repetition Learning:** Tracks repeated requests/patterns ([repetition.py](src/openjarvis/learning/repetition.py)) and proposes confirmation-gated rules after 3 repeats via `/v1/repetitions`.
+6. **Repetition Learning:** [Learns daily and weekly patterns](src/openjarvis/learning/repetition.py) from recent activity. New schedules require approval.
 
 ### Later / v2
 - **Finance (Bills & Income):** Manual voice/text tracking of recurring or one-time bills and expected income (deferred to v2).

@@ -141,11 +141,43 @@ The default native agent can capture an item, check the saved record, then show 
 
 **Verification.** The milestone run passed 860 selected backend tests, all 171 frontend tests and TypeScript checking. See the [testing guide](test.md#phase-vi-workflows). The web test fed a controlled stream through the chat client and rendered messages in a simulated browser. It checked activity before the answer and results after reloading the transcript. Fast calls can finish before a person sees a live event. The saved summary makes the outcome visible afterward. The cause of the original web observation remains unknown.
 
-**Limits.** Direct commands recognize a limited set of English phrases. Today displays up to 1,000 saved items. Delivery checks used simulated channels. A missing response can still require inspecting the destination. Older records without attempt ownership, unkeyed requests and independent recordings have weaker retry protection. Custom tools and prompts, real cloud providers, microphone input, email, Telegram and installed desktop builds need separate validation. Phase VII is next.
+**Limits.** Direct commands recognize a limited set of English phrases. Today displays up to 1,000 saved items. Delivery checks used simulated channels. A missing response can still require inspecting the destination. Older records without attempt ownership, unkeyed requests and independent recordings have weaker retry protection. Custom tools and prompts, real cloud providers, microphone input, email, Telegram and installed desktop builds need separate validation.
 
-## 7. Proactive assistance and learning — planned
+## 7. Proactive assistance and learning — prototype milestone complete
 
-Use relevant events and repeated behavior to offer useful suggestions at the right time. Respect user preferences and existing approval decisions; distinguish proposals, attempts and completed actions.
+Friday offers suggestions from active deadlines, completed work that needs a portfolio update and patterns in recent saves or brief requests. Suggestions use local records. Reviewing one never sends a message or approves a schedule.
+
+### Learning and consent
+
+- [x] 7.1 — Save per-database controls for learning, suggestions, quiet hours and scheduled delivery. Pausing learning preserves existing decisions. [Preference tests](tests/learning/test_phase7_assistance.py)
+- [x] 7.2 — Let users choose a daily time or one weekday and time. Only supported, confirmed reminders can run. [Schedule tests](tests/reminders/test_phase7_schedule.py)
+- [x] 7.3 — Use three recent saves of one type or three explicit brief requests in a 30-day window. Suggest a weekly time only when those events fall on three distinct dates with the same weekday. Preserve approvals and rejections. [Evidence tests](tests/learning/test_phase7_evidence.py)
+- [x] 7.4 — Check quiet hours and pauses before claiming work and check again before delivery. Recheck the routine decision after the claim.
+- [x] 7.5 — Record scheduled attempts before delivery and distinguish confirmed channels, partial delivery, skips and missing confirmation. [Activity tests](tests/reminders/test_phase7_activity.py)
+
+### Suggestions and controls
+
+- [x] 7.6 — Offer at most three suggestions with reasons and source IDs. Snooze until tomorrow or hide a signal without changing its source. [Suggestion tests](tests/learning/test_phase7_suggestions.py)
+- [x] 7.7 — Provide settings, activity and feedback through the server with version checks and database isolation. [API tests](tests/server/test_phase7_assistance.py)
+- [x] 7.8 — Answer “What do you suggest today?” and “Show my reminder activity” directly from local records in native chat. [Chat tests](tests/server/test_phase7_chat.py)
+- [x] 7.9 — Link suggestions to their records in Today and check feedback receipts. [Today tests](frontend/src/pages/TodayPage.test.tsx)
+- [x] 7.10 — Expose learning, categories, look-ahead days, quiet hours and reminder pause in Today. Verify each saved setting.
+- [x] 7.11 — Review, edit, approve, dismiss or stop routines in Today. Display the confirmed time.
+- [x] 7.12 — Show the scheduler's current state and the ten most recent scheduled attempts separately. [Today controls](frontend/src/pages/AssistancePanel.tsx)
+
+### Recovery and verification
+
+- [x] 7.13 — Guard against a delayed approval from an older client reversing a newer rejection.
+- [x] 7.14 — Prioritize upcoming deadlines, reserve space for other categories and test with 1,500 overdue records.
+- [x] 7.15 — Offer a count in empty chat without fetching titles. Let the user hide it for the rest of the server day in that browser. [Notice test](frontend/src/components/Chat/SuggestionNotice.test.tsx)
+- [x] 7.16 — Reload a proposed routine before focusing it when another client created it.
+- [x] 7.17 — Exercise repeated requests, a retry, schedule approval, quiet hours, partial delivery, restart and revocation together. [Workflow test](tests/server/test_phase7_workflow.py)
+
+**Verification.** The broader regression run passed 882 backend tests. A separate focused run passed all 23 Phase VII tests, including the restart workflow. The two runs overlap. All 177 frontend tests, TypeScript checking and the production web build passed. Vite reported large chunks and a redundant dynamic import of the analytics module. The [test guide](test.md#phase-vii-workflows) lists the focused checks. The simulated delivery confirmed the web channel, left Telegram unconfirmed, prevented duplicate delivery and respected a later stop.
+
+**Limits.** The server needs to be running. Schedules use the server's local clock. A quiet window can defer delivery until later that day. Missed days are not replayed. An in-flight send may finish after a pause. Routine learning covers built-in item saves and recognized English brief requests. It does not infer free-form automations. Tests used temporary databases, simulated channels and a browser test environment. Live delivery and packaged desktop behavior remain unverified.
+
+Phase VIII, specialized agent delegation, is next.
 
 ## 8. Specialized agent delegation — planned
 
