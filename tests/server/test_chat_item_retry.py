@@ -17,7 +17,7 @@ from openjarvis.tools.item_store import ItemStore
 from openjarvis.tools.item_tools import ItemStoreTool
 
 
-def send_request(path, agent_cls, request_id, *, stream=False, duplicate=False, title="Demo", user_text="Save my task"):
+def send_request(path, agent_cls, request_id, *, stream=False, duplicate=False, title="Demo", user_text="Save my task", headers=None):
     engine = MagicMock()
     engine.engine_id = "mock"
     calls = [{"id": "one", "name": "item_store", "arguments": json.dumps({
@@ -38,7 +38,7 @@ def send_request(path, agent_cls, request_id, *, stream=False, duplicate=False, 
     agent = agent_cls(engine, "test-model", tools=[ItemStoreTool(path)])
     app = create_app(engine, "test-model", agent=agent, config=config)
     with TestClient(app) as client:
-        return client.post("/v1/chat/completions", json={
+        return client.post("/v1/chat/completions", headers=headers, json={
             "model": "test-model", "stream": stream,
             "request_id": request_id,
             "messages": [{"role": "user", "content": user_text}],
@@ -72,6 +72,18 @@ def test_explicit_duplicates_survive_retries_without_multiplying(tmp_path):
     assert [entry["reused"] for entry in retry.json()["tool_outcomes"]] == [True, True]
     with ItemStore(path) as store:
         assert len(store.list_items()) == 2
+
+
+def test_time_zone_change_does_not_repeat_a_confirmed_item_creation(tmp_path):
+    path = str(tmp_path / "items.db")
+    first = send_request(path, NativeOpenHandsAgent, "timezone-retry",
+                         headers={"X-OpenJarvis-Timezone": "UTC"})
+    retry = send_request(path, NativeOpenHandsAgent, "timezone-retry",
+                         headers={"X-OpenJarvis-Timezone": "Asia/Kolkata"})
+    assert first.status_code == retry.status_code == 200
+    assert retry.json()["tool_outcomes"][0]["reused"] is True
+    with ItemStore(path) as store:
+        assert len(store.list_items()) == 1
 
 
 def test_agent_cannot_request_duplicate_on_users_behalf(tmp_path):

@@ -4,6 +4,7 @@ import json
 import threading
 from unittest.mock import MagicMock
 
+import pytest
 from fastapi.testclient import TestClient
 
 from openjarvis.agents.native_openhands import NativeOpenHandsAgent
@@ -184,6 +185,86 @@ def test_retry_with_explicitly_different_model_reuses_same_request(tmp_path, mon
     assert response.status_code == 200
     assert searches == ["conference"]
     assert any("Earlier cloud finding" in message.text for message in second.generate.call_args.args[0])
+
+
+def test_retry_does_not_reuse_findings_across_time_zones(tmp_path, monkeypatch):
+    path = str(tmp_path / "items.db")
+    monkeypatch.setattr(WebSearchTool, "execute", lambda self, **kwargs:
+                        ToolResult(tool_name="web_search", content="Time-specific finding"))
+    first = MagicMock()
+    first.engine_id = "mock"
+    first.generate.side_effect = [
+        {"content": "", "tool_calls": [{"id": "read", "name": "web_search",
+         "arguments": json.dumps({"query": "conference"})}], "usage": {}},
+        RuntimeError("offline"),
+    ]
+    request = {"model": "test-model", "request_id": "zone-change",
+               "messages": [{"role": "user", "content": "Research tomorrow's conference"}]}
+    with TestClient(_app(path, first, 5)) as client:
+        client.post("/v1/chat/completions", headers={"X-OpenJarvis-Timezone": "UTC"}, json=request)
+    second = MagicMock()
+    second.engine_id = "mock"
+    second.generate.return_value = {"content": "Summary", "usage": {}}
+    with TestClient(_app(path, second, 5)) as client:
+        response = client.post("/v1/chat/completions", headers={"X-OpenJarvis-Timezone": "Asia/Kolkata"}, json=request)
+    assert response.status_code == 200
+    assert not any("Time-specific finding" in m.text for m in second.generate.call_args.args[0])
+    third = MagicMock()
+    third.engine_id = "mock"
+    third.generate.return_value = {"content": "Summary", "usage": {}}
+    with TestClient(_app(path, third, 5)) as client:
+        response = client.post("/v1/chat/completions", headers={"X-OpenJarvis-Timezone": "UTC"}, json=request)
+    assert response.status_code == 200
+    assert any("Time-specific finding" in m.text for m in third.generate.call_args.args[0])
+
+
+def test_request_context_binding_rejects_stale_attempt(tmp_path):
+    with ItemStore(str(tmp_path / "items.db")) as store:
+        store.begin_chat_attempt("scope", "first")
+        assert store.bind_chat_context("scope", "first", "zone-and-date-a")
+        store.begin_chat_attempt("scope", "second")
+        assert not store.bind_chat_context("scope", "first", "zone-and-date-a")
+        assert not store.bind_chat_context("scope", "second", "zone-and-date-b")
+        assert store.bind_chat_context("scope", "second", "zone-and-date-a")
+
+
+@pytest.mark.parametrize("query,reused", [
+    ("Research tomorrow's conference", False),
+    ("Research the conference", True),
+])
+def test_retry_across_midnight_respects_relative_dates(tmp_path, monkeypatch, query, reused):
+    from datetime import datetime, timezone
+
+    path = str(tmp_path / "items.db")
+    day = [1]
+
+    class FrozenDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 1, day[0], 12, tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr("openjarvis.server.routes.datetime", FrozenDatetime)
+    monkeypatch.setattr(WebSearchTool, "execute", lambda self, **kwargs:
+                        ToolResult(tool_name="web_search", content="Previous-day finding"))
+    first = MagicMock()
+    first.engine_id = "mock"
+    first.generate.side_effect = [
+        {"content": "", "tool_calls": [{"id": "read", "name": "web_search",
+         "arguments": json.dumps({"query": "conference"})}], "usage": {}},
+        RuntimeError("offline"),
+    ]
+    request = {"model": "test-model", "request_id": "day-change",
+               "messages": [{"role": "user", "content": query}]}
+    with TestClient(_app(path, first, 5)) as client:
+        client.post("/v1/chat/completions", headers={"X-OpenJarvis-Timezone": "UTC"}, json=request)
+    day[0] = 2
+    second = MagicMock()
+    second.engine_id = "mock"
+    second.generate.return_value = {"content": "Summary", "usage": {}}
+    with TestClient(_app(path, second, 5)) as client:
+        response = client.post("/v1/chat/completions", headers={"X-OpenJarvis-Timezone": "UTC"}, json=request)
+    assert response.status_code == 200
+    assert any("Previous-day finding" in m.text for m in second.generate.call_args.args[0]) is reused
 
 
 def test_sensitive_search_arguments_are_not_stored_for_replay(tmp_path, monkeypatch):

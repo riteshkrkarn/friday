@@ -16,6 +16,7 @@ import uuid
 import weakref
 from collections import Counter
 from dataclasses import replace
+from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
@@ -45,6 +46,11 @@ _UNRESOLVED_ITEM_REFERENCE = re.compile(
     r"^\s*(?:please\s+)?(?:mark|set|update|delete|remove)\s+"
     r"(?:it|this|that)(?:\s+(?:item|task|project|hackathon|achievement))?"
     r"(?:\s+(?:as\s+)?(?:done|complete|completed|open))?[.!?]?\s*$",
+    re.IGNORECASE,
+)
+_RELATIVE_DATE_REFERENCE = re.compile(
+    r"\b(?:today|tomorrow|tonight|yesterday|this\s+(?:week|month|year)|"
+    r"next\s+(?:week|month|year|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b",
     re.IGNORECASE,
 )
 _AGENT_ERROR_MESSAGE = (
@@ -1238,15 +1244,28 @@ def _handle_agent(
         is_retry = False
         scope = None
         db_path = None
+        context_key = ""
+        context_compatible = True
         if req.request_id and executor is not None and hasattr(executor, "_request_id"):
+            from openjarvis.prompt.time_context import resolve_timezone
             from openjarvis.tools.item_store import ItemStore
             from openjarvis.tools.item_tools import ItemStoreTool
 
+            zone_name, zone = resolve_timezone(configured_timezone)
+            relative_date = any(
+                message.role == "user" and _RELATIVE_DATE_REFERENCE.search(message.content or "")
+                for message in req.messages
+            )
+            local_date = datetime.now(zone).date().isoformat() if relative_date else ""
+            context_key = hashlib.sha256(json.dumps(
+                [zone_name or str(zone), local_date], ensure_ascii=False,
+            ).encode("utf-8")).hexdigest()
             item_tool = getattr(executor, "_tools", {}).get("item_store")
             db_path = item_tool._db_path if isinstance(item_tool, ItemStoreTool) else ""
             scope = hashlib.sha256(req.request_id.encode("utf-8")).hexdigest()
             with ItemStore(db_path) as store:
                 is_retry = store.begin_chat_attempt(scope, attempt_id)
+                context_compatible = store.bind_chat_context(scope, attempt_id, context_key)
         if executor is not None and hasattr(executor, "_cancel_event"):
             executor._cancel_event = cancel_event
         if executor is not None and hasattr(executor, "_progress_callback"):
@@ -1267,7 +1286,11 @@ def _handle_agent(
                     {"messages": [message.model_dump() for message in req.messages]},
                     sort_keys=True, ensure_ascii=False,
                 ).encode("utf-8")).hexdigest()
-                if scope and attempt_id:
+                if not context_compatible:
+                    executor._request_fingerprint = hashlib.sha256(json.dumps(
+                        [executor._request_fingerprint, context_key], ensure_ascii=False,
+                    ).encode("utf-8")).hexdigest()
+                if scope and attempt_id and context_compatible:
                     try:
                         legacy = hashlib.sha256(json.dumps(
                             {"model": model, "messages": [message.model_dump() for message in req.messages]},

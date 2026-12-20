@@ -205,6 +205,12 @@ class ItemStore:
             )"""
         )
         self._conn.execute(
+            """CREATE TABLE IF NOT EXISTS chat_request_contexts (
+                request_scope TEXT PRIMARY KEY,
+                context_key TEXT NOT NULL
+            )"""
+        )
+        self._conn.execute(
             """CREATE TABLE IF NOT EXISTS chat_research_arguments (
                 request_scope TEXT NOT NULL,
                 request_fingerprint TEXT NOT NULL,
@@ -464,6 +470,30 @@ class ItemStore:
             )
             self._conn.commit()
             return owner is not None and owner[0] != attempt
+        except Exception:
+            self._conn.rollback()
+            raise
+
+    def bind_chat_context(self, scope: str, attempt: str, context_key: str) -> bool:
+        """Bind an operation to its original time context, without storing its text."""
+        try:
+            self._conn.execute("BEGIN IMMEDIATE")
+            owner = self._conn.execute(
+                "SELECT attempt FROM chat_active_attempts WHERE request_scope = ?", (scope,),
+            ).fetchone()
+            if owner is None or owner[0] != attempt:
+                self._conn.rollback()
+                return False
+            prior = self._conn.execute(
+                "SELECT context_key FROM chat_request_contexts WHERE request_scope = ?", (scope,),
+            ).fetchone()
+            if prior is None:
+                self._conn.execute(
+                    "INSERT INTO chat_request_contexts (request_scope, context_key) VALUES (?, ?)",
+                    (scope, context_key),
+                )
+            self._conn.commit()
+            return prior is None or prior[0] == context_key
         except Exception:
             self._conn.rollback()
             raise
