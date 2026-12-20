@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+import uuid
 from typing import Any, Callable, Optional
 
 from openjarvis.capture.quick_capture import CaptureResult, capture_audio
@@ -93,6 +94,7 @@ class HotkeyCaptureRunner:
             audio = record_until_silence()
             result = capture_audio(
                 audio,
+                idempotency_key=uuid.uuid4().hex,
                 preferred_backend=self.preferred_backend,
                 latency_threshold_s=self.latency_threshold_s,
                 store=self._store,

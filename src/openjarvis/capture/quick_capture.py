@@ -274,27 +274,32 @@ def capture_text(
                 return CaptureResult(
                     item=previous, raw_text=clean_text, extractor_used=previous._capture_extractor or "unknown",
                 )
-        fields, extractor = extract_item_fields(
-            text,
-            engine=engine,
-            model=model,
-            today=today,
-        )
-        item = target_store.add_item(
-            title=fields["title"],
-            item_type=fields["item_type"],
-            due_date=fields.get("due_date"),
-            notes=fields.get("notes", ""),
-            idempotency_key=key,
-            idempotency_fingerprint=fingerprint,
-            capture_extractor=extractor if key else None,
-        )
-        return CaptureResult(
-            item=item, raw_text=clean_text, extractor_used=item._capture_extractor or extractor,
-        )
+        return _save_capture(target_store, text, engine, model, today, key, fingerprint)
     finally:
         if owns_store:
             target_store.close()
+
+
+def _save_capture(target_store, text, engine, model, today, key, fingerprint):
+    clean_text = text.strip()
+    fields, extractor = extract_item_fields(
+        text,
+        engine=engine,
+        model=model,
+        today=today,
+    )
+    item = target_store.add_item(
+        title=fields["title"],
+        item_type=fields["item_type"],
+        due_date=fields.get("due_date"),
+        notes=fields.get("notes", ""),
+        idempotency_key=key,
+        idempotency_fingerprint=fingerprint,
+        capture_extractor=extractor if key else None,
+    )
+    return CaptureResult(
+        item=item, raw_text=clean_text, extractor_used=item._capture_extractor or extractor,
+    )
 
 
 def capture_audio(
@@ -310,25 +315,38 @@ def capture_audio(
     engine: Any = None,
     model: Optional[str] = None,
     today: Optional[date] = None,
+    idempotency_key: Optional[str] = None,
 ) -> CaptureResult:
-    """Transcribe audio and save the extracted item into ItemStore."""
-    transcription = transcribe_audio(
-        audio,
-        audio_format=audio_format,
-        language=language,
-        preferred_backend=preferred_backend,
-        latency_threshold_s=latency_threshold_s,
-        whisper_backend=whisper_backend,
-        deepgram_backend=deepgram_backend,
-    )
-    if not transcription.text:
-        raise ValueError("No speech detected in captured audio")
-    result = capture_text(
-        transcription.text,
-        store=store,
-        engine=engine,
-        model=model,
-        today=today,
-    )
-    result.transcription = transcription
-    return result
+    """Replay an identified recording without keeping audio or retranscribing it."""
+    target = store or ItemStore()
+    try:
+        key = fingerprint = None
+        if idempotency_key is not None:
+            token = idempotency_key.strip()
+            if not 1 <= len(token) <= 256:
+                raise ValueError("Idempotency key must contain 1 to 256 characters")
+            key = "voice:" + hashlib.sha256(token.encode()).hexdigest()
+            identity = json.dumps([audio_format, language]).encode()
+            fingerprint = hashlib.sha256(identity + audio).hexdigest()
+            previous = target.get_captured_item(key, fingerprint)
+            if previous:
+                return CaptureResult(previous, "", previous._capture_extractor or "unknown")
+        transcription = transcribe_audio(
+            audio,
+            audio_format=audio_format,
+            language=language,
+            preferred_backend=preferred_backend,
+            latency_threshold_s=latency_threshold_s,
+            whisper_backend=whisper_backend,
+            deepgram_backend=deepgram_backend,
+        )
+        if not transcription.text.strip():
+            raise ValueError("No speech detected in captured audio")
+        result = _save_capture(
+            target, transcription.text, engine, model, today, key, fingerprint,
+        )
+        result.transcription = transcription
+        return result
+    finally:
+        if store is None:
+            target.close()
