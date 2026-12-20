@@ -92,6 +92,34 @@ def test_generic_completion_requires_all_requested_actions():
 
 
 @pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("valid", [False, True])
+def test_step_limit_reports_unfinished_work_and_known_item_outcome(tmp_path, stream, valid):
+    path = str(tmp_path / "items.db")
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    args = {"action": "add", "title": "First", "item_type": "task"}
+    if not valid:
+        args["due_date"] = "invalid-date"
+    engine.generate.return_value = {"content": "Everything is finished.", "tool_calls": [
+        {"id": "save", "name": "item_store", "arguments": json.dumps(args)}
+    ], "usage": {}}
+    config = JarvisConfig()
+    config.capture.enabled = config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(path)], max_turns=1)
+    with TestClient(create_app(engine, "test-model", agent=agent, config=config)) as client:
+        response = client.post("/v1/chat/completions", json={"model": "test-model", "stream": stream,
+            "messages": [{"role": "user", "content": "Create two tasks"}]})
+    assert response.status_code == 200
+    assert "reached the step limit before completing" in response.text
+    assert "Everything is finished" not in response.text
+    assert ("Saved item" in response.text) is valid
+    assert ("tool calls also failed" in response.text) is not valid
+    with ItemStore(path) as store:
+        assert len(store.list_items()) == int(valid)
+
+
+@pytest.mark.parametrize("stream", [False, True])
 @pytest.mark.parametrize("reply", ["Done.", "I saved both tasks."])
 def test_two_requested_tasks_are_not_confirmed_after_only_one_save(tmp_path, stream, reply):
     path = str(tmp_path / "items.db")

@@ -361,6 +361,19 @@ def _exact_history_value(result, input_text: str) -> str | None:
 def _verified_agent_content(result, input_text: str = "") -> str:
     """Do not relay an unverified success claim after a tool reports failure."""
     failures = [item for item in result.tool_results if not item.success]
+    if (getattr(result, "metadata", None) or {}).get("max_turns_exceeded"):
+        message = "I reached the step limit before completing the request."
+        if failures:
+            message += " One or more tool calls also failed or had an uncertain outcome."
+        receipts = _successful_item_receipts([
+            item for item in result.tool_results if item.metadata.get("_verified_item_source")
+        ])
+        if receipts:
+            message += "\n\nThe item store reported these results:\n" + "\n".join(receipts)
+        excerpts = _research_excerpts(result.tool_results)
+        if excerpts:
+            message += "\n\nExcerpts from completed web lookups (unverified source content):\n\n" + excerpts
+        return message + "\n\nCheck completed actions before continuing."
     if not failures:
         from openjarvis.tools.item_tools import (
             explicit_multi_named_tasks, explicit_multi_task_request, explicit_single_task_status,
