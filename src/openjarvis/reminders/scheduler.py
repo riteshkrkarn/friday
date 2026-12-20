@@ -128,7 +128,9 @@ class DailyReminderScheduler:
             return {"status": "completed"}
 
         try:
-            result = deliver_once(self._db_path, f"schedule:{job}:{day}", {}, send)
+            result = deliver_once(
+                self._db_path, f"schedule:{job}:{day}", {}, send, scheduled=(job, day)
+            )
         except DeliveryConflict:
             logger.warning("Earlier reminder delivery is unverified. Check channels.")
             return False

@@ -32,7 +32,38 @@ def receipt(report: DeliveryReport):
     return data
 
 
-def deliver_once(path, key, parameters, deliver):
+def scheduled_activity(db: sqlite3.Connection) -> list[dict]:
+    """Expose only scheduled receipts. Never return raw errors or reminder text."""
+    if not db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='scheduled_attempts'"
+    ).fetchone():
+        return []
+    rows = db.execute("""SELECT a.job, a.day, d.outcome FROM scheduled_attempts a
+                      JOIN reminder_deliveries d ON d.token=a.token
+                      ORDER BY a.rowid DESC LIMIT 10""")
+    activity = []
+    for job, day, outcome in rows:
+        record = json.loads(outcome) if outcome else {}
+        status = record.get("status")
+        if status not in ("skipped", "delivered", "partial"):
+            status = "unconfirmed"
+        activity.append(
+            {
+                "day": day,
+                "rule_id": job.removeprefix("rule:") if job != "daily" else None,
+                "status": status,
+                "delivered_via": record.get("delivered_via", []),
+                "unconfirmed": [
+                    key
+                    for key, value in record.get("failed_channels", {}).items()
+                    if value == "unconfirmed"
+                ],
+            }
+        )
+    return activity
+
+
+def deliver_once(path, key, parameters, deliver, *, scheduled=None):
     """Commit an exclusive claim before network I/O and record only the outcome."""
     token = hashlib.sha256(key.encode()).hexdigest()
     fingerprint = hashlib.sha256(
@@ -63,6 +94,12 @@ def deliver_once(path, key, parameters, deliver):
                         "Check the channels before sending again."
                     )
                 return {**json.loads(outcome), "reused": True}
+            if scheduled:
+                db.execute("""CREATE TABLE IF NOT EXISTS scheduled_attempts(
+                    token TEXT PRIMARY KEY,job TEXT NOT NULL,day TEXT NOT NULL)""")
+                db.execute(
+                    "INSERT INTO scheduled_attempts VALUES(?,?,?)", (token, *scheduled)
+                )
         result = deliver()
         with db:
             db.execute(
