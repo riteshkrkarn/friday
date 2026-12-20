@@ -247,6 +247,38 @@ def test_multiprocess_clear_and_add_are_serialized(tmp_path):
     assert final_texts in ([], ["new fact"])
 
 
+@pytest.mark.parametrize("blocked", [False, True])
+def test_fact_replace_during_windows_read(tmp_path, monkeypatch, blocked):
+    import os
+
+    path = tmp_path / "facts.jsonl"
+    store = LocalFactStore(path)
+    store.add("original")
+    replace = os.replace
+    attempts = []
+
+    def busy(src, dst):
+        attempts.append(src)
+        if blocked or len(attempts) < 3:
+            error = PermissionError("open reader")
+            error.winerror = 5
+            raise error
+        replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", busy)
+    if blocked:
+        with pytest.raises(PermissionError, match="open reader"):
+            store.add("new")
+        assert 1 < len(attempts) <= 12
+        assert [fact.text for fact in store.list()] == ["original"]
+    else:
+        assert store.add("new")
+        assert len(attempts) == 3
+        assert [fact.text for fact in store.list()] == ["original", "new"]
+    assert len(set(attempts)) == 1
+    assert not list(tmp_path.glob("*.tmp"))
+
+
 def test_windows_lock_retries_transient_contention(tmp_path):
     """Simulate the Windows CRT's lock violation before eventual success."""
 

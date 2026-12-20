@@ -237,7 +237,9 @@ class LocalFactStore(FactStore):
         )
         self._max_facts = max_facts
         self._lock = threading.Lock()
-        self._facts: List[Fact] = self._load()
+        # Every operation refreshes before use. An eager, unlocked read
+        # here can block another instance's atomic replacement on Windows.
+        self._facts: List[Fact] = []
 
     # -- persistence --------------------------------------------------------
 
@@ -287,7 +289,20 @@ class LocalFactStore(FactStore):
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as tmp_f:
                 tmp_f.write(payload)
-            os.replace(tmp_name, self._path)
+            # Windows readers can briefly deny replacement. Keep the same
+            # complete snapshot and writer lock until success or a short limit.
+            for attempt in range(11):
+                try:
+                    os.replace(tmp_name, self._path)
+                    break
+                except OSError as exc:
+                    if attempt == 10 or getattr(exc, "winerror", None) not in {
+                        5,  # access denied
+                        32,  # sharing violation
+                        33,  # lock violation
+                    }:
+                        raise
+                    time.sleep(_WINDOWS_LOCK_RETRY_SECONDS)
         except BaseException:
             try:
                 os.unlink(tmp_name)
