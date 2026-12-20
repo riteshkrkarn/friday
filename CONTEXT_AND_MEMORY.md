@@ -25,7 +25,8 @@ Categories help narrow a search. A single record can belong to several categorie
 - The [item store](src/openjarvis/tools/item_store.py) indexes type, status and due date. It remains the authority for saved items. A conversation summary should never override a current task status.
 - [SQLite document retrieval](src/openjarvis/tools/storage/sqlite.py) supports full-text search with BM25 ranking. [Connector search](src/openjarvis/connectors/hybrid_search.py) combines text and vector results, but its vector path currently compares every embedding that passes the filters.
 - The [sample configuration](configs/openjarvis/config.toml) disables automatic context injection. When enabled with the memory service, [chat](src/openjarvis/server/routes.py) requests the fact list and [context selection](src/openjarvis/tools/storage/context.py) favors recent trusted facts within a budget. The [default settings](src/openjarvis/core/config.py) cap stored facts at 1,000, with the oldest evicted. This can lose a long-standing preference.
-- The [chat composer](frontend/src/components/Chat/InputArea.tsx) builds requests from the current conversation. Protected retries can reuse item saves. General recovery of partially completed research still needs implementation.
+- The [chat composer](frontend/src/components/Chat/InputArea.tsx) builds requests from the current conversation. A protected retry can recover eligible, bounded web findings and confirmed item-action receipts for 24 hours, even after a server restart or model change. Other workflow steps and uncertain actions still require reconciliation; see the [roadmap](AGENT_ROADMAP.md) for the limits.
+- The native agent can search bounded excerpts of earlier messages within the current request. Under prompt pressure it can shorten selected older user messages for clearly informational requests, with writes blocked during that run. It does not yet maintain a general conversation state or searchable long-term personal memory.
 
 ## Six kinds of memory
 
@@ -59,9 +60,9 @@ The layers describe how Friday uses information. They can share storage.
 
 ### Recovering a long request
 
-The reported website research request had mixed tool results before timing out. The streamed agent path has a 120-second overall deadline. The cause of that incident is unknown. Record elapsed time and error class per step to distinguish provider limits, tool errors, network problems and the application deadline.
+The reported website research request had mixed tool results before timing out. The streamed agent path has a configurable overall deadline, with a 120-second default and 300 seconds in the checked-in Friday configuration. The cause of that incident is unknown. Tool-step logs now record elapsed time and a coarse outcome without arguments or result text; they do not identify every provider or network failure.
 
-After each useful step, save the objective, source links, usable results, action IDs, outcomes and remaining steps locally. Keep only the information needed to resume. Exclude credentials and hidden model reasoning. Scope checkpoints to the user and conversation, expire them under a retention policy and respect cancellation.
+The current checkpoint stores eligible web results and minimal confirmed item-action receipts, plus safe descriptions of failed web lookups. New frontend retries are scoped to the conversation and request and expire after 24 hours; legacy request-only clients retain their earlier behavior. Conversation IDs are not authentication. Broader checkpointing of objectives and other workflow steps remains planned. Keep only the information needed to resume, exclude credentials and hidden model reasoning, and respect cancellation.
 
 If two sites succeeded and a third timed out, show the two sourced findings and offer to resume the missing work. Reuse results while they are valid. Apply bounded retries with backoff to transient failures and use a compatible, permitted fallback provider where appropriate. Reconcile uncertain writes before any replay. A model switch must preserve the objective, permissions and completed work.
 
