@@ -1,6 +1,8 @@
 """Compressed conversation excerpts can be inspected within the current run."""
 
 import json
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import MagicMock
 
 import pytest
@@ -156,3 +158,48 @@ def test_chat_api_can_recover_omitted_conversation_evidence(tmp_path, stream):
         })
     assert response.status_code == 200 and "MIDDLE-729" in response.text
     assert "conversation_history" not in agent._executor._tools
+
+
+def test_concurrent_runs_do_not_exchange_conversation_history():
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    started, release, submitted = threading.Event(), threading.Event(), threading.Event()
+
+    def generate(messages, **kwargs):
+        current = next(m.text for m in reversed(messages) if m.role == Role.USER)
+        result = next((m.text for m in reversed(messages) if m.role == Role.TOOL
+                       and m.name == "conversation_history"), None)
+        if result is None:
+            if current == "Conversation A":
+                started.set()
+                assert release.wait(timeout=5)
+            return {"content": "", "usage": {}, "tool_calls": [{
+                "id": "history", "name": "conversation_history",
+                "arguments": json.dumps({"message_index": 2, "query": "marker", "max_chars": 80}),
+            }]}
+        expected = "marker-A" if current == "Conversation A" else "marker-B"
+        unexpected = "marker-B" if current == "Conversation A" else "marker-A"
+        assert expected in result and unexpected not in result
+        return {"content": expected, "usage": {}}
+
+    engine.generate.side_effect = generate
+    agent = NativeOpenHandsAgent(engine, "test-model")
+
+    def context_for(marker):
+        context = AgentContext()
+        context.conversation.add(Message(role=Role.USER, content="Review the data"))
+        context.conversation.add(Message(role=Role.ASSISTANT, content="x" * 8000 + marker + "y" * 8000))
+        return context
+
+    def second_run():
+        submitted.set()
+        return agent.run("Conversation B", context=context_for("marker-B"))
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(agent.run, "Conversation A", context_for("marker-A"))
+        assert started.wait(timeout=5)
+        second = pool.submit(second_run)
+        assert submitted.wait(timeout=5)
+        release.set()
+        assert first.result(timeout=10).content == "marker-A"
+        assert second.result(timeout=10).content == "marker-B"
