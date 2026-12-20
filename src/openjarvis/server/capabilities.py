@@ -19,6 +19,8 @@ def capability_snapshot(app: Any, *, use_agent: bool = True) -> dict:
     routes = {getattr(route, "path", "") for route in app.routes}
     config = getattr(state, "config", None)
     memory = getattr(config, "agent", None)
+    personal = getattr(state, "personal_memory", None)
+    choices = personal.options() if personal is not None else {}
     return {
         "agent": getattr(agent, "agent_id", None),
         "chat_tools": tools,
@@ -37,6 +39,7 @@ def capability_snapshot(app: Any, *, use_agent: bool = True) -> dict:
                 getattr(getattr(state, "friday_reminder_scheduler", None), "is_running", False)
             ),
             "memory_recall_enabled": bool(
+                (choices.get("recall") and choices.get("cloud")) or
                 getattr(memory, "context_from_memory", False)
                 and (
                     getattr(state, "memory_backend", None) is not None
@@ -44,7 +47,7 @@ def capability_snapshot(app: Any, *, use_agent: bool = True) -> dict:
                 )
             ),
             "automatic_memory_enabled": bool(
-                getattr(getattr(state, "memory_service", None), "is_running", False)
+                choices.get("capture") or getattr(getattr(state, "memory_service", None), "is_running", False)
             ),
         },
     }

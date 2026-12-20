@@ -804,12 +804,31 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
     )
     caller_supplied_system = any(m.role == "system" for m in request_body.messages)
     personal = getattr(request.app.state, "personal_memory", None)
+    personal_note = ""
     if (personal is not None and request_body.use_personal_memory and use_server_agent
             and not caller_supplied_system and request_body.messages
             and request_body.messages[-1].role == "user"):
         from openjarvis.memory.capture import capture_turn, turn_scope
 
         scope = turn_scope(personal, request_body)
+        text = request_body.messages[-1].content or ""
+        from openjarvis.agents.context_sources import needs_memory
+        from openjarvis.memory.recall import for_chat
+
+        if scope and needs_memory(text):
+            settings = request.app.state.config.memory
+            evidence = await asyncio.to_thread(
+                for_chat, personal, text, scope, limit=settings.context_top_k,
+                budget=settings.context_max_tokens,
+            )
+            if evidence.answer:
+                if request_body.stream:
+                    return _stream_unavailable_action(model, evidence.answer)
+                return ChatCompletionResponse(
+                    model=model, choices=[Choice(message=ChoiceMessage(role="assistant", content=evidence.answer))],
+                    usage=UsageInfo(),
+                )
+            personal_note = evidence.prompt
         if scope and background_tasks is not None and personal.options()["capture"]:
             background_tasks.add_task(capture_turn, personal, scope, request_body.messages[-1].content,
                                       request_body.conversation_id or "", request_body.request_id)
@@ -840,7 +859,7 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
             from openjarvis.tools.storage.context import ContextConfig, inject_context
 
             memory_service = getattr(request.app.state, "memory_service", None)
-            facts = memory_service.list_facts() if memory_service is not None else []
+            facts = memory_service.list_facts() if memory_service is not None and personal is None else []
 
             # Extract query from the last user message
             query_text = ""
@@ -913,6 +932,7 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
         capability_text = capability_instructions(
             capability_snapshot(request.app, use_agent=use_server_agent)
         )
+        capability_text += personal_note
         if not use_server_agent and not any(m.role == "system" for m in request_body.messages):
             # Direct engine paths lack an agent to supply the identity.
             identity = _ensure_identity_prompt([], config)
