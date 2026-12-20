@@ -321,8 +321,18 @@ class ToolExecutor:
                     logger.debug("Tool progress callback failed", exc_info=True)
 
         report("tool_call_start", {"id": call_id, "tool": tool_call.name})
+        started = time.perf_counter()
         result = (self._execute(tool_call, cache_only=True) if cache_only
                   else self._execute_deduplicated(tool_call))
+        reason = ("timeout" if result.metadata.get("_executor_timeout") else
+                  "cancelled" if result.metadata.get("cancelled") else
+                  "exception" if result.metadata.get("_executor_exception") else
+                  "success" if result.success else "failure")
+        # Do not log tool arguments, results, or exception messages: they may
+        # contain private conversation data or provider credentials.
+        safe_name = re.sub(r"[^a-zA-Z0-9_.-]", "_", tool_call.name)[:80]
+        logger.info("Tool step tool=%s outcome=%s elapsed_seconds=%.3f", safe_name, reason,
+                    time.perf_counter() - started)
         if self._research_callback is not None and result.tool_name == "web_search":
             try:
                 self._research_callback(result)
@@ -740,7 +750,11 @@ class ToolExecutor:
                         call_params["_legacy_item_create_key"] = legacy_item_create_key
                         call_params["_item_request_scope"] = item_request_scope
                         call_params["_item_request_attempt"] = item_request_attempt
-            return tool.execute(**call_params)
+            tool_result = tool.execute(**call_params)
+            # These diagnostics describe the executor, not the tool's claims.
+            tool_result.metadata.pop("_executor_timeout", None)
+            tool_result.metadata.pop("_executor_exception", None)
+            return tool_result
 
         future = _TOOL_RUNNER.submit(invoke_tool)
         try:
@@ -793,13 +807,14 @@ class ToolExecutor:
                 tool_name=tool_call.name,
                 content=(f"Tool '{tool_call.name}' timed out after {timeout:.0f}s."),
                 success=False,
-                metadata={"outcome_unknown": True},
+                metadata={"outcome_unknown": True, "_executor_timeout": True},
             )
         except Exception as exc:
             result = ToolResult(
                 tool_name=tool_call.name,
                 content=f"Tool execution error: {exc}",
                 success=False,
+                metadata={"_executor_exception": True},
             )
         latency = time.perf_counter() - t0
         result.latency_seconds = latency
