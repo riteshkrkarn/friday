@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Query, Request
-from pydantic import BaseModel
+from fastapi import APIRouter, Header, HTTPException, Query, Request
+from pydantic import BaseModel, Field
 
+from openjarvis.reminders.delivery import DeliveryConflict, deliver_once, receipt
 from openjarvis.reminders.service import (
     DEFAULT_REMINDER_EMAIL,
     WebNotificationStore,
@@ -20,7 +21,7 @@ router = APIRouter(prefix="/v1/reminders", tags=["reminders"])
 
 
 class RunRemindersRequest(BaseModel):
-    within_days: int = 2
+    within_days: int = Field(2, ge=0, le=365)
     email_to: str = DEFAULT_REMINDER_EMAIL
     telegram_chat_id: str = ""
 
@@ -32,7 +33,9 @@ _open_web_store = WebNotificationStore
 
 
 @router.get("/preview")
-async def preview_reminders(request: Request, within_days: int = Query(default=2, ge=0, le=365)):
+async def preview_reminders(
+    request: Request, within_days: int = Query(default=2, ge=0, le=365)
+):
     """Preview upcoming/overdue deadlines and pending resume/portfolio updates."""
     with open_store(request, _open_item_store) as store:
         digest = build_reminder_digest(store, within_days=within_days)
@@ -47,25 +50,43 @@ async def preview_reminders(request: Request, within_days: int = Query(default=2
 
 
 @router.post("/run")
-async def trigger_reminders(request: Request, body: Optional[RunRemindersRequest] = None):
-    """Run the daily reminder check and deliver across Email -> Telegram -> Web UI."""
+def trigger_reminders(
+    request: Request,
+    body: Optional[RunRemindersRequest] = None,
+    idempotency_key: Optional[str] = Header(default=None),
+):
+    """Run a digest once per supplied operation ID across all delivery channels."""
     req = body or RunRemindersRequest()
-    with open_store(request, _open_item_store) as store, open_store(request, _open_web_store) as web_store:
-        digest, report = run_daily_reminders(
-            store=store,
-            web_store=web_store,
-            within_days=req.within_days,
-            email_to=req.email_to,
-            telegram_chat_id=req.telegram_chat_id,
-        )
-        return {
-            "has_items": digest.has_items,
-            "subject": digest.subject,
-            "delivered_via": report.delivered_via,
-            "failed_channels": report.failed_channels,
-            "web_notification_id": report.web_notification_id,
-            "skipped": report.skipped,
-        }
+    with (
+        open_store(request, _open_item_store) as store,
+        open_store(request, _open_web_store) as web_store,
+    ):
+
+        def send():
+            digest, report = run_daily_reminders(
+                store=store,
+                web_store=web_store,
+                **req.model_dump(),
+            )
+            return {
+                "has_items": digest.has_items,
+                "subject": digest.subject,
+                **receipt(report),
+            }
+
+        if idempotency_key is None:
+            return send()
+        if not 1 <= len(idempotency_key.strip()) <= 256:
+            raise HTTPException(400, "Invalid delivery key")
+        try:
+            return deliver_once(
+                web_store._db_path,
+                "api:" + idempotency_key.strip(),
+                req.model_dump(),
+                send,
+            )
+        except DeliveryConflict as exc:
+            raise HTTPException(409, str(exc)) from exc
 
 
 @router.get("/notifications")

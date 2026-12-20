@@ -226,40 +226,45 @@ def deliver_reminder(
     report = DeliveryReport()
 
     # 1. Email first
-    em = email_channel if email_channel is not None else _default_email_channel()
-    if em is not None and email_to:
-        try:
+    try:
+        em = email_channel if email_channel is not None else _default_email_channel()
+        if em is not None and email_to:
             if not em.send(email_to, digest.body, metadata={"subject": digest.subject}):
                 raise RuntimeError("Email channel reported delivery failure")
             report.delivered_via.append("email")
-        except Exception as exc:
-            logger.warning("Email reminder delivery failed: %s", exc)
-            report.failed_channels["email"] = str(exc)
-    else:
-        report.failed_channels["email"] = "not_configured"
+        else:
+            report.failed_channels["email"] = "not_configured"
+    except Exception as exc:
+        logger.warning("Email reminder delivery could not be confirmed")
+        report.failed_channels["email"] = str(exc)
 
     # 2. Telegram second
     chat_id = telegram_chat_id or os.environ.get("TELEGRAM_CHAT_ID", "")
-    tg = telegram_channel if telegram_channel is not None else _default_telegram_channel()
-    if tg is not None and chat_id:
-        try:
+    try:
+        tg = telegram_channel if telegram_channel is not None else _default_telegram_channel()
+        if tg is not None and chat_id:
             if not tg.send(chat_id, f"{digest.subject}\n\n{digest.body}"):
                 raise RuntimeError("Telegram channel reported delivery failure")
             report.delivered_via.append("telegram")
-        except Exception as exc:
-            logger.warning("Telegram reminder delivery failed: %s", exc)
-            report.failed_channels["telegram"] = str(exc)
-    else:
-        report.failed_channels["telegram"] = "not_configured"
+        else:
+            report.failed_channels["telegram"] = "not_configured"
+    except Exception as exc:
+        logger.warning("Telegram reminder delivery could not be confirmed")
+        report.failed_channels["telegram"] = str(exc)
 
     # 3. Jarvis Web UI (always stored so the web interface shows it)
     owns_web = web_store is None
-    target_web = web_store or WebNotificationStore()
+    target_web = web_store
     try:
+        target_web = target_web or WebNotificationStore()
         report.web_notification_id = target_web.push(digest.subject, digest.body)
+        if not report.web_notification_id:
+            raise RuntimeError("Missing web receipt")
         report.delivered_via.append("web")
+    except Exception as exc:
+        report.failed_channels["web"] = str(exc)
     finally:
-        if owns_web:
+        if owns_web and target_web is not None:
             target_web.close()
 
     return report
