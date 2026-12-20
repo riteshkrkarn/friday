@@ -964,7 +964,7 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                 prior_actions.append(receipt)
 
         def collect_item_result(result) -> None:
-            if len(current_actions) < 32:
+            if len(current_actions) < 32 and _successful_item_receipts([result]):
                 current_actions.append(result)
 
         try:
@@ -1697,7 +1697,7 @@ async def _handle_agent_stream(
             return _historical_action_summary(prior_actions) + _current_action_summary(current_actions)
 
         def publish_item_result(result) -> None:
-            if not cancel_event.is_set():
+            if not cancel_event.is_set() and _successful_item_receipts([result]):
                 def record() -> None:
                     if len(current_actions) < 32:
                         current_actions.append(result)

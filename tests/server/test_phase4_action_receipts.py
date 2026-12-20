@@ -135,6 +135,35 @@ def test_retry_failure_reports_confirmed_prior_action(tmp_path, stream):
     assert "current state may have changed" in response.text
 
 
+@pytest.mark.parametrize("stream", [False, True])
+def test_read_only_calls_do_not_displace_action_receipt_on_error(tmp_path, stream):
+    path = str(tmp_path / "items.db")
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    calls = [{"id": f"read-{index}", "name": "item_store",
+              "arguments": json.dumps({"action": "list"})} for index in range(32)]
+    calls.append({"id": "save", "name": "item_store",
+                  "arguments": json.dumps({"action": "add", "title": "Register"})})
+    engine.generate.side_effect = [
+        {"content": "", "tool_calls": calls, "usage": {}}, RuntimeError("offline"),
+    ]
+    config = JarvisConfig()
+    config.capture.enabled = config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    limiter = MagicMock()
+    limiter.check.return_value = (True, 0)
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(path)], rate_limiter=limiter)
+    with TestClient(create_app(engine, "test-model", agent=agent, config=config)) as client:
+        response = client.post("/v1/chat/completions", json={"model": "test-model", "stream": stream,
+            "messages": [{"role": "user", "content": "Create a task called Register"}]})
+    with ItemStore(path) as store:
+        items = store.list_items()
+        assert items, response.text
+        item_id = items[0].id
+    assert "The item store reported these results" in response.text
+    assert item_id in response.text
+
+
 def test_retry_does_not_treat_changed_item_as_still_completed(tmp_path):
     path = str(tmp_path / "items.db")
     with ItemStore(path) as store:
