@@ -81,18 +81,31 @@ class PlanningAgent:
     """
 
     def run(
-        self, records: tuple[Record, ...], day: date, days: int, capacity: int
+        self,
+        records: tuple[Record, ...],
+        day: date,
+        days: int,
+        capacity: int,
+        daily_limits: tuple[int, ...] = (),
     ) -> Proposal:
-        selected = records[:capacity]
+        available = list(daily_limits or (capacity,) * days)
         sessions = []
-        for index, item in enumerate(selected):
-            slot = day + timedelta(days=index * days // len(selected))
+        for item in records:
+            if len(sessions) >= capacity:
+                break
+            latest = days - 1
             if item.due:
-                slot = max(day, min(slot, item.due))
-            sessions.append(Session(slot, item.id))
+                latest = min(latest, max(0, (item.due - day).days))
+            options = [i for i in range(latest + 1) if available[i]]
+            if not options:
+                continue
+            target = len(sessions) * days // min(len(records), capacity)
+            offset = min(options, key=lambda i: abs(i - target))
+            available[offset] -= 1
+            sessions.append(Session(day + timedelta(days=offset), item.id))
         counts = Counter(s.day for s in sessions)
         return Proposal(
             tuple(sessions),
-            len(records) - len(selected),
+            len(records) - len(sessions),
             tuple(d for d, n in counts.items() if n > 1),
         )

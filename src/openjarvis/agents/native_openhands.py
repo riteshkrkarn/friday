@@ -707,7 +707,8 @@ class NativeOpenHandsAgent(ToolUsingAgent):
 
             _, zone = resolve_timezone(context.metadata.get("configured_timezone", ""))
             objective = route(
-                input, datetime.now(zone).date(), context.conversation.messages
+                input, datetime.now(zone).date(), context.conversation.messages,
+                saved=context.metadata.get("planning_limits", ()),
             )
             if objective:
                 from openjarvis.agents.specialists.budget import specialist_budget

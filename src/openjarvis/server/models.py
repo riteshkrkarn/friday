@@ -24,6 +24,8 @@ class ChatMessage(BaseModel):
 class ChatCompletionRequest(BaseModel):
     # Only the server can mark its own generated description as transient.
     _retry_system_content: Optional[str] = PrivateAttr(default=None)
+    # Derived locally from shared memory, never accepted from a client.
+    _planning_limits: tuple = PrivateAttr(default=())
 
     def retry_messages(self) -> List[Dict[str, Any]]:
         messages = [message.model_dump() for message in self.messages]

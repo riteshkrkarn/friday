@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 
 from openjarvis.core.types import Role
 
+from .availability import constrain, split_request
 from .language import interpret
 
 MAX_LINKS = 3
@@ -25,6 +26,8 @@ class Objective:
     clarification: str = ""
     window: str = ""
     projects_only: bool = False
+    daily_limits: tuple[int, ...] = ()
+    explicit_sessions: bool = False
 
     @property
     def roles(self) -> tuple[str, ...]:
@@ -101,8 +104,23 @@ def _read_links(raw):
     return tuple(urls) if len(urls) <= MAX_LINKS else ()
 
 
-def route(text: str, day: date, history=()) -> Objective | None:
-    """Use only the latest command or a narrow revision of the last user plan."""
+def route(text: str, day: date, history=(), *, saved=()) -> Objective | None:
+    """Only the user's own turns may set the objective or availability."""
+    result = _objective(text, day, history)
+    inline = None
+    if result is None:
+        request, inline = split_request(text.strip())
+        if inline:
+            candidate = _objective(request, day, history)
+            if candidate and "planner" in candidate.roles:
+                result = candidate
+    if result and "planner" in result.roles:
+        prior = [m.text for m in history if m.role == Role.USER]
+        return constrain(result, [*prior, text], saved, inline)
+    return result
+
+
+def _objective(text, day, history):
     text = _PREFIX.sub("", " ".join(text.split()), count=1)
     explicit = text.casefold().startswith("delegate:")
     if explicit:
@@ -188,6 +206,7 @@ def route(text: str, day: date, history=()) -> Objective | None:
                     count,
                     original.urls if reuse else urls,
                     window=original.window,
+                    explicit_sessions=True,
                 )
             break
         return _ask(day, "Which day or week should I plan?")
@@ -196,7 +215,15 @@ def route(text: str, day: date, history=()) -> Objective | None:
         count = int(plan[3] or (3 if days == 1 else 5))
         if not 1 <= count <= MAX_SESSIONS:
             return _ask(day, "Choose one to seven work sessions.")
-        return Objective("plan", day, days, count, urls, window=request.window)
+        return Objective(
+            "plan",
+            day,
+            days,
+            count,
+            urls,
+            window=request.window,
+            explicit_sessions=bool(plan[3]),
+        )
     return Objective(
         "weekly" if _REVIEW.fullmatch(command) else "portfolio",
         day,

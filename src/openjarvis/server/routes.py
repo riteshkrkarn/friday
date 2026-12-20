@@ -813,6 +813,7 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
 
     personal = getattr(request.app.state, "personal_memory", None)
     personal_note = ""
+    planning_scope = None
     if (personal is not None and request_body.use_personal_memory and use_server_agent
             and not caller_supplied_system and request_body.messages
             and request_body.messages[-1].role == "user"):
@@ -837,6 +838,8 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                 request_body.conversation_id,
             ):
                 personal_note = evidence.prompt
+        elif not answer and scope:
+            planning_scope = scope
         if answer:
             if request_body.stream:
                 return _stream_unavailable_action(model, answer)
@@ -957,6 +960,25 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
             request.app, use_agent=use_server_agent,
             use_personal_memory=request_body.use_personal_memory,
         )
+        if planning_scope and "planner" in snapshot["specialists"]:
+            from openjarvis.agents.specialists.availability import (
+                permits_recall,
+                saved_limits,
+            )
+            from openjarvis.agents.specialists.routing import route
+            from openjarvis.prompt.time_context import resolve_timezone
+
+            _, zone = resolve_timezone(
+                getattr(getattr(config, "system_prompt", None), "timezone", "")
+            )
+            now = datetime.now(zone)
+            prior = _to_messages(request_body.messages[:-1])
+            objective = route(text, now.date(), prior)
+            if objective and "planner" in objective.roles and permits_recall(prior):
+                request_body._planning_limits = await asyncio.to_thread(
+                    saved_limits, personal, planning_scope,
+                    request_body.request_id, request_body.conversation_id, now,
+                )
         if (snapshot["specialists"] and request_body.messages
                 and request_body.messages[-1].role == "user"
                 and CAPABILITIES.fullmatch(request_body.messages[-1].content)):
@@ -1494,6 +1516,7 @@ def _handle_agent(
     # Build context from prior messages
     ctx = AgentContext()
     ctx.metadata["specialist_deadline"] = specialist_deadline
+    ctx.metadata["planning_limits"] = req._planning_limits
     ctx.metadata["allow_source_selection"] = allow_source_selection
     ctx.metadata["direct_lookup_allowed"] = direct_lookup_allowed
     ctx.metadata["configured_timezone"] = configured_timezone

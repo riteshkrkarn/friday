@@ -76,8 +76,12 @@ def _run(plan, executor, generate):
     sections = []
     if "planner" in plan.roles:
         end = plan.day + timedelta(days=plan.days - 1)
-        sections.append(f"**{plan.day} to {end}** · up to {plan.sessions} sessions")
-        if plan.window:
+        if plan.sessions:
+            unit = "session" if plan.sessions == 1 else "sessions"
+            sections.append(f"**{plan.day} to {end}** · up to {plan.sessions} {unit}")
+        else:
+            sections.append(f"**{plan.day} to {end}** · No work sessions planned.")
+        if plan.window and plan.sessions:
             sections.append(
                 f"Suggested window — {plan.window}. "
                 "Confirm your availability before committing to dates."
@@ -113,7 +117,7 @@ def _run(plan, executor, generate):
                         )
                     )
                     proposal = PlanningAgent().run(
-                        records, plan.day, plan.days, plan.sessions
+                        records, plan.day, plan.days, plan.sessions, plan.daily_limits
                     )
                     lines = proposal_lines(plan, proposal, records)
                     if not records:

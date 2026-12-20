@@ -126,12 +126,30 @@ def research_lines(plan: Objective, report: Research, ledger: dict[str, Evidence
 
 
 def proposal_lines(plan: Objective, proposal: Proposal, records: tuple[Record, ...]):
-    selected = records[: plan.sessions]
+    # In deadline order, an item fits iff the earliest unused slot is in
+    # time. Check the selection independently of the planner's spacing.
+    limits = plan.daily_limits or (plan.sessions,) * plan.days
+    slots = [
+        plan.day + timedelta(days=i)
+        for i, count in enumerate(limits)
+        for _ in range(count)
+    ]
+    selected = []
+    blocked = 0
+    for item in records:
+        if len(selected) == plan.sessions:
+            break
+        if item.due and slots[len(selected)] > max(item.due, plan.day):
+            blocked += 1
+            continue
+        selected.append(item)
     if len(proposal.sessions) != len(selected) or proposal.waiting != len(
         records
     ) - len(selected):
         raise ValueError("Invalid capacity")
     counts = Counter(s.day for s in proposal.sessions)
+    if any(counts[plan.day + timedelta(days=i)] > cap for i, cap in enumerate(limits)):
+        raise ValueError("Exceeded daily availability")
     if proposal.crowded != tuple(day for day, n in counts.items() if n > 1):
         raise ValueError("Incorrect conflict count")
     lines = []
@@ -148,6 +166,18 @@ def proposal_lines(plan: Objective, proposal: Proposal, records: tuple[Record, .
         lines.append(f"- {session.day} · {describe(item)}{overdue}")
     for day in proposal.crowded:
         lines.append(f"{counts[day]} sessions fall on {day}. Check your availability.")
+    if not plan.sessions:
+        lines.append("Keeping this time free as requested.")
+    if blocked:
+        subject = "1 item" if blocked == 1 else f"{blocked} items"
+        lines.append(
+            f"{subject} cannot fit before the deadline. Review the workload above."
+        )
     if proposal.waiting:
-        lines.append(f"{proposal.waiting} more items remain outside this plan.")
+        subject = (
+            "1 item remains"
+            if proposal.waiting == 1
+            else f"{proposal.waiting} items remain"
+        )
+        lines.append(f"{subject} outside this plan.")
     return lines
