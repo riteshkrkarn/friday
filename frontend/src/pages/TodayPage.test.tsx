@@ -422,7 +422,7 @@ function overview() {
       version: 0, learning: true, suggestions: true, deadlines: true, portfolio: true,
       routines: true, pause_reminders: false, horizon_days: 2, quiet_start: '', quiet_end: '',
     }, day: '2026-12-20',
-    suggestions: [] as unknown[], quiet: false, scheduler_running: false,
+    activity: [] as unknown[], suggestions: [] as unknown[], quiet: false, scheduler_running: false,
   };
 }
 
@@ -516,4 +516,23 @@ it('requires approval of an edited weekly schedule and can stop the confirmed ru
     { decision: 'reject', version: 'v2' },
   ]);
   expect(container.textContent).not.toContain('Approved · Monday');
+});
+
+
+it('distinguishes a stopped scheduler from earlier delivery outcomes', async () => {
+  mockRequests();
+  const base = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation(async (path, init) => path === '/v1/repetitions/assistance'
+    ? json({ ...overview(), activity: [
+      { day: '2026-12-12', rule_id: 'old', status: 'unconfirmed', delivered_via: [], unconfirmed: [] },
+      { day: '2026-12-12', rule_id: null, status: 'partial', delivered_via: ['web'], unconfirmed: ['email'] },
+    ] }) : base(path, init));
+  await mount();
+  expect(container.textContent).toContain('Scheduler stopped');
+  const history = container.querySelector('[aria-label="Scheduled reminder activity"]')!;
+  expect(history.textContent).toContain('Delivery unconfirmed');
+  expect(history.textContent).toContain('Partly delivered');
+  expect(history.textContent).toContain('Confirmed via web');
+  expect(history.textContent).toContain('Unconfirmed via email');
+  expect(history.textContent).not.toContain('Confirmed via email');
 });

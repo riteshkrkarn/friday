@@ -28,7 +28,16 @@ type Settings = Record<keyof typeof switches, boolean> & {
   horizon_days: number;
 };
 
+interface Attempt {
+  day: string;
+  rule_id: string | null;
+  status: 'delivered' | 'partial' | 'skipped' | 'unconfirmed';
+  delivered_via: string[];
+  unconfirmed: string[];
+}
+
 interface Overview {
+  activity: Attempt[];
   day: string;
   quiet: boolean;
   scheduler_running: boolean;
@@ -38,7 +47,7 @@ interface Overview {
 
 interface Props {
   items: readonly unknown[];
-  rules: readonly unknown[];
+  rules: readonly { id: string; pattern: string }[];
   review: (kind: Card['kind'], source: string) => void;
 }
 
@@ -58,7 +67,7 @@ export function AssistancePanel({ items, rules, review }: Props) {
         const response = await apiFetch(root + 'assistance');
         if (!response.ok) throw new Error();
         const result = await response.json();
-        if (!Array.isArray(result.suggestions) || !result.settings || !result.day) throw new Error();
+        if (!Array.isArray(result.activity) || !Array.isArray(result.suggestions) || !result.settings || !result.day) throw new Error();
         if (current === serial.current) setData(result);
       } catch {
         if (current === serial.current) setData(undefined);
@@ -168,6 +177,30 @@ export function AssistancePanel({ items, rules, review }: Props) {
               </div>
             </div>
           ))}
+          <details className="mt-3 text-[13px]">
+            <summary className="cursor-pointer">
+              Scheduled reminders · {!data.scheduler_running ? 'Scheduler stopped' :
+                data.settings.pause_reminders ? 'Paused' : data.quiet ? 'Quiet hours' : 'Scheduler running'}
+            </summary>
+            <p className="mt-2" style={{ color: 'var(--color-text-secondary)' }}>
+              {!data.scheduler_running && 'Approved reminders need a running scheduler. '}
+              {data.activity.length ? 'Recent scheduled attempts, newest first.' : 'No scheduled attempts recorded.'}
+            </p>
+            <ol aria-label="Scheduled reminder activity">
+              {data.activity.map(attempt => (
+                <li key={attempt.day + (attempt.rule_id ?? 'digest')} className="py-2">
+                  <strong>{attempt.day} · {attempt.rule_id ?
+                    rules.find(r => r.id === attempt.rule_id)?.pattern || 'Routine' : 'Daily digest'}</strong>
+                  <p>{({ delivered: 'Delivered', partial: 'Partly delivered', skipped: 'Skipped',
+                    unconfirmed: 'Delivery unconfirmed' })[attempt.status]}</p>
+                  {attempt.delivered_via.length > 0 && <p>Confirmed via {attempt.delivered_via.join(', ')}</p>}
+                  {attempt.unconfirmed.length > 0 && <p>Unconfirmed via {attempt.unconfirmed.join(', ')}</p>}
+                  {['partial', 'unconfirmed'].includes(attempt.status) &&
+                    <p>Check the destination before sending again.</p>}
+                </li>
+              ))}
+            </ol>
+          </details>
           <details className="mt-3 text-[13px]">
             <summary className="cursor-pointer">Assistance preferences</summary>
             <form aria-label="Assistance preferences" key={data.settings.version} className="mt-3 space-y-3"
