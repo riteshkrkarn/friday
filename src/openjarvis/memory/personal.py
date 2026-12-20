@@ -51,11 +51,18 @@ class PersonalMemory:
     """Short transactions allow capture workers and API readers to use separate connections."""
 
     def __init__(self, path: str | Path, owner: str = "local"):
+        from openjarvis.memory.search import INDEX, CloudVectors
+
+        self.embedder = CloudVectors()
         self.path = Path(path)
         self.scope = Scope(owner)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as db:
             db.executescript(_SCHEMA)
+            db.executescript(INDEX)
+            if db.execute("PRAGMA user_version").fetchone()[0] < 1:
+                db.execute("INSERT INTO personal_fts(personal_fts) VALUES ('rebuild')")
+                db.execute("PRAGMA user_version=1")
             db.execute("DELETE FROM memories WHERE expires <= ?", (time.time(),))
 
     @contextmanager
