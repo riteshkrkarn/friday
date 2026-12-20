@@ -940,9 +940,25 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
         from openjarvis.server.capabilities import capability_instructions, capability_snapshot
         from openjarvis.server.models import ChatMessage
 
-        capability_text = capability_instructions(
-            capability_snapshot(request.app, use_agent=use_server_agent)
+        from openjarvis.agents.context_sources import CAPABILITIES
+        from openjarvis.server.capabilities import describe_workflows
+
+        snapshot = capability_snapshot(
+            request.app, use_agent=use_server_agent,
+            use_personal_memory=request_body.use_personal_memory,
         )
+        if (snapshot["features"]["daily_chat"] and request_body.messages
+                and request_body.messages[-1].role == "user"
+                and CAPABILITIES.fullmatch(request_body.messages[-1].content)):
+            answer = describe_workflows(snapshot)
+            if request_body.stream:
+                return _stream_unavailable_action(model, answer)
+            return ChatCompletionResponse(
+                model=model,
+                choices=[Choice(message=ChoiceMessage(role="assistant", content=answer))],
+                usage=UsageInfo(),
+            )
+        capability_text = capability_instructions(snapshot)
         capability_text += personal_note
         if not use_server_agent and not any(m.role == "system" for m in request_body.messages):
             # Direct engine paths lack an agent to supply the identity.

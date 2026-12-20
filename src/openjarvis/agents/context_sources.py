@@ -37,12 +37,19 @@ _COMPARE = re.compile(
 )
 
 
+CAPABILITIES = re.compile(
+    r"\s*(?:friday,? )?(?:what can you do(?: for me)?|what are your (?:capabilities|features)"
+    r"|(?:show|list) (?:me )?(?:all )?your (?:capabilities|features)|show my friday setup)[.?!]*\s*",
+    re.I,
+)
+
+
 def needs_memory(text: str) -> bool:
     from openjarvis.agents.daily import reports_for
     from openjarvis.agents.daily_capture import CAPTURE
 
     return not (_GREETING.fullmatch(text) or LIST.fullmatch(text) or DUE.fullmatch(text)
-                or reports_for(text) or CAPTURE.fullmatch(text))
+                or reports_for(text) or CAPTURE.fullmatch(text) or CAPABILITIES.fullmatch(text))
 
 
 @dataclass(frozen=True)

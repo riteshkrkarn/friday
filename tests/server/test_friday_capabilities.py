@@ -36,7 +36,7 @@ def test_chat_receives_live_capabilities_and_identity(stream):
             "/v1/chat/completions",
             json={
                 "model": "test-model",
-                "messages": [{"role": "user", "content": "What can you do?"}],
+                "messages": [{"role": "user", "content": "How can you help with my internship?"}],
                 "stream": stream,
             },
         )
