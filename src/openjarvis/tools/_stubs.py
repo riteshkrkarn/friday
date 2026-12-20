@@ -327,7 +327,24 @@ class ToolExecutor:
                 except Exception:
                     logger.debug("Tool progress callback failed", exc_info=True)
 
-        report("tool_call_start", {"id": call_id, "tool": tool_call.name})
+        start = {"id": call_id, "tool": tool_call.name}
+        if callback and tool_call.name == "item_store":
+            from openjarvis.tools.daily import DAILY_ACTIONS
+            from openjarvis.tools.item_tools import ItemStoreTool
+
+            if type(self._tools.get("item_store")) is ItemStoreTool:
+                try:
+                    args = json.loads(tool_call.arguments)
+                except (TypeError, ValueError):
+                    args = {}
+                action = args.get("action") if isinstance(args, dict) else None
+                # Emit only a known operation. Never stream titles or arguments.
+                if isinstance(action, str) and action in {
+                    "add", "get", "list", "update", "delete",
+                    "pending_updates", "upcoming", *DAILY_ACTIONS,
+                }:
+                    start["operation"] = action
+        report("tool_call_start", start)
         started = time.perf_counter()
         result = (self._execute(tool_call, cache_only=True) if cache_only
                   else self._execute_deduplicated(tool_call))
