@@ -151,3 +151,27 @@ def test_cloud_agent_can_save_a_task_after_reading_a_link(tmp_path, monkeypatch)
         )}])
         items = client.get("/v1/items").json()["items"]
     assert len(items) == 1 and items[0]["title"].lower() == "register for workshop"
+
+
+def test_cloud_agent_can_follow_up_after_link_and_task(tmp_path, monkeypatch):
+    model = os.getenv("FRIDAY_TEST_MODEL", "groq/openai/gpt-oss-20b")
+    path = str(tmp_path / "items.db")
+    monkeypatch.setattr(item_routes, "_open_store", lambda: ItemStore(path))
+    monkeypatch.setattr(WebSearchTool, "execute", lambda *args, **kwargs: ToolResult(
+        tool_name="web_search", content="Synthetic event: a free student workshop.",
+    ))
+    config = JarvisConfig()
+    config.capture.enabled = config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    engine = CloudEngine()
+    agent = NativeOpenHandsAgent(engine, model, tools=[WebSearchTool(), ItemStoreTool(path)])
+    first = {"role": "user", "content": (
+        "Read https://example.com/workshop and create a task called Register for workshop."
+    )}
+    with TestClient(create_app(engine, model, agent=agent, config=config)) as client:
+        answer = _chat(client, model, [first])
+        _chat(client, model, [first, {"role": "assistant", "content": answer},
+                              {"role": "user", "content": "Mark that task done."}])
+        items = client.get("/v1/items").json()["items"]
+    assert len(items) == 1 and items[0]["title"].lower() == "register for workshop"
+    assert items[0]["status"] == "done"
