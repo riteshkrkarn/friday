@@ -26,7 +26,7 @@ Friday is a prototype under active development. Its model inference is cloud-fir
 ## Current Architecture
 
 - **Inference Layer (Cloud-First, Free Tier):**
-  - **NVIDIA NIM** (`nvidia/nemotron-3-ultra-550b-a55b`, `minimaxai/minimax-m3.1-flash`, `nvidia/nemotron-3.5-super-vl-120b-a12b`, `meta/muse-glimmer-30b`, `nvidia/nemotron-3.5-bolt-e4b`)
+  - **NVIDIA NIM** defaults to `nvidia/nemotron-3.5-super-vl-120b-a12b`. The automatic fallback list also includes `nvidia/nemotron-3.5-lightning-30b-a3b`. Other models can be selected manually when available.
   - **Groq** (`groq/openai/gpt-oss-120b`, `groq/qwen/qwen3.8-27b`, `groq/openai/gpt-oss-20b`, `groq/allam-2-7b`)
   - Swappable multi-engine router (`multi`) with automatic `.env` credential loading (`NIM_API_KEY`, `GROQ_API_KEY`).
 - **Backend Server (`src/openjarvis/server`):**
@@ -54,7 +54,7 @@ uv run --extra server friday serve
 This selects Friday's checked-in configuration for the current PowerShell session. Omit the environment variable to use your existing OpenJarvis configuration instead.
 By default, the API server starts on `http://127.0.0.1:8005` with live request and engine telemetry logs. The active configuration or `--port` can override this.
 
-The checked-in configuration allows streamed agent requests up to 300 seconds. Change `agent_stream_timeout_seconds` under `[server]` in the configuration you use and restart the backend to adjust it. Other configurations default to 120 seconds. The value must be a positive finite number. This controls the total agent-stream deadline; individual tools and providers can have shorter limits.
+The checked-in configuration allows up to 300 seconds for both streamed and non-streamed agent requests. To adjust the overall deadline, change `agent_stream_timeout_seconds` under `[server]` in your active configuration and restart the backend. The default is 120 seconds. The value must be a positive finite number. Individual tools and providers can have shorter limits.
 
 The desktop app also defaults to port 8005. If that port is occupied, set `FRIDAY_API_PORT` to an unused port before starting the app; its desktop-managed backend will use the same port. If connecting to a separately started backend, start it on that port as well. The value must be between 1 and 65535.
 
@@ -99,7 +99,7 @@ cd frontend; npm test
 
 The features below have implementations and tests, but the full product still needs end-to-end validation with live cloud providers and the packaged desktop application. Availability depends on configuration; see [AGENT_ROADMAP.md](AGENT_ROADMAP.md) for the eight-phase assistant roadmap, [PLAN.md](PLAN.md) for the original product scope, and [JOURNEY.md](JOURNEY.md) for progress and changes in direction.
 
-Phases 1 and 2 established cloud-error handling and Friday's identity and capability awareness. Phase 3's reliable-action prototype milestone is complete for the documented chat and item paths, with automated API checks and limited live-cloud and web validation. Broader intent verification, other action paths, visible progress and installed-desktop validation remain open. See the roadmap for the scope and remaining work; Phase 4 focuses on context and multi-step reasoning.
+Phases 1 and 2 established cloud-error handling and Friday's identity and capability awareness. Phases 3 and 4 reached their prototype milestones for native agent chat and personal items. Friday can keep track of a request across tool calls, verify common item changes and reuse eligible research on retry. [Phase 5](CONTEXT_AND_MEMORY.md) will add searchable long-term personal memory. Broader integration coverage, visible progress and installed-desktop validation remain open.
 
 ### Agent reliability
 
@@ -109,11 +109,13 @@ Phases 1 and 2 established cloud-error handling and Friday's identity and capabi
 - Clear item-change or reminder commands in ordinary tool-less chat receive an unavailable message. Common generic completion replies are checked against reported item writes and reminder support.
 - A saved item is not treated as proof that a separate reminder was scheduled. The current guard conservatively treats common reminder-scheduling claims as unverified in agent-backed chat.
 - Repeated identical item creations in a single agent run are deduplicated. The Today form and item API also support retry-safe item creation with an idempotency key.
-- Agent-backed chat API callers can reuse a `request_id` when retrying the same request to deduplicate identical item-creation calls across requests. For creations tracked with the current key format, changed details at the same position are rejected, and later attempts cannot add new item creations after one has been recorded. The chat interface offers an explicit retry after an interrupted or uncertain request and preserves its original identity and input within the browser session. Use a new ID for a new request.
+- For an interrupted request, use **Retry request** in the same conversation. The client stores the original messages and identity locally for up to 24 hours, with session storage as a fallback. The retry can use the currently selected model. Eligible web findings and item receipts can survive a backend restart.
+- API callers should resend the original messages with the same `request_id` and `conversation_id`. Use a new request ID for new work. A changed creation at the same position is rejected. A retry cannot add new creations after one has already been recorded.
 - On keyed agent-chat retries, selected built-in read-only tools and protected item creation can run; other action tools are blocked when their previous outcomes cannot be verified. If no action was recorded, a replacement attempt can proceed. Review what happened before submitting a new request for unfinished actions.
 - When multiple saved items have the same title, agent-backed chat asks for an item ID before updating or deleting one.
 - When a request contains exactly one item-shaped ID, item updates and deletions are rejected if the agent selects a different ID.
-- Requests with multiple IDs or multiple quoted saved item titles require clarification. Common explicit negations of item creation, update and deletion are also checked before the item tool runs.
+- Explicit group commands can change multiple tasks by ID or title. Friday checks the requested outcome against store results and reports partial completion. Ambiguous targets need clarification. The item tool also checks common explicit negations before writing.
+- For a request such as “Read these two links and create a task”, a failed page read stops the dependent change. A retry can pick up missing pages. Recognized requests to read or compare sources alone cannot write to your items.
 - Chat warns when an interrupted or failed request may have already started an action. Cancellation prevents queued tools from starting, but an action already running can still finish.
 - Text-capture API callers can reuse an `Idempotency-Key`; redelivered capture messages with stable channel, conversation and message IDs reuse the original item. Older browser-only items also use a stable recovery key.
 

@@ -2,7 +2,7 @@
 
 **Design direction for Phases IV and V · 14 December 2026**
 
-Friday should understand a follow-up in the current conversation and find the right detail from a year ago without sending a year of history to a cloud model. Phase IV builds the part that decides what a request needs. Phase V builds the personal history it can search. The [agent roadmap](AGENT_ROADMAP.md) tracks implementation. The behavior below is planned unless identified as existing.
+Friday should understand a follow-up in the current conversation and find the right detail from a year ago without sending a year of history to a cloud model. Phase IV delivered working context and recovery for native agent chat. Phase V will build the personal history it can search. The [agent roadmap](AGENT_ROADMAP.md) tracks implementation. The memory layers and longer-term examples below describe the design direction.
 
 ## A conversation that should work
 
@@ -24,9 +24,9 @@ Categories help narrow a search. A single record can belong to several categorie
 
 - The [item store](src/openjarvis/tools/item_store.py) indexes type, status and due date. It remains the authority for saved items. A conversation summary should never override a current task status.
 - [SQLite document retrieval](src/openjarvis/tools/storage/sqlite.py) supports full-text search with BM25 ranking. [Connector search](src/openjarvis/connectors/hybrid_search.py) combines text and vector results, but its vector path currently compares every embedding that passes the filters.
-- The [sample configuration](configs/openjarvis/config.toml) disables automatic context injection. When enabled with the memory service, [chat](src/openjarvis/server/routes.py) requests the fact list and [context selection](src/openjarvis/tools/storage/context.py) favors recent trusted facts within a budget. The [default settings](src/openjarvis/core/config.py) cap stored facts at 1,000, with the oldest evicted. This can lose a long-standing preference.
-- The [chat composer](frontend/src/components/Chat/InputArea.tsx) builds requests from the current conversation. A protected retry can recover eligible, bounded web findings and confirmed item-action receipts for 24 hours, even after a server restart or model change. Other workflow steps and uncertain actions still require reconciliation; see the [roadmap](AGENT_ROADMAP.md) for the limits.
-- The native agent can search bounded excerpts of earlier messages within the current request. Under prompt pressure it can shorten selected older user messages for clearly informational requests, with writes blocked during that run. It does not yet maintain a general conversation state or searchable long-term personal memory.
+- The [sample configuration](configs/openjarvis/config.toml) disables automatic context injection. With the memory service enabled, native chat skips simple greetings and direct lists. For other requests [context selection](src/openjarvis/tools/storage/context.py) ranks matching trusted facts and uses recency to break ties. This still reads the fact list. The [default settings](src/openjarvis/core/config.py) cap stored facts at 1,000, with the oldest evicted. Indexed personal retrieval and preference retention belong to Phase V.
+- The [chat composer](frontend/src/components/Chat/InputArea.tsx) builds requests from the current conversation. A protected retry can recover eligible web findings and confirmed item-action receipts across a backend restart or model change. The original messages are stored on the client for up to 24 hours while the retry is pending.
+- The native agent reconstructs [working context](src/openjarvis/agents/working_context.py) from the supplied turns. It tracks the objective, corrections, constraints, visible item IDs and last question. When the prompt grows, it can shorten tool output and assistant text, retrieve bounded excerpts from the original messages and shorten selected older user turns for informational requests. Shortened user history disables writes for that run. This works within the supplied conversation.
 
 ## Six kinds of memory
 
@@ -49,6 +49,8 @@ The layers describe how Friday uses information. They can share storage.
 4. **Build a bounded prompt.** Reserve room for instructions, the objective, tool results and a reply. Keep recent relevant turns, compress older material and retain references to the originals. Preserve exact IDs, dates, corrections and prohibitions. Treat retrieved documents as evidence. They cannot grant permission or change instructions.
 5. **Plan, execute and verify.** For dependent steps, verify each result against the requested outcome before continuing. Report completed, failed and uncertain steps separately. Keep simple requests lightweight.
 
+The examples below span both phases. Historical summaries, broad semantic recall and finding an old workflow by description are future work. Today, use **Retry request** for the interrupted conversation. For an ambiguous weekday, Friday asks for an exact date.
+
 | Request | First lookup | When to widen the search |
 | --- | --- | --- |
 | “Hello” | No personal history | No lookup needed |
@@ -60,11 +62,11 @@ The layers describe how Friday uses information. They can share storage.
 
 ### Recovering a long request
 
-The reported website research request had mixed tool results before timing out. The streamed agent path has a configurable overall deadline, with a 120-second default and 300 seconds in the checked-in Friday configuration. The cause of that incident is unknown. Tool-step logs now record elapsed time and a coarse outcome without arguments or result text; they do not identify every provider or network failure.
+The original website research request had mixed tool results before timing out. Its exact cause is unknown. Both chat modes share a configurable overall agent deadline, with a 120-second default and 300 seconds in the checked-in Friday configuration. Tool-step logs record elapsed time and a coarse outcome without arguments or result text.
 
-The current checkpoint stores eligible web results and minimal confirmed item-action receipts, plus safe descriptions of failed web lookups. New frontend retries are scoped to the conversation and request and expire after 24 hours; legacy request-only clients retain their earlier behavior. Conversation IDs are not authentication. Broader checkpointing of objectives and other workflow steps remains planned. Keep only the information needed to resume, exclude credentials and hidden model reasoning, and respect cancellation.
+The client resubmits the same messages and request identity. API callers should supply the same conversation and request IDs too. The [local store](src/openjarvis/tools/item_store.py) associates a fingerprint with bounded tool outcomes, eligible web results, safe lookup descriptions and confirmed item receipts. A step starts with an unknown outcome. Only the active attempt can update it. Recovery data expires after 24 hours and is cleaned up on later writes. Action identity protections have separate retention. Legacy clients may use request-only scope. A conversation ID cannot authenticate a caller.
 
-If two sites succeeded and a third timed out, show the two sourced findings and offer to resume the missing work. Reuse results while they are valid. Apply bounded retries with backoff to transient failures and use a compatible, permitted fallback provider where appropriate. Reconcile uncertain writes before any replay. A model switch must preserve the objective, permissions and completed work.
+If two pages succeeded and a third timed out, Friday can show excerpts from the two successful pages and stop a dependent save. On explicit retry it checks current tool access, reuses eligible findings and fetches the missing page. Time-sensitive requests must still match their original time context. Sensitive-data detection is best effort. A configured fallback receives the conversation and evidence needed for the step. Hidden reasoning is excluded from the checkpoint. If an external action may already have happened, Friday asks the user to check the service before starting another request.
 
 ## Phase V — build searchable personal history
 
@@ -88,7 +90,7 @@ For each record, store its source, creation and event times, validity period, re
 
 ## How we will know it works
 
-- **Phase IV** should pass multi-turn tests for a title-only capture, a missing deadline, conflicting task names, a link that interrupts a request and an explicit correction after context compression. Interrupt a mixed-success website search, restart the server and resume with a compatible provider. Verify that valid results survive and no uncertain action is repeated.
+- **Phase IV** passed the [multi-turn cloud checks](tests/server/test_phase3_live_cloud.py) and [isolated restart tests](tests/server/test_research_checkpoint.py). These include capture, conflicting task names, a link followed by an action, correction after compression and a mixed research workflow interrupted by a timeout. The [workflow tests](tests/server/test_phase4_workflow.py) also verify that an uncertain external action is held for reconciliation.
 - **Phase V** should use synthetic histories spanning two weeks, six months and one year. Include repeated names, paraphrases, changing preferences, deleted facts, unrelated projects and questions with no recorded answer. Test a provider switch and an embedding outage. Verify the evidence retrieved as well as the final answer.
 - **Measure cost and quality together.** Record correct evidence among the top results, answer accuracy, stale or unauthorized disclosures, correct abstentions, median and 95th-percentile search latency, input tokens and provider calls per request. Treat unauthorized disclosure and resurfacing deleted memories as failures.
 - **Tune against measurements.** Start experiments with 30–50 candidates and 5–10 useful memories at most when relevant, subject to the prompt budget. Return zero if nothing qualifies. These are starting values. Evaluate an approximate vector index such as HNSW if measured latency warrants the trade-off in recall.

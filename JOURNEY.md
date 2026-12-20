@@ -110,4 +110,14 @@ Two experiences shaped the next plan. Friday saved a task from a title alone, ra
 
 Daily use also raises a longer-term question. How can Friday remember a useful detail from last year without searching every conversation for each reply? We considered a growing tree of categories. A hackathon conversation can connect a person, a project and a commitment, so we will use categories as search hints, link related records and organize summaries by time.
 
-The [context and memory plan](CONTEXT_AND_MEMORY.md) pairs Phase IV’s conversation context and recovery with Phase V’s searchable personal history. The design keeps local data independent of the cloud provider and gives the user control over what Friday remembers and shares. Both phases remain planned.
+The [context and memory plan](CONTEXT_AND_MEMORY.md) pairs Phase IV’s conversation context and recovery with Phase V’s searchable personal history. The design keeps local data independent of the cloud provider and gives the user control over what Friday remembers and shares.
+
+### Phase IV — keeping a request on track
+
+We kept quick capture simple. Friday can save “Test Alpha” and then offer a deadline or notes. When the choice matters, such as which of two tasks to change, Friday can ask first. The native agent now keeps references to the goal, corrections and open questions as older messages are shortened. It checks common changes against the local item store before reporting success.
+
+The website timeout became a recovery test. We interrupted a request after a mix of successful and failed calls, restarted the backend and retried with another model. The retry reused eligible results and avoided a duplicate task. We also tested the reverse order. If a save depends on reading two links, a failed page stops the save until it can be checked. Uncertain external actions still need reconciliation.
+
+Live verification exposed another failure. NVIDIA returned a bad-request status for a degraded deployment. Friday now recognizes that specific response and can try the next configured model. We verified the switch from Nemotron Ultra to Super on the live service. The shipped configuration now starts with Super. We removed the unavailable Muse Glimmer deployment and left slower models out of automatic selection after repeated timeouts. The source of the earlier website timeout is still unknown.
+
+This completes the [Phase IV prototype milestone](AGENT_ROADMAP.md) for native agent chat. The next challenge is retrieving older personal information with clear sources and controls for correction and deletion.
