@@ -7,7 +7,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from openjarvis.agents.native_openhands import NativeOpenHandsAgent
-from openjarvis.core.config import JarvisConfig
+from openjarvis.core.config import JarvisConfig, MemoryFilesConfig, SystemPromptConfig
+from openjarvis.prompt.builder import SystemPromptBuilder
 from openjarvis.server.app import create_app
 from openjarvis.tools.item_store import ItemStore
 from openjarvis.tools.item_tools import ItemStoreTool
@@ -119,3 +120,36 @@ def test_lookup_with_instructions_uses_model(tmp_path, prior):
         })
     assert response.status_code == 200
     engine.generate.assert_called_once()
+
+
+@pytest.mark.parametrize("customization", ["none", "prefix", "persona", "template"])
+def test_server_prompt_builder_allows_only_default_direct_lookup(tmp_path, customization):
+    path = str(tmp_path / "items.db")
+    with ItemStore(path) as store:
+        store.add_item("Open task", "task")
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.return_value = {"content": "Model answer", "usage": {}}
+    config = JarvisConfig()
+    config.capture.enabled = config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    soul_path = tmp_path / "soul.md"
+    if customization == "persona":
+        soul_path.write_text("Answer in French", encoding="utf-8")
+    builder = SystemPromptBuilder(
+        agent_template="Answer in French" if customization == "template" else config.agent.default_system_prompt,
+        memory_files_config=MemoryFilesConfig(soul_path=str(soul_path), memory_path="", user_path=""),
+        system_prompt_config=SystemPromptConfig(prefix="Answer in French" if customization == "prefix" else ""),
+    )
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(path)], prompt_builder=builder)
+    with TestClient(create_app(engine, "test-model", agent=agent, config=config)) as client:
+        response = client.post("/v1/chat/completions", json={
+            "model": "test-model", "messages": [{"role": "user", "content": "List my open tasks"}],
+        })
+    assert response.status_code == 200
+    if customization != "none":
+        engine.generate.assert_called_once()
+        assert "Model answer" in response.text
+    else:
+        engine.generate.assert_not_called()
+        assert "Open task" in response.text

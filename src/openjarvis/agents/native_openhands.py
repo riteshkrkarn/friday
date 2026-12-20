@@ -66,6 +66,29 @@ class NativeOpenHandsAgent(ToolUsingAgent):
     _default_max_tokens = 2048
     _default_max_turns = 3
 
+    def _can_direct_lookup(self) -> bool:
+        """Permit formatting locally only when no custom prompt needs interpretation."""
+        if self._prompt_builder is None:
+            return True
+        from openjarvis.core.config import AgentConfig
+        from openjarvis.prompt.builder import SystemPromptBuilder
+
+        builder = self._prompt_builder
+        if type(builder) is not SystemPromptBuilder:
+            return False
+        try:
+            if builder.persona_sections():
+                return False
+            allowed_template = AgentConfig().default_system_prompt
+            return all(
+                section.name == "current_time" or
+                (section.name == "agent_template" and section.content == allowed_template)
+                for section in builder.sections()
+            )
+        except Exception:
+            logging.getLogger(__name__).debug("Could not inspect the prompt builder", exc_info=True)
+            return False
+
     def __init__(
         self,
         engine: InferenceEngine,
@@ -391,7 +414,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             input, re.IGNORECASE,
         )
         if (context and context.metadata.get("direct_lookup_allowed")
-                and self._prompt_builder is None
+                and self._can_direct_lookup()
                 and not load_system_prompt_override("native_openhands") and due_lookup):
             from openjarvis.prompt.time_context import resolve_timezone
             from openjarvis.tools.item_tools import ItemStoreTool
@@ -444,7 +467,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             input, re.IGNORECASE,
         )
         if (context and context.metadata.get("direct_lookup_allowed")
-                and self._prompt_builder is None
+                and self._can_direct_lookup()
                 and not load_system_prompt_override("native_openhands")
                 and lookup and not (lookup.group("prefix") and lookup.group("suffix"))):
             from openjarvis.tools.item_tools import ItemStoreTool
