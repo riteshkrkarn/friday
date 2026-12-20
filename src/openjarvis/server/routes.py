@@ -381,9 +381,9 @@ def _exact_history_value(result, input_text: str) -> str | None:
     return None
 
 
-def _check_item_outcome(intent, results) -> str | None:
+def _report_item_outcome(intent, results) -> str:
     """Reconcile the command with store results regardless of the model's phrasing."""
-    confirmed = set()
+    confirmed = {}
     for result in results:
         meta = result.metadata
         if (not result.success or result.tool_name != "item_store" or meta.get("outcome_unknown")
@@ -402,13 +402,23 @@ def _check_item_outcome(intent, results) -> str | None:
                     continue
                 item_id, title, kind = data["id"], data["title"], data["item_type"]
             target = intent.match(item_id, title, kind)
-            if target:
-                confirmed.add(target)
+            if target and re.fullmatch(r"[a-f0-9]{12}", item_id, re.I):
+                # Keep titles as literal text even if they contain Markdown or newlines.
+                label = re.sub(r"[\x00-\x1f\x7f`]", " ", title)[:150].strip()
+                confirmed[target] = f"`{label}` (`{item_id}`)"
         except (TypeError, ValueError, KeyError, AttributeError):
             continue
     expected = {target.casefold() for target in intent.targets}
-    if confirmed == expected:
-        return None
+    if confirmed.keys() == expected:
+        items = ", ".join(confirmed.values())
+        if intent.action == "delete":
+            noun = intent.kind or "item"
+            if len(confirmed) > 1:
+                noun += "s"
+            return f"I deleted your {noun} {items}."
+        if intent.due:
+            return f"Set the due date for {items} to {intent.due}."
+        return f"Marked {items} as {intent.status.replace('_', ' ')}."
     if len(expected) > 1:
         return (f"I could confirm {len(confirmed)} of {len(expected)} requested task changes. "
                 "Please check the remaining items." + _current_action_summary(results))
@@ -447,10 +457,7 @@ def _verified_agent_content(result, input_text: str = "", *, intent=None, unreso
         return message + "\n\nCheck completed actions before continuing."
     if not failures:
         if intent and not intent.question:
-            mismatch = _check_item_outcome(intent, result.tool_results)
-            if mismatch:
-                return mismatch
-            return result.content or _current_action_summary(result.tool_results)
+            return _report_item_outcome(intent, result.tool_results)
         from openjarvis.tools.item_tools import (
             explicit_multi_named_tasks, explicit_multi_task_request, explicit_single_task_status,
             explicit_title_only_task,

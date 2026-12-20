@@ -21,8 +21,8 @@ def chat(tmp_path):
     with ItemStore(path) as store, TestClient(create_app(engine, "test-model", agent=agent, config=config)) as client:
         a, b = [store.add_item(name, "task") for name in ("Alpha", "Beta")]
 
-        def send(text, *calls, prior=None):
-            responses = [{"content": "Consider it handled!", "usage": {}}]
+        def send(text, *calls, prior=None, reply="Consider it handled!"):
+            responses = [{"content": reply, "usage": {}}]
             if calls:
                 responses.insert(0, {"content": "", "usage": {}, "tool_calls": [
                     {"id": str(i), "name": "item_store", "arguments": json.dumps(params)}
@@ -73,6 +73,17 @@ def test_unquoted_group_verifies_partial_results_without_recognizing_reply(chat)
     assert "confirm 1 of 2" in output and b.id in output
     assert "could not confirm" in send("Reopen task Beta")
     assert store.get_item(a.id).status == "open"
+
+
+def test_verified_updates_do_not_repeat_unrelated_model_claims(chat):
+    send, store, a, b, _ = chat
+    answer = send("Mark task Alpha done", {"action": "update", "id": a.id, "status": "done"},
+                  reply="Deleted both tasks and sent the email.")
+    assert a.id in answer and "Alpha" in answer and "done" in answer
+    assert "Deleted" not in answer and "email" not in answer and b.id not in answer
+    assert store.get_item(b.id).status == "open"
+    answer = send("Delete task Beta", {"action": "delete", "id": b.id}, reply="Marked it done.")
+    assert b.id in answer and "deleted" in answer and "Beta" in answer
 
 
 @pytest.mark.parametrize("request_text", [
