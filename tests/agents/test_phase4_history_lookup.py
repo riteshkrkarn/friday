@@ -111,9 +111,13 @@ def test_history_tool_excludes_system_messages_and_rejects_invalid_ranges():
     clipped = tool.execute(message_index=2, max_chars=4000)
     assert clipped.success and len(clipped.content) < 2200
     assert "No matching text" in tool.execute(message_index=2, query="not present").content
+    found_anywhere = tool.execute(message_index=0, query="middle-729", max_chars=150)
+    assert found_anywhere.success and "message 2" in found_anywhere.content
+    assert "MIDDLE-729" in found_anywhere.content and "Private system instruction" not in found_anywhere.content
     for params in ({"message_index": 3}, {"message_index": 1, "offset": -1},
                    {"message_index": 1, "max_chars": 0}, {"message_index": True},
-                   {"message_index": 1, "query": "x" * 201}):
+                   {"message_index": 1, "query": "x" * 201}, {"message_index": 0},
+                   {"message_index": 0, "query": "result", "offset": 1}):
         assert not tool.execute(**params).success
 
 
