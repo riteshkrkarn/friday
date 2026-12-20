@@ -79,17 +79,20 @@ async def decide_learned_rule(request: Request, rule_id: str, body: DecideRuleRe
     """Accept, change, or reject a proposed rule (required before acting)."""
     try:
         with open_store(request, _open_store) as store:
+            version = body.version
             previous = store.get_rule(rule_id)
             if previous and previous.supports_reminder():
-                if previous.decided_at and body.version is None:
-                    raise IdempotencyConflict("Review the latest decision first")
+                # A legacy caller may only decide an untouched proposal.
+                # Compare that original version inside the write transaction.
+                if version is None:
+                    version = previous.created_at
                 if body.updated_prompt is not None:
                     raise ValueError("Only the reminder time and weekday can change")
             rule = store.decide_rule(
                 rule_id,
                 body.decision,
                 updated_prompt=body.updated_prompt,
-                version=body.version,
+                version=version,
                 updated_schedule=body.updated_schedule,
             )
             if rule is None:

@@ -76,3 +76,26 @@ def test_schedule_api_conflict_and_reject(tmp_path):
         ).is_success
         assert c.post(url, json=patch).status_code == 409
         assert c.post(url, json={"decision": "accept"}).status_code == 409
+
+
+def test_legacy_accept_cannot_race_a_rejection(tmp_path, monkeypatch):
+    from openjarvis.learning.repetition import RepetitionStore
+
+    path = tmp_path / "race.db"
+    with TestClient(friday(path)[0]) as c:
+        for _ in range(3):
+            c.post(
+                "/v1/items", json={"title": "Lab", "item_type": "task"}
+            ).raise_for_status()
+        (rule,) = c.get(ROOT + "/rules").json()["rules"]
+        url = ROOT + "/rules/" + rule["id"] + "/decide"
+        original = RepetitionStore.decide_rule
+
+        def interleave(store, rule_id, decision, **kwargs):
+            with RepetitionStore(str(path)) as other:
+                original(other, rule_id, "reject")
+            return original(store, rule_id, decision, **kwargs)
+
+        monkeypatch.setattr(RepetitionStore, "decide_rule", interleave)
+        assert c.post(url, json={"decision": "accept"}).status_code == 409
+        assert c.get(ROOT + "/rules").json()["rules"][0]["status"] == "rejected"
