@@ -929,6 +929,14 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
     # worker thread so a slow/wedged non-streaming request can't stall the
     # event loop and every other concurrent request with it.
     if use_server_agent:
+        completed_research = []
+
+        def collect_research(result) -> None:
+            if (result.success and result.content and result.metadata.get("_verified_web_source")
+                    and not result.metadata.get("outcome_unknown")
+                    and not result.metadata.get("injection_flagged") and len(completed_research) < 2):
+                completed_research.append(result)
+
         try:
             response = await asyncio.to_thread(
                 _handle_agent,
@@ -938,11 +946,16 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                 complexity_info,
                 trace_store=getattr(request.app.state, "trace_store", None),
                 bus=getattr(request.app.state, "bus", None),
+                research_callback=collect_research,
                 direct_lookup_allowed=direct_lookup_allowed,
                 configured_timezone=getattr(getattr(config, "system_prompt", None), "timezone", ""),
             )
         except Exception as exc:
-            raise HTTPException(status_code=500, detail=_agent_error_message(exc)) from exc
+            detail = _agent_error_message(exc)
+            excerpts = _research_excerpts(completed_research)
+            if excerpts:
+                detail += "\n\nExcerpts from completed web lookups (unverified source content):\n\n" + excerpts
+            raise HTTPException(status_code=500, detail=detail) from exc
     else:
         bus = getattr(request.app.state, "bus", None)
         response = await asyncio.to_thread(

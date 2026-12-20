@@ -640,3 +640,26 @@ def test_provider_failure_shows_completed_research_without_leaking_flagged_sourc
         response = client.post("/v1/chat/completions", json=request)
         assert '"reason":"error"' in response.text
         assert "Synthetic public finding" not in response.text
+
+
+def test_nonstream_provider_failure_returns_eligible_partial_research(tmp_path, monkeypatch):
+    path = str(tmp_path / "items.db")
+    result = ToolResult(tool_name="web_search", content="Synthetic public finding")
+    monkeypatch.setattr(WebSearchTool, "execute", lambda *args, **kwargs: result)
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.side_effect = RuntimeError("secret provider failure")
+    request = {"model": "test-model", "stream": False, "request_id": "failed-provider",
+               "messages": [{"role": "user", "content": "Read https://example.com/event"}]}
+    with TestClient(_app(path, engine, 5)) as client:
+        response = client.post("/v1/chat/completions", json=request)
+        assert response.status_code == 500
+        assert "Synthetic public finding" in response.json()["detail"]
+        assert "unverified source content" in response.json()["detail"]
+        assert "secret provider failure" not in response.text
+
+        result.metadata["injection_flagged"] = "high"
+        request["request_id"] = "flagged-provider"
+        response = client.post("/v1/chat/completions", json=request)
+        assert response.status_code == 500
+        assert "Synthetic public finding" not in response.text
