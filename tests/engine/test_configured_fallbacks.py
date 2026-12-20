@@ -247,6 +247,41 @@ async def test_nim_stream_errors_route_to_fallback_only_when_retryable(
         primary.close()
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["generate", "stream", "stream_full"])
+@pytest.mark.parametrize("status,detail,available", [
+    (400, "Function id '12345678-1234-1234-1234-123456789abc': DEGRADED function cannot be invoked", False),
+    (410, "This model has been retired", False),
+    (400, "Bad parameter in prompt: DEGRADED function cannot be invoked", True),
+])
+async def test_nim_unavailable_deployments_only(respx_mock, monkeypatch, method, status, detail, available):
+    respx_mock.post("https://nim.test/v1/chat/completions").mock(
+        return_value=httpx.Response(status, json={"detail": detail})
+    )
+    primary = NIMEngine(host="https://nim.test")
+    monkeypatch.setattr(primary, "list_models", lambda: ["nim-model"])
+    fallback = FakeEngine("groq/model")
+    router = MultiEngine([("nim", primary), ("cloud", fallback)],
+                         fallbacks=[("nim-model", "nim"), ("groq/model", "cloud")])
+
+    async def run():
+        if method == "generate":
+            return router.generate([], model="nim-model")["content"]
+        chunks = [chunk async for chunk in getattr(router, method)([], model="nim-model")]
+        return chunks[0] if method == "stream" else chunks[0].content
+
+    try:
+        if available:
+            with pytest.raises(httpx.HTTPStatusError):
+                await run()
+            assert not fallback.calls
+        else:
+            assert await run() == "fallback answer"
+            assert fallback.calls == ["groq/model"]
+    finally:
+        primary.close()
+
+
 def test_chat_api_reports_fallback_model_in_stream(engines):
     router, _, _ = engines
     app = create_app(router, "nim-model")

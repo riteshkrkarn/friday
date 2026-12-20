@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import time
 from collections.abc import AsyncIterator, Sequence
 from typing import Any, Dict, List
@@ -24,6 +25,28 @@ from openjarvis.engine._base import (
 from openjarvis.engine._stubs import StreamChunk
 
 logger = logging.getLogger(__name__)
+
+
+def _model_unavailable(response: httpx.Response) -> bool:
+    """NIM reports degraded deployments as 400, alongside genuine request errors."""
+    if response.status_code in (410, 502, 503, 504):
+        return True
+    if response.status_code != 400:
+        return False
+    try:
+        detail = response.json().get("detail")
+    except (ValueError, AttributeError, httpx.ResponseNotRead):
+        return False
+    return isinstance(detail, str) and bool(re.fullmatch(
+        r"Function id '[0-9a-fA-F-]{36}': DEGRADED function cannot be invoked", detail.strip(),
+    ))
+
+
+async def _check_stream_response(response: httpx.Response) -> None:
+    if response.status_code == 400:
+        # Read the error before the streaming context closes the connection.
+        await response.aread()
+    response.raise_for_status()
 
 
 def _host_is_local(host: str) -> bool:
@@ -102,8 +125,8 @@ class NIMEngine(InferenceEngine):
             url = f"{self._api_prefix}/chat/completions"
             resp = self._client.post(url, json=payload, headers=self._get_headers())
             elapsed = time.time() - t0
-            logger.info("[NIM] Response %d OK for model=%s in %.2fs", resp.status_code, model, elapsed)
             resp.raise_for_status()
+            logger.info("[NIM] Response %d OK for model=%s in %.2fs", resp.status_code, model, elapsed)
         except (httpx.ConnectError, httpx.TimeoutException) as exc:
             elapsed = time.time() - t0
             logger.error("[NIM] Connection/Timeout error for model=%s after %.2fs: %s", model, elapsed, exc)
@@ -112,8 +135,8 @@ class NIMEngine(InferenceEngine):
             ) from exc
         except httpx.HTTPStatusError as exc:
             elapsed = time.time() - t0
-            logger.error("[NIM] HTTP error %s for model=%s after %.2fs: %s", exc.response.status_code, model, elapsed, exc.response.text[:200])
-            if exc.response.status_code in (502, 503, 504):
+            logger.error("[NIM] HTTP error %s for model=%s after %.2fs", exc.response.status_code, model, elapsed)
+            if _model_unavailable(exc.response):
                 raise EngineConnectionError(
                     f"NIM engine at {self._host} returned {exc.response.status_code}"
                 ) from exc
@@ -188,7 +211,7 @@ class NIMEngine(InferenceEngine):
                 headers=self._get_headers(),
             ) as client:
                 async with client.stream("POST", url, json=payload) as resp:
-                    resp.raise_for_status()
+                    await _check_stream_response(resp)
                     async for line in resp.aiter_lines():
                         if not line.startswith("data:"):
                             continue
@@ -214,7 +237,7 @@ class NIMEngine(InferenceEngine):
             ) from exc
         except httpx.HTTPStatusError as exc:
             logger.error("[NIM] Stream HTTP error %s for model=%s after %.2fs", exc.response.status_code, model, time.time() - t0)
-            if exc.response.status_code in (502, 503, 504):
+            if _model_unavailable(exc.response):
                 raise EngineConnectionError(
                     f"NIM engine at {self._host} returned {exc.response.status_code}"
                 ) from exc
@@ -252,7 +275,7 @@ class NIMEngine(InferenceEngine):
                 headers=self._get_headers(),
             ) as client:
                 async with client.stream("POST", url, json=payload) as resp:
-                    resp.raise_for_status()
+                    await _check_stream_response(resp)
                     async for line in resp.aiter_lines():
                         if not line.startswith("data:"):
                             continue
@@ -288,7 +311,7 @@ class NIMEngine(InferenceEngine):
             ) from exc
         except httpx.HTTPStatusError as exc:
             logger.error("[NIM] stream_full HTTP error %s for model=%s after %.2fs", exc.response.status_code, model, time.time() - t0)
-            if exc.response.status_code in (502, 503, 504):
+            if _model_unavailable(exc.response):
                 raise EngineConnectionError(
                     f"NIM engine at {self._host} returned {exc.response.status_code}"
                 ) from exc
