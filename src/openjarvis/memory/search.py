@@ -77,17 +77,21 @@ def bands(vector):
             for i in range(0, min(24, len(vector)), 6)]
 
 
-def _semantic(memory, key, query, provider):
+def _semantic(memory, key, query, provider, at):
+    from openjarvis.memory.timeline import window
+
+    period, dates = window(at)
     with memory.connect() as db:
         opts = memory.options(db)
         if not (opts["embeddings"] and opts["cloud"] and safe_text(query)):
             return {}
-        changes = db.execute("""SELECT m.* FROM memories m LEFT JOIN vectors v ON v.id=m.id
-            WHERE scope=? AND confirmed AND shared AND (v.id IS NULL OR v.version!=?)
-            ORDER BY occurred DESC LIMIT 16""", (key, provider.version)).fetchall()
+        changes = db.execute(f"""SELECT m.* FROM memories m LEFT JOIN vectors v ON v.id=m.id
+            WHERE scope=? AND confirmed AND shared {period} AND (v.id IS NULL OR v.version!=?)
+            ORDER BY occurred DESC LIMIT 16""", (key, *dates, provider.version)).fetchall()
         changes = [row for row in changes if safe_text(row["text"])]
-        if not changes and not db.execute("""SELECT 1 FROM vectors v JOIN memories m ON m.id=v.id
-                WHERE m.scope=? AND version=? LIMIT 1""", (key, provider.version)).fetchone():
+        if not changes and not db.execute(f"""SELECT 1 FROM vectors v JOIN memories m ON m.id=v.id
+                WHERE m.scope=? AND version=? AND confirmed AND shared {period} LIMIT 1""",
+                (key, provider.version, *dates)).fetchone():
             return {}
     vectors = [unit(v) for v in provider.embed([query] + [row["text"] for row in changes])]
     target = vectors[0]
@@ -115,22 +119,26 @@ def _semantic(memory, key, query, provider):
     return {i: score for i, score in scores.items() if score >= 0.65}
 
 
-def search(memory, query, *, scope=None, kind=None, cloud=False, semantic=False, limit=40):
+def search(memory, query, *, scope=None, kind=None, cloud=False, semantic=False, limit=40, at=None):
     """Retrieve only confirmed evidence. Cloud is an additional restriction on local scope."""
+    from openjarvis.memory.timeline import window
+
     key = memory.key(scope)
     limit = min(50, max(1, limit))
     words = terms(query)
     vectors = {}
     if semantic and words:
         try:
-            vectors = _semantic(memory, key, query, memory.embedder)
+            vectors = _semantic(memory, key, query, memory.embedder, at)
         except (httpx.HTTPError, ValueError, LookupError, TypeError, OSError, RuntimeError):
             pass  # Optional provider failure must leave local search usable.
     with memory.connect() as db:
         if cloud and not memory.options(db)["cloud"]:
             return []
         conditions = "m.scope=? AND m.confirmed=1"
-        args = [key]
+        validity, dates = window(at)
+        conditions += validity
+        args = [key, *dates]
         if kind:
             conditions += " AND m.kind=?"
             args.append(kind)

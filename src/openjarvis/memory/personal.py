@@ -52,6 +52,7 @@ class PersonalMemory:
 
     def __init__(self, path: str | Path, owner: str = "local"):
         from openjarvis.memory.relationships import SCHEMA as GRAPH
+        from openjarvis.memory.timeline import upgrade
         from openjarvis.memory.search import INDEX, CloudVectors
 
         self.embedder = CloudVectors()
@@ -65,6 +66,7 @@ class PersonalMemory:
             if db.execute("PRAGMA user_version").fetchone()[0] < 1:
                 db.execute("INSERT INTO personal_fts(personal_fts) VALUES ('rebuild')")
                 db.execute("PRAGMA user_version=1")
+            upgrade(db)
             db.execute("DELETE FROM memories WHERE expires <= ?", (time.time(),))
 
     @contextmanager
@@ -120,7 +122,9 @@ class PersonalMemory:
 
     def insert(self, db, text, *, scope=None, kind="fact", origin="user", source="manual",
                conversation="", confirmed=True, shared=False, occurred=None, learned=None,
-               importance=0.5, confidence=1.0):
+               importance=0.5, confidence=1.0, subject=None):
+        from openjarvis.memory.timeline import subject_for
+
         key = self.key(scope)
         text = text.strip()
         if not text or len(text) > 4000 or not 0 <= importance <= 1 or not 0 <= confidence <= 1:
@@ -134,10 +138,11 @@ class PersonalMemory:
         ident = uuid.uuid4().hex
         # A duplicate may add a source, never promote trust or expand disclosure.
         db.execute("""INSERT INTO memories
-            (id,scope,text,fingerprint,kind,origin,confirmed,shared,confidence,importance,learned,occurred,expires)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(scope,fingerprint) DO NOTHING""",
+            (id,scope,text,fingerprint,kind,origin,confirmed,shared,confidence,importance,learned,occurred,expires,valid_from,subject)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(scope,fingerprint) DO NOTHING""",
             (ident, key, text, fingerprint, kind, origin, confirmed, bool(shared and confirmed),
-             confidence, importance, learned, occurred, None if confirmed else now + 30 * 86400))
+             confidence, importance, learned, occurred, None if confirmed else now + 30 * 86400,
+             occurred, subject or subject_for(text)))
         stored = db.execute("SELECT id FROM memories WHERE scope=? AND fingerprint=?",
                             (key, fingerprint)).fetchone()[0]
         db.execute("INSERT OR IGNORE INTO sources VALUES (?,?,?)", (stored, source, conversation))

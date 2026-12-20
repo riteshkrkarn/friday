@@ -54,10 +54,13 @@ def references(memory, ident, scope=None):
         return [dict(row) for row in rows]
 
 
-def associated(memory, query, seeds, *, scope=None, cloud=False, entity=None, limit=12):
+def associated(memory, query, seeds, *, scope=None, cloud=False, entity=None, limit=12, at=None):
     """One hop from eligible seeds or a named entity. Return ambiguity separately."""
     key = memory.key(scope)
-    gate = " AND m.shared=1" if cloud else ""
+    from openjarvis.memory.timeline import window
+
+    validity, dates = window(at)
+    gate = validity + (" AND m.shared=1" if cloud else "")
     with memory.connect() as db:
         if cloud and not memory.options(db)["cloud"]:
             return [], False
@@ -67,7 +70,7 @@ def associated(memory, query, seeds, *, scope=None, cloud=False, entity=None, li
                 candidates = db.execute(f"""SELECT DISTINCT n.entity FROM names n JOIN links l
                     ON n.entity=l.entity JOIN memories m ON l.memory=m.id
                     WHERE n.scope=? AND word=? AND m.scope=? AND m.confirmed {gate} LIMIT 2""",
-                    (key, word, key)).fetchall()
+                    (key, word, key, *dates)).fetchall()
                 if len(candidates) > 1:
                     return [], True
                 if candidates:
@@ -80,11 +83,11 @@ def associated(memory, query, seeds, *, scope=None, cloud=False, entity=None, li
             for row in seeds[:4]:
                 ids.extend(r[0] for r in db.execute(f"""SELECT entity FROM links JOIN memories m
                     ON m.id=memory WHERE memory=? AND m.scope=? AND m.confirmed {gate} LIMIT 3""",
-                    (row["id"], key)))
+                    (row["id"], key, *dates)))
         if not ids:
             return [], False
         marks = ",".join("?" for _ in ids)
         rows = db.execute(f"""SELECT DISTINCT m.* FROM links JOIN memories m ON memory=m.id
             WHERE entity IN ({marks}) AND m.scope=? AND m.confirmed {gate}
-            ORDER BY m.occurred DESC LIMIT ?""", (*ids, key, min(12, max(1, limit))))
+            ORDER BY m.occurred DESC LIMIT ?""", (*ids, key, *dates, min(12, max(1, limit))))
         return [{**r, "related": True} for r in rows], False
