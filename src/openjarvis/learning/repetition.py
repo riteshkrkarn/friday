@@ -8,7 +8,7 @@ import re
 import sqlite3
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -231,6 +231,26 @@ class RepetitionStore:
                     return None
             return self._record_event(action_key, label, **options)
 
+    def _recent_days(self, key: str, today: date) -> list[date]:
+        """Keep only event dates, never the item's title or chat text."""
+        self._conn.execute("""CREATE TABLE IF NOT EXISTS routine_days(
+            action_key TEXT, day TEXT, hits INTEGER, PRIMARY KEY(action_key,day))""")
+        cutoff = (today - timedelta(days=29)).isoformat()
+        self._conn.execute("DELETE FROM routine_days WHERE day < ?", (cutoff,))
+        self._conn.execute(
+            """INSERT INTO routine_days VALUES(?,?,1)
+               ON CONFLICT(action_key,day) DO UPDATE SET hits=MIN(3,hits+1)""",
+            (key, today.isoformat()),
+        )
+        rows = self._conn.execute(
+            """SELECT day,hits FROM routine_days
+               WHERE action_key=? AND day<=? ORDER BY day DESC LIMIT 3""",
+            (key, today.isoformat()),
+        )
+        return [date.fromisoformat(day) for day, count in rows for _ in range(count)][
+            :3
+        ]
+
     def _record_event(
         self,
         action_key: str,
@@ -273,8 +293,38 @@ class RepetitionStore:
         )
         count = int(cur.fetchone()[0])
 
+        built_in = (
+            suggested_schedule == DEFAULT_SCHEDULE
+            and proposal_text
+            and threshold == DEFAULT_REPEAT_THRESHOLD
+            and (key == "chat:morning_brief" or key.startswith("item:create:"))
+        )
+        if built_in:
+            today = datetime.fromisoformat(now).astimezone().date()
+            days = self._recent_days(key, today)
+            count = len(days)
+            if len(set(days)) == 3 and len({d.weekday() for d in days}) == 1:
+                suggested_schedule = f"0 9 * * {(today.weekday()+1)%7}"
+                proposal_text = (
+                    brief_reminder_proposal(suggested_schedule)
+                    if key == "chat:morning_brief"
+                    else item_reminder_proposal(
+                        key.removeprefix("item:create:"), suggested_schedule
+                    )
+                )
+
         if count < max(1, threshold):
             return None
+
+        if built_in:
+            # A stale unanswered prompt may be replaced with fresh evidence.
+            # Refusals and approvals are durable regardless of age.
+            cutoff = (datetime.fromisoformat(now) - timedelta(days=30)).isoformat()
+            self._conn.execute(
+                """DELETE FROM learned_rules WHERE action_key=? AND status='proposed'
+                   AND julianday(created_at) < julianday(?)""",
+                (key, cutoff),
+            )
 
         # Do not duplicate if a rule already exists for this action_key
         existing = self._conn.execute(
