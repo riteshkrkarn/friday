@@ -25,10 +25,48 @@ interface LearnedRule {
   id: string;
   version?: string;
   pattern: string;
+  schedule: string;
   proposal: string;
   repeats: number;
   state: 'pending' | 'accepted' | 'dismissed';
   supported?: boolean;
+}
+
+const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+function routineTime(schedule = '0 9 * * *') {
+  const [minute, hour, , , day] = schedule.split(' ');
+  const time = hour.padStart(2, '0') + ':' + minute.padStart(2, '0');
+  return { day, time, label: (day === '*' ? 'Daily' : weekdays[Number(day)]) + ' at ' + time };
+}
+
+function EditRoutine({ rule, disabled, change }: {
+  rule: LearnedRule;
+  disabled: boolean;
+  change: (schedule: string) => void;
+}) {
+  const { day, time } = routineTime(rule.schedule);
+  return (
+    <details className="mt-2 text-[13px]">
+      <summary className="cursor-pointer">Change schedule</summary>
+      <form aria-label={'Schedule for ' + rule.pattern} className="flex flex-wrap items-center gap-2 mt-2"
+        onSubmit={e => {
+          e.preventDefault();
+          const fields = new FormData(e.currentTarget);
+          const [h, m] = String(fields.get('time')).split(':');
+          change(Number(m) + ' ' + Number(h) + ' * * ' + fields.get('day'));
+        }}>
+        <select className="tn-select w-auto" aria-label="Repeat" name="day" defaultValue={day}>
+          <option value="*">Daily</option>
+          {weekdays.map((name, index) => <option key={name} value={index}>{name}</option>)}
+        </select>
+        <input className="tn-input w-auto" aria-label="Reminder time" type="time" required name="time" defaultValue={time} />
+        <button type="submit" className="tn-btn tn-btn-sm" disabled={disabled}>
+          {rule.state === 'pending' ? 'Change and accept' : 'Save schedule'}
+        </button>
+      </form>
+    </details>
+  );
 }
 
 interface ReminderNotification {
@@ -252,6 +290,7 @@ export function TodayPage() {
             pattern: String(r.label ?? r.action_key ?? ''),
             proposal: String(r.proposal_text ?? ''),
             repeats: Number(r.count ?? 0),
+            schedule: String(r.suggested_schedule || '0 9 * * *'),
             supported: r.supported === true,
             state:
               r.status === 'accepted'
@@ -494,7 +533,7 @@ export function TodayPage() {
     });
   };
 
-  const updateRule = async (id: string, state: 'accepted' | 'dismissed') => {
+  const updateRule = async (id: string, state: 'accepted' | 'dismissed', schedule?: string) => {
     const rule = rules.find(r => r.id === id);
     if (!rule || rulesError || ruleBusy) return;
     setRuleBusy(true);
@@ -502,16 +541,23 @@ export function TodayPage() {
       const res = await apiFetch(`/v1/repetitions/rules/${encodeURIComponent(id)}/decide`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ decision: state === 'accepted' ? 'accept' : 'reject', version: rule.version }),
+        body: JSON.stringify({
+          decision: schedule ? 'change' : state === 'accepted' ? 'accept' : 'reject',
+          version: rule.version, updated_schedule: schedule,
+        }),
       });
       if (!res.ok) throw new Error('Decision failed');
       const receipt = await res.json();
       if (receipt.id !== id || receipt.confirmed !== (state === 'accepted')
+        || !receipt.decided_at
+        || (state === 'accepted' && (receipt.supported !== true ||
+          receipt.suggested_schedule !== (schedule ?? rule.schedule)))
         || receipt.status !== (state === 'accepted' ? 'accepted' : 'rejected')) {
         throw new Error('Unverified decision');
       }
-      persistRules(rules.map((r) => (r.id === id ? { ...r, state, version: receipt.decided_at } : r)));
-      toast.success(state === 'accepted' ? 'Daily reminder accepted' : 'Rule dismissed');
+      persistRules(rules.map(r => r.id === id
+        ? { ...r, state, schedule: schedule ?? r.schedule, version: receipt.decided_at } : r));
+      toast.success(state === 'accepted' ? 'Reminder schedule accepted' : 'Rule dismissed');
     } catch {
       toast.error('Could not confirm your decision. Refreshing suggestions.');
       setRoutineRevision(revision => revision + 1);
@@ -638,7 +684,11 @@ export function TodayPage() {
 
           <AssistancePanel items={items} rules={rules} review={(kind, id) => {
             const routine = kind === 'routine';
-            if (routine) setRoutineRevision(r => r + 1);
+            if (routine) {
+              const pending = document.querySelector<HTMLDetailsElement>('#pending-routines');
+              if (pending) pending.open = true;
+              setRoutineRevision(r => r + 1);
+            }
             else { setSearch(''); setFilterType('all'); }
             requestAnimationFrame(() => {
               const target = document.getElementById((routine ? 'routine-' : 'item-') + id);
@@ -830,7 +880,7 @@ export function TodayPage() {
               <section aria-labelledby="today-rules">
                 <SectionHeading as="h2" id="today-rules">Learned rules</SectionHeading>
                 <p className="text-[13px] leading-[19px] mt-2" style={{ color: 'var(--color-text-secondary)' }}>
-                  Friday suggests reminders after repeated actions. Accepted reminders need the daily scheduler running.
+                  Times use the server’s local clock. Approval allows the scheduler to send reminders through configured channels.
                 </p>
                 {rulesError && (
                   <p role="alert" className="mt-2 text-sm">Suggestions may be out of date.{' '}
@@ -838,6 +888,8 @@ export function TodayPage() {
                   </p>
                 )}
 
+                <details id="pending-routines" className="mt-3">
+                <summary className="text-[13px] cursor-pointer">Review proposed routines</summary>
                 <ul className="mt-3" style={{ borderTop: '1px solid var(--color-border)' }}>
                   {pendingRules.length === 0 ? (
                     <li className="py-3 text-[13px]" style={{ color: 'var(--color-text-tertiary)', borderBottom: '1px solid var(--color-border)' }}>
@@ -861,6 +913,8 @@ export function TodayPage() {
                             Dismiss
                           </button>
                         </div>
+                        {rule.supported && <EditRoutine key={rule.version} rule={rule} disabled={rulesError || ruleBusy}
+                          change={time => updateRule(rule.id, 'accepted', time)} />}
                         {!rule.supported && (
                           <p className="text-[13px]" style={{ color: 'var(--color-text-secondary)' }}>
                             This older suggestion cannot be scheduled. You can dismiss it.
@@ -870,11 +924,14 @@ export function TodayPage() {
                     ))
                   )}
                 </ul>
+                </details>
                 {activeRules.length > 0 && (
                   <ul className="mt-3" aria-label="Accepted reminders">
                     {activeRules.map((rule) => (
                       <li key={rule.id} className="py-3" style={{ borderBottom: '1px solid var(--color-border)' }}>
-                        <p className="text-[14px]">Daily at 9:00 AM: {rule.pattern}</p>
+                        <p className="text-[14px]">Approved · {routineTime(rule.schedule).label} · {rule.pattern}</p>
+                        <EditRoutine key={rule.version} rule={rule} disabled={rulesError || ruleBusy}
+                          change={time => updateRule(rule.id, 'accepted', time)} />
                         <button type="button" disabled={rulesError || ruleBusy} onClick={() => updateRule(rule.id, 'dismissed')} className="tn-link text-[13px] mt-2">
                           Stop reminder
                         </button>

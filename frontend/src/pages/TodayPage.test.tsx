@@ -486,3 +486,34 @@ it('submits versioned quiet times and learning preferences and rejects missing a
   expect(container.textContent).toContain('Preferences saved');
   expect(writes).toBe(2);
 });
+
+
+it('requires approval of an edited weekly schedule and can stop the confirmed rule', async () => {
+  mockRequests();
+  const base = fetchMock.getMockImplementation()!;
+  const requests: unknown[] = [];
+  const rule = { id: 'r', created_at: 'v1', supported: true, label: 'check projects',
+    status: 'proposed', suggested_schedule: '0 9 * * *', proposal_text: 'Check your projects?' };
+  fetchMock.mockImplementation(async (path, init) => {
+    if (path === '/v1/repetitions/rules') return json({ rules: [rule] });
+    if (!path.endsWith('/r/decide')) return base(path, init);
+    const body = JSON.parse(String(init?.body));
+    requests.push(body);
+    const accepted = body.decision === 'change';
+    return json({ ...rule, suggested_schedule: body.updated_schedule, status: accepted ? 'accepted' : 'rejected',
+      confirmed: accepted, decided_at: accepted ? 'v2' : 'v3' });
+  });
+  await mount();
+  const form = container.querySelector('form[aria-label="Schedule for check projects"]')!;
+  form.querySelector<HTMLSelectElement>('select')!.value = '1';
+  form.querySelector<HTMLInputElement>('input')!.value = '07:15';
+  expect(requests).toHaveLength(0);
+  await act(async () => { form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+  expect(container.textContent).toContain('Approved · Monday at 07:15');
+  await act(async () => { [...container.querySelectorAll('button')].find(b => b.textContent === 'Stop reminder')!.click(); });
+  expect(requests).toEqual([
+    { decision: 'change', version: 'v1', updated_schedule: '15 7 * * 1' },
+    { decision: 'reject', version: 'v2' },
+  ]);
+  expect(container.textContent).not.toContain('Approved · Monday');
+});
