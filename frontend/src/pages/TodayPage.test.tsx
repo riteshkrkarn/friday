@@ -26,6 +26,7 @@ let root: Root;
 function mockRequests(items: unknown[] = []) {
   fetchMock.mockImplementation(async (path, init) => {
     if (path.startsWith('/v1/items?')) return json({ items });
+    if (path === '/v1/repetitions/assistance') return json(overview());
     if (path === '/v1/repetitions/rules') return json({ rules: [] });
     if (path === '/v1/capture/status') return json({ active: false, reason: 'Disabled' });
     if (path === '/v1/brief') return json({ text: 'All clear' });
@@ -412,4 +413,40 @@ describe('Today brief and reminders', () => {
     await act(async () => { button.click(); });
     expect(container.textContent).not.toContain('Deadline today');
   });
+});
+
+
+function overview() {
+  return {
+    settings: { suggestions: true, pause_reminders: false }, day: '2026-12-20',
+    suggestions: [] as unknown[], quiet: false, scheduler_running: false,
+  };
+}
+
+it('snoozes only the displayed suggestion and verifies the receipt', async () => {
+  mockRequests([savedItem]);
+  const base = fetchMock.getMockImplementation()!;
+  let accepted = false;
+  let tries = 0;
+  const card = { id: 'a', kind: 'deadline', source_id: 'server-1', title: 'Exam', reason: 'Due today' };
+  fetchMock.mockImplementation((path, init) => {
+    if (path === '/v1/repetitions/assistance') {
+      return Promise.resolve(json({ ...overview(), suggestions: accepted ? [] : [card] }));
+    }
+    if (path.endsWith('/suggestions/a/respond')) {
+      expect(JSON.parse(String(init?.body))).toEqual({ decision: 'snooze', day: '2026-12-20' });
+      accepted = ++tries > 1;
+      return Promise.resolve(json({ id: accepted ? 'a' : 'b', decision: 'snooze' }));
+    }
+    return base(path, init);
+  });
+  await mount();
+  const click = () => [...container.querySelectorAll('button')].find(b => b.textContent === 'Snooze until tomorrow')!.click();
+  await act(async () => click());
+  expect(container.textContent).toContain('Could not confirm this choice');
+  expect(container.textContent).toContain('Due today');
+  await act(async () => click());
+  expect(container.textContent).not.toContain('Due today');
+  expect(container.textContent).toContain(savedItem.title);
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
 });

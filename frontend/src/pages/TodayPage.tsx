@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
+import { AssistancePanel } from './AssistancePanel';
 import { useNavigate } from 'react-router';
 import { Mic, Plus, Check, X, MessageSquare, ArrowUpRight, Search, Bell } from 'lucide-react';
 import { toast } from 'sonner';
@@ -635,6 +636,21 @@ export function TodayPage() {
             </div>
           </form>
 
+          <AssistancePanel items={items} rules={rules} review={(kind, id) => {
+            const routine = kind === 'routine';
+            if (routine) setRoutineRevision(r => r + 1);
+            else { setSearch(''); setFilterType('all'); }
+            requestAnimationFrame(() => {
+              const target = document.getElementById((routine ? 'routine-' : 'item-') + id);
+              if (!target) {
+                toast.error('This record is unavailable in the current list. Refresh Today.');
+                return;
+              }
+              target.focus();
+              target.scrollIntoView({ block: 'center' });
+            });
+          }} />
+
           <section aria-labelledby="today-brief" className="mt-8">
             <SectionHeading as="h2" id="today-brief">Morning brief</SectionHeading>
             {briefError ? (
@@ -723,7 +739,7 @@ export function TodayPage() {
                     const done = item.status === 'done';
                     return (
                       <li
-                        key={item.id}
+                        key={item.id} id={'item-' + item.id} tabIndex={-1}
                         className="group grid grid-cols-[20px_minmax(0,1fr)_auto_32px] items-start gap-x-3 py-3"
                         style={{ borderBottom: '1px solid var(--color-border)' }}
                       >
@@ -829,7 +845,7 @@ export function TodayPage() {
                     </li>
                   ) : (
                     pendingRules.map((rule) => (
-                      <li key={rule.id} className="py-3 flex flex-col gap-1.5" style={{ borderBottom: '1px solid var(--color-border)' }}>
+                      <li key={rule.id} id={'routine-' + rule.id} tabIndex={-1} className="py-3 flex flex-col gap-1.5" style={{ borderBottom: '1px solid var(--color-border)' }}>
                         <div className="tn-mono text-[12px]" style={{ color: 'var(--color-text-tertiary)' }}>
                           {rule.repeats}× · {rule.pattern}
                         </div>
