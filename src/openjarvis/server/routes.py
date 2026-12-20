@@ -432,6 +432,10 @@ def _report_item_outcome(intent, results) -> str:
 
 def _verified_agent_content(result, input_text: str = "", *, intent=None, unresolved=0) -> str:
     """Do not relay an unverified success claim after a tool reports failure."""
+    from openjarvis.agents.specialists.coordinator import DelegatedResult
+
+    if isinstance(result, DelegatedResult) and not unresolved:
+        return result.content
     failures = [item for item in result.tool_results if not item.success]
     if (getattr(result, "metadata", None) or {}).get("daily_reports") and not unresolved:
         return result.content
@@ -1711,9 +1715,14 @@ def _handle_agent(
         if Path(audio_path).exists():
             audio_meta = AudioMeta(url="/api/digest/audio")
 
+    from openjarvis.agents.specialists.coordinator import DelegatedResult
+
+    delegated = isinstance(result, DelegatedResult)
     return ChatCompletionResponse(
+        specialists=result.metadata["delegation"] if delegated else None,
         model=_actual_model(getattr(agent, "_engine", None), model),
         interruption_reason=("step_limit" if result.metadata.get("max_turns_exceeded")
+                             else "partial_delegation" if delegated and result.metadata.get("incomplete")
                              else "partial_report" if result.metadata.get("incomplete")
                              else "missing_source" if result.metadata.get("missing_source")
                              else "unverified_action" if ctx.metadata.get("unresolved_actions") else None),

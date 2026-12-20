@@ -694,6 +694,21 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         )
 
         messages = self._build_messages(input, context, system_prompt=system_prompt)
+        if (type(self) is NativeOpenHandsAgent and context
+                and context.metadata.get("allow_source_selection")
+                and self._can_direct_lookup()
+                and not load_system_prompt_override("native_openhands")):
+            from openjarvis.agents.specialists.coordinator import coordinate
+            from openjarvis.agents.specialists.routing import route
+            from openjarvis.prompt.time_context import resolve_timezone
+
+            _, zone = resolve_timezone(context.metadata.get("configured_timezone", ""))
+            objective = route(input, datetime.now(zone).date(), context.conversation.messages)
+            if objective:
+                outcome = coordinate(objective, self._executor, self._generate)
+                self._emit_turn_end(turns=outcome.turns)
+                return outcome
+
         from openjarvis.tools.item_intent import item_intent
         from openjarvis.tools.item_tools import ItemStoreTool
 

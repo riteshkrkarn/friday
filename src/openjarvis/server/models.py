@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field, PrivateAttr
 
@@ -88,7 +88,15 @@ class ToolOutcome(BaseModel):
     reused: bool = False
 
 
+class SpecialistOutcome(BaseModel):
+    role: Literal["workload", "portfolio", "research", "planner"]
+    status: Literal["complete", "partial", "failed", "cancelled", "skipped"]
+    sources: int = Field(ge=0, le=3)
+    reused: int = Field(ge=0, le=3)
+
+
 class ChatCompletionResponse(BaseModel):
+    specialists: Optional[List[SpecialistOutcome]] = None
     id: str = Field(default_factory=lambda: f"chatcmpl-{uuid.uuid4().hex[:12]}")
     object: str = "chat.completion"
     created: int = Field(default_factory=lambda: int(time.time()))

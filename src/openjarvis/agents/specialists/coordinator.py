@@ -14,6 +14,11 @@ from .routing import Objective
 from .sources import Evidence, SourceError, grant
 from .verification import proposal_lines, research_lines, review_lines, reviewed
 
+
+class DelegatedResult(AgentResult):
+    """A final response assembled by Friday from validated evidence."""
+
+
 LABELS = {
     "workload": "Workload review",
     "portfolio": "Portfolio review",
@@ -48,7 +53,7 @@ def _emit(callback, step):
 
 def coordinate(plan: Objective, executor, generate) -> AgentResult:
     if plan.clarification:
-        return AgentResult(content=plan.clarification, metadata={"delegation": []})
+        return DelegatedResult(content=plan.clarification, metadata={"delegation": []})
 
     previous = executor._source_read_only
     executor._source_read_only = True
@@ -159,7 +164,7 @@ def _run(plan, executor, generate):
     if incomplete and not cancelled():
         sections.append("You can retry this request to check unfinished work.")
     sections.append("Read-only review. No changes were made to Today or reminders.")
-    return AgentResult(
+    return DelegatedResult(
         content="\n\n".join(sections),
         tool_results=tools,
         turns=1,
