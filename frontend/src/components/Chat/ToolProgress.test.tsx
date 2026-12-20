@@ -49,14 +49,20 @@ it('shows a live operation and keeps fast, reused, failed and unfinished results
     });
     await act(async () => { container.querySelector<HTMLButtonElement>('[aria-label="Send message"]')!.click(); });
     await act(async () => {
+      send('specialist_progress', { role: 'research', status: 'running', sources: 0, reused: 0 });
+      send('specialist_progress', { role: 'private', status: 'complete', sources: 0, reused: 0 });
       send('tool_call_start', { id: '1', operation: 'morning_brief' });
     });
     expect(container.textContent).toContain('Running Morning brief');
+    expect(container.textContent).toContain('Opportunity researchRunning');
+    expect(container.textContent).not.toContain('private');
     await act(async () => {
       send('tool_result', { id: '1', status: 'success', reused: true });
       send('tool_call_start', { id: '2', operation: 'reminder_preview' });
       send('tool_result', { id: '2', status: 'failure' });
       send('tool_call_start', { id: '3', operation: 'get' });
+      send('specialist_progress', { role: 'research', status: 'partial', sources: 2, reused: 1, secret: 'private' });
+      send('specialist_progress', { role: 'planner', status: 'running', sources: 0, reused: 0 });
       send('request_interrupted', { reason: 'timeout' });
       events.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"Partial answer"}}]}\n\ndata: [DONE]\n\n'));
       events.close();
@@ -71,6 +77,10 @@ it('shows a live operation and keeps fast, reused, failed and unfinished results
     const state = useAppStore.getState();
     await act(async () => state.loadMessages(state.activeId));
     expect(container.textContent).toContain('Check unconfirmed actions');
+    expect(container.textContent).toContain('Opportunity researchPartial · 2 sources · 1 reused');
+    expect(container.textContent).toContain('Session planningInterrupted');
+    expect(state.messages[state.messages.length - 1]?.specialists).toHaveLength(2);
+    expect(JSON.stringify(state.messages[state.messages.length - 1]?.specialists)).not.toContain('private');
   } finally {
     await act(async () => root.unmount());
     container.remove();

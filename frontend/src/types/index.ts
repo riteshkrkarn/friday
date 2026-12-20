@@ -118,7 +118,15 @@ export interface LiveEnergyMetrics {
   duration_s: number;
 }
 
+export interface SpecialistStep {
+  role: 'workload' | 'portfolio' | 'research' | 'planner';
+  status: 'running' | 'complete' | 'partial' | 'failed' | 'skipped' | 'cancelled';
+  sources: number;
+  reused: number;
+}
+
 export interface ChatMessage {
+  specialists?: SpecialistStep[];
   interrupted?: boolean;
   id: string;
   role: 'user' | 'assistant';

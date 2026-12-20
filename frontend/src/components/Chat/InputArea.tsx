@@ -11,6 +11,7 @@ import {
 } from '../../lib/chat-retry';
 import { fetchSavings, getBase, authHeaders } from '../../lib/api';
 import { listConnectors, getSyncStatus } from '../../lib/connectors-api';
+import { parseStep, specialistNames } from './SpecialistProgress';
 import { operationName } from './ToolProgress';
 import { serializeToolCallArguments } from '../../lib/tool-call';
 import {
@@ -447,6 +448,12 @@ export function InputArea() {
             timestamp: Date.now(), level: 'info', category: 'chat',
             message: `Generating with ${requestModel}...`,
           });
+        } else if (eventName === 'specialist_progress') {
+          const step = parseStep(sseEvent.data);
+          if (!step) continue;
+          useAppStore.getState().recordSpecialist(convId, step);
+          if (step.status === 'running') setStreamState({ phase: specialistNames[step.role] });
+          else if (step.status !== 'complete') uncertainOutcome = true;
         } else if (eventName === 'tool_call_start') {
           try {
             const data = JSON.parse(sseEvent.data);

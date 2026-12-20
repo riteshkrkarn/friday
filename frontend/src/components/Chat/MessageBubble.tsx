@@ -8,6 +8,7 @@ import remarkMath from 'remark-math';
 import 'katex/dist/katex.min.css';
 import { Copy, Check } from 'lucide-react';
 import { AudioPlayer } from './AudioPlayer';
+import { SpecialistProgress } from './SpecialistProgress';
 import { ToolProgress } from './ToolProgress';
 import { ToolCallCard } from './ToolCallCard';
 import { ResearchTimeline } from './ResearchTimeline';
@@ -161,6 +162,10 @@ export function MessageBubble({ message, isLive = false }: Props) {
     <div className="group mb-8 max-w-[720px]">
       {/* Route strip: where this reply went */}
       <RouteStrip message={message} isLive={isLive} />
+
+      {!!message.specialists?.length && (
+        <SpecialistProgress steps={message.specialists} live={isLive} />
+      )}
 
       {/* Deep Research timeline (steps + status) */}
       {(message.isResearch || (message.researchTraces && message.researchTraces.length > 0)) && (

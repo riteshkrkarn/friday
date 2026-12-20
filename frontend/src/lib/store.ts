@@ -12,6 +12,7 @@ import type {
   SavingsData,
   ServerInfo,
   StreamState,
+  SpecialistStep,
   ToolCallInfo,
   TokenUsage,
 } from '../types';
@@ -241,6 +242,7 @@ interface AppState {
   deleteConversation: (id: string) => void;
   loadMessages: (conversationId: string | null) => void;
   addMessage: (conversationId: string, message: ChatMessage) => void;
+  recordSpecialist: (conversationId: string, step: SpecialistStep) => void;
   updateLastAssistant: (
     conversationId: string,
     content: string,
@@ -505,6 +507,21 @@ export const useAppStore = create<AppState>((set, get) => {
       } else {
         set({ conversations });
       }
+    },
+
+    recordSpecialist: (conversationId, step) => {
+      const store = loadConversations();
+      const conv = store.conversations[conversationId];
+      const message = conv?.messages[conv.messages.length - 1];
+      if (!message || message.role !== 'assistant') return;
+      const steps = message.specialists ?? [];
+      const index = steps.findIndex(s => s.role === step.role);
+      if (index === -1) steps.push(step);
+      else if (steps[index].status === 'running') steps[index] = step;
+      else return;
+      message.specialists = steps;
+      saveConversations(store);
+      if (get().activeId === conversationId) set({ messages: [...conv.messages] });
     },
 
     updateLastAssistant: (
