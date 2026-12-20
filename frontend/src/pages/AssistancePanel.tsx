@@ -12,11 +12,27 @@ type Card = {
   reason: string;
 };
 
+const switches = {
+  suggestions: 'Show suggestions',
+  deadlines: 'Upcoming and overdue work',
+  portfolio: 'Portfolio updates',
+  routines: 'Routine suggestions',
+  learning: 'Learn from new saves and brief requests',
+  pause_reminders: 'Pause scheduled reminders',
+};
+
+type Settings = Record<keyof typeof switches, boolean> & {
+  version: number;
+  quiet_start: string;
+  quiet_end: string;
+  horizon_days: number;
+};
+
 interface Overview {
   day: string;
   quiet: boolean;
   scheduler_running: boolean;
-  settings: { suggestions: boolean; pause_reminders: boolean };
+  settings: Settings;
   suggestions: Card[];
 }
 
@@ -29,6 +45,7 @@ interface Props {
 export function AssistancePanel({ items, rules, review }: Props) {
   const [data, setData] = useState<Overview>();
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const serial = useRef(0);
@@ -77,6 +94,44 @@ export function AssistancePanel({ items, rules, review }: Props) {
     }
   };
 
+  const save = async (form: HTMLFormElement) => {
+    if (!data || busy) return;
+    setNotice('');
+    const values = new FormData(form);
+    const settings = { ...data.settings };
+    for (const key of Object.keys(switches) as (keyof typeof switches)[]) {
+      settings[key] = values.has(key);
+    }
+    settings.quiet_start = String(values.get('start') || '');
+    settings.quiet_end = String(values.get('end') || '');
+    settings.horizon_days = Number(values.get('days'));
+    if ((settings.quiet_start || settings.quiet_end) &&
+        (!settings.quiet_start || !settings.quiet_end || settings.quiet_start === settings.quiet_end)) {
+      setError('Choose two different quiet times or clear both.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const response = await apiFetch(root + 'assistance', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(settings),
+      });
+      if (!response.ok) throw new Error();
+      const saved = await response.json();
+      if (saved.version !== settings.version + 1 ||
+          Object.entries(settings).some(([key, value]) => key !== 'version' && saved[key] !== value)) {
+        throw new Error();
+      }
+      setData({ ...data, settings: saved, suggestions: [] });
+      setNotice('Preferences saved.');
+    } catch {
+      setError('Could not verify these settings. Review the refreshed values before saving.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <section aria-labelledby="today-suggestions" className="mt-8 text-[14px]">
       <SectionHeading as="h2" id="today-suggestions">Suggestions</SectionHeading>
@@ -113,6 +168,39 @@ export function AssistancePanel({ items, rules, review }: Props) {
               </div>
             </div>
           ))}
+          <details className="mt-3 text-[13px]">
+            <summary className="cursor-pointer">Assistance preferences</summary>
+            <form aria-label="Assistance preferences" key={data.settings.version} className="mt-3 space-y-3"
+              onChange={() => setNotice('')}
+              onSubmit={e => { e.preventDefault(); void save(e.currentTarget); }}>
+              <fieldset disabled={busy} className="grid sm:grid-cols-2 gap-2">
+                {(Object.keys(switches) as (keyof typeof switches)[]).map(key => (
+                  <label key={key} className="inline-flex items-center gap-2">
+                    <input type="checkbox" name={key} defaultChecked={data.settings[key]} />
+                    {switches[key]}
+                  </label>
+                ))}
+              </fieldset>
+              <div className="flex flex-wrap items-end gap-3">
+                <label>Days ahead
+                  <input className="tn-input block w-20" type="number" required name="days" min={0} max={14}
+                    defaultValue={data.settings.horizon_days} />
+                </label>
+                <label>Quiet from
+                  <input className="tn-input block w-auto" type="time" name="start" defaultValue={data.settings.quiet_start} />
+                </label>
+                <label>Until
+                  <input className="tn-input block w-auto" type="time" name="end" defaultValue={data.settings.quiet_end} />
+                </label>
+              </div>
+              <p style={{ color: 'var(--color-text-secondary)' }}>
+                Days ahead applies to suggestions. Quiet hours use the server’s local time and pause suggestions
+                and scheduled delivery. Clear both times to disable them. Stopping learning keeps existing decisions.
+              </p>
+              <button type="submit" className="tn-btn tn-btn-sm" disabled={busy}>Save preferences</button>
+              {notice && <span role="status" className="ml-3">{notice}</span>}
+            </form>
+          </details>
         </>
       )}
     </section>

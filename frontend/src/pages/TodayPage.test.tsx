@@ -418,7 +418,10 @@ describe('Today brief and reminders', () => {
 
 function overview() {
   return {
-    settings: { suggestions: true, pause_reminders: false }, day: '2026-12-20',
+    settings: {
+      version: 0, learning: true, suggestions: true, deadlines: true, portfolio: true,
+      routines: true, pause_reminders: false, horizon_days: 2, quiet_start: '', quiet_end: '',
+    }, day: '2026-12-20',
     suggestions: [] as unknown[], quiet: false, scheduler_running: false,
   };
 }
@@ -449,4 +452,37 @@ it('snoozes only the displayed suggestion and verifies the receipt', async () =>
   expect(container.textContent).not.toContain('Due today');
   expect(container.textContent).toContain(savedItem.title);
   expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);
+});
+
+
+it('submits versioned quiet times and learning preferences and rejects missing acknowledgements', async () => {
+  mockRequests();
+  const base = fetchMock.getMockImplementation()!;
+  const view = overview();
+  let writes = 0;
+  fetchMock.mockImplementation(async (path, init) => {
+    if (path !== '/v1/repetitions/assistance') return base(path, init);
+    if (init?.method !== 'PATCH') return json(view);
+    const data = JSON.parse(String(init.body));
+    expect(data).toEqual({ ...view.settings, learning: false, quiet_start: '23:00', quiet_end: '08:00' });
+    if (++writes === 1) return json({ version: 1 });
+    view.settings = { ...data, version: 1 };
+    return json(view.settings);
+  });
+  await mount();
+  const form = container.querySelector('form[aria-label="Assistance preferences"]')!;
+  const field = (key: string) => form.querySelector<HTMLInputElement>('[name="' + key + '"]')!;
+  field('start').value = '23:00';
+  field('learning').checked = false;
+  const save = () => act(async () => {
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+  await save();
+  expect(container.textContent).toContain('Choose two different quiet times');
+  field('end').value = '08:00';
+  await save();
+  expect(container.textContent).toContain('Could not verify these settings');
+  await save();
+  expect(container.textContent).toContain('Preferences saved');
+  expect(writes).toBe(2);
 });
