@@ -7,7 +7,12 @@ from typing import Optional
 from fastapi import APIRouter, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
-from openjarvis.tools.item_store import IdempotencyConflict, IdempotencyResultGone, ItemStore
+from openjarvis.server.friday_stores import open_store
+from openjarvis.tools.item_store import (
+    IdempotencyConflict,
+    IdempotencyResultGone,
+    ItemStore,
+)
 
 router = APIRouter(prefix="/v1/items", tags=["items"])
 
@@ -34,12 +39,12 @@ class CaptureTextRequest(BaseModel):
     text: str = Field(..., min_length=1)
 
 
-def _open_store() -> ItemStore:
-    return ItemStore()
+_open_store = ItemStore
 
 
 @router.get("")
 async def list_items(
+    request: Request,
     item_type: Optional[str] = Query(default=None),
     status: Optional[str] = Query(default=None),
     due_before: Optional[str] = Query(default=None),
@@ -50,7 +55,7 @@ async def list_items(
 ):
     """List and filter personal items."""
     try:
-        with _open_store() as store:
+        with open_store(request, _open_store) as store:
             items = store.list_items(
                 item_type=item_type,
                 status=status,
@@ -67,11 +72,12 @@ async def list_items(
 
 @router.post("", status_code=201)
 async def create_item(
+    request: Request,
     body: CreateItemRequest, idempotency_key: Optional[str] = Header(default=None)
 ):
     """Create a new personal item."""
     try:
-        with _open_store() as store:
+        with open_store(request, _open_store) as store:
             item = store.add_item(
                 title=body.title,
                 item_type=body.item_type,
@@ -91,25 +97,25 @@ async def create_item(
 
 
 @router.get("/upcoming")
-async def upcoming_items(within_days: int = Query(default=7, ge=0, le=365)):
+async def upcoming_items(request: Request, within_days: int = Query(default=7, ge=0, le=365)):
     """Return open/in-progress items with deadlines in the next N days."""
-    with _open_store() as store:
+    with open_store(request, _open_store) as store:
         items = store.upcoming_deadlines(within_days=within_days)
         return {"items": [i.to_dict() for i in items], "count": len(items)}
 
 
 @router.get("/pending-updates")
-async def pending_update_items():
+async def pending_update_items(request: Request):
     """Return items flagged as needing a resume or portfolio update."""
-    with _open_store() as store:
+    with open_store(request, _open_store) as store:
         items = store.pending_updates()
         return {"items": [i.to_dict() for i in items], "count": len(items)}
 
 
 @router.get("/{item_id}")
-async def get_item(item_id: str):
+async def get_item(request: Request, item_id: str):
     """Fetch a single item by ID."""
-    with _open_store() as store:
+    with open_store(request, _open_store) as store:
         item = store.get_item(item_id)
         if item is None:
             raise HTTPException(status_code=404, detail=f"Item {item_id!r} not found")
@@ -118,6 +124,7 @@ async def get_item(item_id: str):
 
 @router.patch("/{item_id}")
 async def update_item(
+    request: Request,
     item_id: str, body: UpdateItemRequest,
     idempotency_key: Optional[str] = Header(default=None),
     if_match: Optional[str] = Header(default=None),
@@ -127,7 +134,7 @@ async def update_item(
     if not updates or any(v is None for k, v in updates.items() if k != "due_date"):
         raise HTTPException(400, "Specify valid fields to change")
     try:
-        with _open_store() as store:
+        with open_store(request, _open_store) as store:
             item = store.change_once(
                 item_id, updates, key=idempotency_key,
                 version=if_match.strip('"') if if_match is not None else None,
@@ -143,12 +150,13 @@ async def update_item(
 
 @router.delete("/{item_id}")
 async def delete_item(
+    request: Request,
     item_id: str, idempotency_key: Optional[str] = Header(default=None),
     if_match: Optional[str] = Header(default=None),
 ):
     """Delete an item by ID."""
     try:
-        with _open_store() as store:
+        with open_store(request, _open_store) as store:
             if not store.change_once(
                 item_id, None, key=idempotency_key,
                 version=if_match.strip('"') if if_match is not None else None,
@@ -169,7 +177,7 @@ async def capture_item_text(
     from openjarvis.capture.quick_capture import capture_text
 
     try:
-        with _open_store() as store:
+        with open_store(request, _open_store) as store:
             res = capture_text(
                 body.text,
                 store=store,

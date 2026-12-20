@@ -12,7 +12,6 @@ from fastapi.testclient import TestClient
 
 from openjarvis.agents.native_openhands import NativeOpenHandsAgent
 from openjarvis.core.config import JarvisConfig
-from openjarvis.server import item_routes
 from openjarvis.server.app import create_app
 from openjarvis.tools.item_store import ItemStore
 from openjarvis.tools.item_tools import ItemStoreTool
@@ -34,9 +33,8 @@ def _answer(text="Done."):
 
 
 @pytest.fixture
-def api(tmp_path, monkeypatch):
+def api(tmp_path):
     path = str(tmp_path / "items.db")
-    monkeypatch.setattr(item_routes, "_open_store", lambda: ItemStore(path))
     config = JarvisConfig()
     config.capture.enabled = False
     config.reminders.enabled = False

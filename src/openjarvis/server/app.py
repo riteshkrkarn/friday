@@ -299,6 +299,11 @@ def create_app(
     app.state.memory_backend = memory_backend
     app.state._owns_memory_backend = bool(own_memory_backend)
     app.state.memory_service = memory_service
+    from openjarvis.tools.item_tools import ItemStoreTool
+
+    item_tool = getattr(getattr(agent, "_executor", None), "_tools", {}).get("item_store")
+    item_path = item_tool._db_path if type(item_tool) is ItemStoreTool else ""
+    app.state.friday_items_path = item_path
     app.state.personal_memory = None
     storage = getattr(config, "memory", None)
     if getattr(storage, "personal_enabled", False) is True:
@@ -309,8 +314,6 @@ def create_app(
         personal = PersonalMemory(storage.personal_path, storage.personal_profile)
         from openjarvis.core.paths import get_config_dir
 
-        item_tool = getattr(getattr(agent, "_executor", None), "_tools", {}).get("item_store")
-        item_path = getattr(item_tool, "_db_path", "")
         personal.items_path = Path(item_path) if item_path else get_config_dir() / "items.db"
         if storage.personal_profile == "local":
             try:
@@ -377,6 +380,7 @@ def create_app(
             from openjarvis.capture.hotkey_listener import HotkeyCaptureRunner
 
             runner = HotkeyCaptureRunner(
+                db_path=item_path,
                 trigger_key=settings.trigger_key,
                 preferred_backend=settings.preferred_backend,
                 engine=app.state.engine,
@@ -404,6 +408,7 @@ def create_app(
             from openjarvis.reminders.scheduler import DailyReminderScheduler
 
             scheduler = DailyReminderScheduler(
+                db_path=item_path or None,
                 hour=settings.hour,
                 minute=settings.minute,
                 within_days=settings.within_days,

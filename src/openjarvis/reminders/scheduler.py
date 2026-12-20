@@ -46,7 +46,7 @@ class DailyReminderScheduler:
         self._within_days = within_days
         self._poll_interval = poll_interval
         self._clock = clock or (lambda: datetime.now().astimezone())
-        self._run = run or run_daily_reminders
+        self._run = run or self._daily_digest
         self._deliver = deliver or deliver_reminder
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -113,6 +113,12 @@ class DailyReminderScheduler:
                     "WHERE job = ? AND day = ? AND owner = ?",
                     (job, day, owner),
                 )
+
+    def _daily_digest(self, **kwargs):
+        from openjarvis.tools.item_store import ItemStore
+
+        with ItemStore(self._db_path) as items, WebNotificationStore(self._db_path) as web:
+            return run_daily_reminders(store=items, web_store=web, **kwargs)
 
     def check(self) -> bool:
         """Run today's check once after its scheduled time; return whether run."""

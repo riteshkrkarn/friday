@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
 from openjarvis.reminders.service import (
@@ -13,6 +13,7 @@ from openjarvis.reminders.service import (
     build_reminder_digest,
     run_daily_reminders,
 )
+from openjarvis.server.friday_stores import open_store
 from openjarvis.tools.item_store import ItemStore
 
 router = APIRouter(prefix="/v1/reminders", tags=["reminders"])
@@ -24,18 +25,16 @@ class RunRemindersRequest(BaseModel):
     telegram_chat_id: str = ""
 
 
-def _open_item_store() -> ItemStore:
-    return ItemStore()
+_open_item_store = ItemStore
 
 
-def _open_web_store() -> WebNotificationStore:
-    return WebNotificationStore()
+_open_web_store = WebNotificationStore
 
 
 @router.get("/preview")
-async def preview_reminders(within_days: int = Query(default=2, ge=0, le=365)):
+async def preview_reminders(request: Request, within_days: int = Query(default=2, ge=0, le=365)):
     """Preview upcoming/overdue deadlines and pending resume/portfolio updates."""
-    with _open_item_store() as store:
+    with open_store(request, _open_item_store) as store:
         digest = build_reminder_digest(store, within_days=within_days)
         return {
             "has_items": digest.has_items,
@@ -48,10 +47,10 @@ async def preview_reminders(within_days: int = Query(default=2, ge=0, le=365)):
 
 
 @router.post("/run")
-async def trigger_reminders(body: Optional[RunRemindersRequest] = None):
+async def trigger_reminders(request: Request, body: Optional[RunRemindersRequest] = None):
     """Run the daily reminder check and deliver across Email -> Telegram -> Web UI."""
     req = body or RunRemindersRequest()
-    with _open_item_store() as store, _open_web_store() as web_store:
+    with open_store(request, _open_item_store) as store, open_store(request, _open_web_store) as web_store:
         digest, report = run_daily_reminders(
             store=store,
             web_store=web_store,
@@ -71,19 +70,20 @@ async def trigger_reminders(body: Optional[RunRemindersRequest] = None):
 
 @router.get("/notifications")
 async def list_notifications(
+    request: Request,
     unread_only: bool = Query(default=True),
     limit: int = Query(default=50, ge=1, le=500),
 ):
     """List Web UI reminder notifications."""
-    with _open_web_store() as web_store:
+    with open_store(request, _open_web_store) as web_store:
         items = web_store.list_notifications(unread_only=unread_only, limit=limit)
         return {"notifications": items, "count": len(items)}
 
 
 @router.post("/notifications/{notif_id}/read")
-async def mark_notification_read(notif_id: str):
+async def mark_notification_read(request: Request, notif_id: str):
     """Mark a Web UI reminder notification as read."""
-    with _open_web_store() as web_store:
+    with open_store(request, _open_web_store) as web_store:
         if not web_store.mark_read(notif_id):
             raise HTTPException(
                 status_code=404, detail=f"Notification {notif_id!r} not found"

@@ -847,7 +847,8 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
             from openjarvis.learning.repetition import track_chat_request
 
             await asyncio.to_thread(
-                track_chat_request, request_body.messages[-1].content or ""
+                track_chat_request, request_body.messages[-1].content or "",
+                db_path=getattr(request.app.state, "friday_items_path", ""),
             )
         except Exception:
             logger.exception("Could not record repeated chat request")

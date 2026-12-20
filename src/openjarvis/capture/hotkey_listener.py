@@ -69,6 +69,7 @@ class HotkeyCaptureRunner:
         preferred_backend: str = "auto",
         latency_threshold_s: float = 5.0,
         store: Optional[ItemStore] = None,
+        db_path: str = "",
         engine: Any = None,
         model: Optional[str] = None,
         on_captured: Optional[Callable[[CaptureResult], None]] = None,
@@ -79,6 +80,7 @@ class HotkeyCaptureRunner:
         self.preferred_backend = preferred_backend
         self.latency_threshold_s = latency_threshold_s
         self._store = store
+        self._db_path = db_path
         self._engine = engine
         self._model = model
         self._on_captured = on_captured
@@ -92,15 +94,19 @@ class HotkeyCaptureRunner:
             return None
         try:
             audio = record_until_silence()
-            result = capture_audio(
-                audio,
-                idempotency_key=uuid.uuid4().hex,
-                preferred_backend=self.preferred_backend,
-                latency_threshold_s=self.latency_threshold_s,
-                store=self._store,
-                engine=self._engine,
-                model=self._model,
-            )
+            from contextlib import nullcontext
+
+            context = nullcontext(self._store) if self._store else ItemStore(self._db_path)
+            with context as store:
+                result = capture_audio(
+                    audio,
+                    idempotency_key=uuid.uuid4().hex,
+                    preferred_backend=self.preferred_backend,
+                    latency_threshold_s=self.latency_threshold_s,
+                    store=store,
+                    engine=self._engine,
+                    model=self._model,
+                )
             logger.info(
                 "Captured [%s] %r via %s",
                 result.item.item_type,
