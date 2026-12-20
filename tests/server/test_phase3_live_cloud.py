@@ -199,3 +199,63 @@ def test_cloud_agent_can_follow_up_after_link_and_task(tmp_path, monkeypatch):
         items = client.get("/v1/items").json()["items"]
     assert len(items) == 1 and items[0]["title"].lower() == "register for workshop"
     assert items[0]["status"] == "done"
+
+
+def test_live_cloud_fallback_keeps_completed_synthetic_lookup(tmp_path, monkeypatch):
+    from openjarvis.engine._base import EngineConnectionError
+    from openjarvis.engine._stubs import InferenceEngine
+    from openjarvis.engine.multi import MultiEngine
+
+    model = os.getenv("FRIDAY_TEST_MODEL", "groq/openai/gpt-oss-20b")
+    searches = []
+
+    def search(self, **kwargs):
+        searches.append(kwargs["query"])
+        return ToolResult(tool_name="web_search", content="Synthetic workshop city: AURORA.")
+
+    class FailingPrimary(InferenceEngine):
+        def __init__(self):
+            self.calls = 0
+
+        def list_models(self):
+            return ["synthetic-primary"]
+
+        def health(self):
+            return True
+
+        async def stream(self, messages, *, model, **kwargs):
+            if False:
+                yield ""
+
+        def generate(self, messages, *, model, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                return {"content": "", "usage": {}, "tool_calls": [{
+                    "id": "lookup", "name": "web_search", "arguments": '{"query":"synthetic workshop"}',
+                }]}
+            raise EngineConnectionError("synthetic provider outage")
+
+    monkeypatch.setattr(WebSearchTool, "execute", search)
+    primary = FailingPrimary()
+    cloud = CloudEngine()
+    router = MultiEngine([("primary", primary), ("cloud", cloud)],
+                         fallbacks=[("synthetic-primary", "primary"), (model, "cloud")])
+    config = JarvisConfig()
+    config.capture.enabled = config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    agent = NativeOpenHandsAgent(router, "synthetic-primary", tools=[
+        WebSearchTool(), ItemStoreTool(str(tmp_path / "items.db")),
+    ])
+    try:
+        with TestClient(create_app(router, "synthetic-primary", agent=agent, config=config)) as client:
+            response = client.post("/v1/chat/completions", json={
+                "model": "synthetic-primary", "messages": [{"role": "user", "content":
+                    "Search for the synthetic workshop and report its city using the retrieved result."}],
+            })
+        assert response.status_code == 200
+        data = response.json()
+        assert "AURORA" in data["choices"][0]["message"]["content"].upper()
+        assert data["model"] == model
+        assert searches == ["synthetic workshop"]
+    finally:
+        cloud.close()
