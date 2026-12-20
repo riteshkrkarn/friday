@@ -20,7 +20,7 @@ from abc import ABC, abstractmethod
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Iterable, Iterator, List
+from typing import Any, Callable, Iterable, Iterator, List, TypeVar
 
 from openjarvis.core.paths import get_config_dir
 from openjarvis.core.registry import FactStoreRegistry
@@ -32,6 +32,24 @@ if sys.platform != "win32":
 _WINDOWS_LOCK_RETRY_SECONDS = 0.01
 _WINDOWS_LOCK_RETRY_ERRNOS = {errno.EACCES, errno.EAGAIN, errno.EDEADLK}
 _WINDOWS_LOCK_RETRY_WINERRORS = {33}  # ERROR_LOCK_VIOLATION
+
+
+_T = TypeVar("_T")
+
+
+def _retry_windows_sharing(operation: Callable[[], _T]) -> _T:
+    """Readers and atomic replacements can briefly deny each other access."""
+    for _ in range(10):
+        try:
+            return operation()
+        except OSError as exc:
+            # Windows file opens via the CRT may only set errno, while
+            # os.replace reports an access, sharing or lock winerror.
+            denied = sys.platform == "win32" and exc.errno == errno.EACCES
+            if not denied and getattr(exc, "winerror", None) not in (5, 32, 33):
+                raise
+            time.sleep(_WINDOWS_LOCK_RETRY_SECONDS)
+    return operation()
 
 
 def _lock_windows_blocking(
@@ -240,12 +258,14 @@ class LocalFactStore(FactStore):
     # -- persistence --------------------------------------------------------
 
     def _load(self) -> List[Fact]:
-        if not self._path.exists():
-            return []
         facts: List[Fact] = []
         try:
-            text = self._path.read_text(encoding="utf-8")
-        except OSError:
+            text = _retry_windows_sharing(
+                lambda: self._path.read_text(encoding="utf-8")
+            )
+        except FileNotFoundError:
+            # Only a missing store is empty. Propagate other errors so a
+            # writer cannot replace existing facts with a partial snapshot.
             return []
         for line in text.splitlines():
             line = line.strip()
@@ -285,20 +305,8 @@ class LocalFactStore(FactStore):
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as tmp_f:
                 tmp_f.write(payload)
-            # Windows readers can briefly deny replacement. Keep the same
-            # complete snapshot and writer lock until success or a short limit.
-            for attempt in range(11):
-                try:
-                    os.replace(tmp_name, self._path)
-                    break
-                except OSError as exc:
-                    if attempt == 10 or getattr(exc, "winerror", None) not in {
-                        5,  # access denied
-                        32,  # sharing violation
-                        33,  # lock violation
-                    }:
-                        raise
-                    time.sleep(_WINDOWS_LOCK_RETRY_SECONDS)
+            # Retain the complete snapshot and writer lock across retries.
+            _retry_windows_sharing(lambda: os.replace(tmp_name, self._path))
         except BaseException:
             try:
                 os.unlink(tmp_name)
@@ -375,9 +383,20 @@ class LocalFactStore(FactStore):
             self._flush()
         return True
 
+    def _refresh_reader(self) -> None:
+        # Continuous Windows readers can starve an atomic replacement.
+        # Join the writer's lock if available, without creating any files
+        # on a read-only profile or before the first write.
+        path = self._lock_path()
+        if sys.platform == "win32" and os.access(path, os.W_OK):
+            with _cross_process_lock(path):
+                self._sync_from_disk_locked()
+        else:
+            self._sync_from_disk_locked()
+
     def list(self) -> List[Fact]:
         with self._lock:
-            self._sync_from_disk_locked()
+            self._refresh_reader()
             return list(self._facts)
 
     def clear(self) -> int:
@@ -394,7 +413,7 @@ class LocalFactStore(FactStore):
 
     def count(self) -> int:
         with self._lock:
-            self._sync_from_disk_locked()
+            self._refresh_reader()
             return len(self._facts)
 
     @property

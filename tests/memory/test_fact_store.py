@@ -279,6 +279,57 @@ def test_fact_replace_during_windows_read(tmp_path, monkeypatch, blocked):
     assert not list(tmp_path.glob("*.tmp"))
 
 
+def test_independent_readers_never_observe_empty_store_during_writes(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    path = tmp_path / "facts.jsonl"
+    writer = LocalFactStore(path)
+    assert writer.count() == 0
+    assert not list(tmp_path.iterdir())
+    writer.add("first")
+    start = threading.Barrier(4, timeout=10)
+
+    def read_repeatedly():
+        reader = LocalFactStore(path)
+        start.wait()
+        for _ in range(20):
+            assert reader.count() >= 1
+            assert reader.list()[0].text == "first"
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        readers = [pool.submit(read_repeatedly) for _ in range(3)]
+        start.wait()
+        for index in range(15):
+            assert writer.add(f"fact-{index}")
+        for future in readers:
+            future.result()
+    assert writer.count() == 16
+
+
+def test_unreadable_facts_never_look_empty_or_get_overwritten(tmp_path, monkeypatch):
+    path = tmp_path / "facts.jsonl"
+    store = LocalFactStore(path)
+    store.add("original")
+    read = type(path).read_text
+    attempts = []
+
+    def busy(self, *args, **kwargs):
+        if self == path:
+            attempts.append(self)
+            if len(attempts) != 2:
+                error = PermissionError("reader blocked")
+                error.winerror = 32
+                raise error
+        return read(self, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(type(path), "read_text", busy)
+        assert store.count() == 1
+        with pytest.raises(PermissionError, match="reader blocked"):
+            store.add("must not replace")
+    assert [f.text for f in store.list()] == ["original"]
+
+
 def test_new_lock_file_needs_no_unprotected_initial_write(tmp_path):
     path = tmp_path / "facts.jsonl.lock"
     with _cross_process_lock(path):
