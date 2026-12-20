@@ -46,12 +46,20 @@ CAPABILITIES = re.compile(
 
 def needs_memory(text: str) -> bool:
     from datetime import date
-    from openjarvis.agents.specialists.routing import route
+
     from openjarvis.agents.daily import reports_for
     from openjarvis.agents.daily_capture import CAPTURE
+    from openjarvis.agents.specialists.routing import route
 
-    return not (route(text, date.today()) or _GREETING.fullmatch(text) or LIST.fullmatch(text) or DUE.fullmatch(text)
-                or reports_for(text) or CAPTURE.fullmatch(text) or CAPABILITIES.fullmatch(text))
+    return not (
+        route(text, date.today())
+        or _GREETING.fullmatch(text)
+        or LIST.fullmatch(text)
+        or DUE.fullmatch(text)
+        or reports_for(text)
+        or CAPTURE.fullmatch(text)
+        or CAPABILITIES.fullmatch(text)
+    )
 
 
 @dataclass(frozen=True)

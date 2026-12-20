@@ -1133,7 +1133,7 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                     request_body,
                     complexity_info,
                     cancel_event=cancel_event,
-                    specialist_deadline=time.monotonic() + timeout - min(2, timeout * 0.2),
+                    specialist_deadline=_specialist_deadline(timeout),
                     trace_store=getattr(request.app.state, "trace_store", None),
                     bus=getattr(request.app.state, "bus", None),
                     research_callback=collect_research,
@@ -1721,14 +1721,19 @@ def _handle_agent(
     from openjarvis.agents.specialists.coordinator import DelegatedResult
 
     delegated = isinstance(result, DelegatedResult)
+    reason = None
+    if result.metadata.get("max_turns_exceeded"):
+        reason = "step_limit"
+    elif result.metadata.get("incomplete"):
+        reason = "partial_delegation" if delegated else "partial_report"
+    elif result.metadata.get("missing_source"):
+        reason = "missing_source"
+    elif ctx.metadata.get("unresolved_actions"):
+        reason = "unverified_action"
     return ChatCompletionResponse(
         specialists=result.metadata["delegation"] if delegated else None,
         model=_actual_model(getattr(agent, "_engine", None), model),
-        interruption_reason=("step_limit" if result.metadata.get("max_turns_exceeded")
-                             else "partial_delegation" if delegated and result.metadata.get("incomplete")
-                             else "partial_report" if result.metadata.get("incomplete")
-                             else "missing_source" if result.metadata.get("missing_source")
-                             else "unverified_action" if ctx.metadata.get("unresolved_actions") else None),
+        interruption_reason=reason,
         choices=[
             Choice(
                 message=ChoiceMessage(
@@ -1756,6 +1761,11 @@ def _handle_agent(
             for item in result.tool_results if not item.metadata.get("recovered_receipt")
         ],
     )
+
+
+def _specialist_deadline(timeout: float) -> float:
+    """Keep the last 20% (up to two seconds) for reporting in both chat modes."""
+    return time.monotonic() + timeout - min(2, timeout * 0.2)
 
 
 def _agent_deadline(timeout_seconds) -> float:
@@ -1873,7 +1883,7 @@ async def _handle_agent_stream(
                     trace_store=trace_store,
                     bus=bus,
                     cancel_event=cancel_event,
-                    specialist_deadline=time.monotonic() + timeout_seconds - min(2, timeout_seconds * 0.2),
+                    specialist_deadline=_specialist_deadline(timeout_seconds),
                     progress_callback=publish_progress,
                     research_callback=publish_research,
                     action_callback=publish_action,

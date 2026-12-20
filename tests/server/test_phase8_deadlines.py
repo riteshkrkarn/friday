@@ -61,3 +61,13 @@ def test_clock_expiry_and_cleanup(monkeypatch):
     with budget.specialist_budget(executor, None, lambda _: None):
         parent.set()
         assert executor._cancel_event.is_set()
+
+
+@pytest.mark.parametrize(("timeout", "remaining"), [(5, 4), (300, 298)])
+def test_reporting_reserve_scales_with_request_limit(monkeypatch, timeout, remaining):
+    from openjarvis.server import routes
+
+    clock = MagicMock()
+    clock.monotonic.return_value = 1000
+    monkeypatch.setattr(routes, "time", clock)
+    assert routes._specialist_deadline(timeout) == 1000 + remaining

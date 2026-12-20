@@ -694,21 +694,28 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         )
 
         messages = self._build_messages(input, context, system_prompt=system_prompt)
-        if (type(self) is NativeOpenHandsAgent and context
-                and context.metadata.get("allow_source_selection")
-                and self._can_direct_lookup()
-                and not load_system_prompt_override("native_openhands")):
+        if (
+            type(self) is NativeOpenHandsAgent
+            and context
+            and context.metadata.get("allow_source_selection")
+            and self._can_direct_lookup()
+            and not load_system_prompt_override("native_openhands")
+        ):
             from openjarvis.agents.specialists.coordinator import coordinate
             from openjarvis.agents.specialists.routing import route
             from openjarvis.prompt.time_context import resolve_timezone
 
             _, zone = resolve_timezone(context.metadata.get("configured_timezone", ""))
-            objective = route(input, datetime.now(zone).date(), context.conversation.messages)
+            objective = route(
+                input, datetime.now(zone).date(), context.conversation.messages
+            )
             if objective:
                 from openjarvis.agents.specialists.budget import specialist_budget
 
                 with specialist_budget(
-                    self._executor, context.metadata.get("specialist_deadline"), self._generate
+                    self._executor,
+                    context.metadata.get("specialist_deadline"),
+                    self._generate,
                 ) as select:
                     outcome = coordinate(objective, self._executor, select)
                 self._emit_turn_end(turns=outcome.turns)
