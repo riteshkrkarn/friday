@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional
 
 from openjarvis.core.friday_prompts import load_prompt
 from openjarvis.core.paths import get_config_dir
+from openjarvis.learning.assistance import preferences
 
 DEFAULT_REPEAT_THRESHOLD = 3
 RULE_STATUSES = ("proposed", "accepted", "rejected")
@@ -174,6 +175,8 @@ class RepetitionStore:
         """Count distinct requests and create at most one proposal per action."""
         with self._conn:
             self._conn.execute("BEGIN IMMEDIATE")
+            if not preferences(self._conn).learning:
+                return None
             if operation is not None:
                 payload = json.dumps([action_key, operation], ensure_ascii=False)
                 token = hashlib.sha256(payload.encode()).hexdigest()
