@@ -701,6 +701,18 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         )
 
         messages = self._build_messages(input, context, system_prompt=system_prompt)
+        from openjarvis.tools.item_intent import item_intent
+        from openjarvis.tools.item_tools import ItemStoreTool
+
+        if type(self._executor._tools.get("item_store")) is ItemStoreTool:
+            intent = item_intent(input, context.conversation.messages if context else [],
+                                 context.metadata.get("configured_timezone", "") if context else "")
+            self._executor._item_intent = intent
+            if context:
+                context.metadata["item_intent"] = intent
+            if intent and intent.question:
+                self._emit_turn_end(turns=0)
+                return AgentResult(content=intent.question, turns=0)
         if context:
             state = WorkingContext.from_turns(context.conversation.messages)
             context.metadata["working_context"] = state

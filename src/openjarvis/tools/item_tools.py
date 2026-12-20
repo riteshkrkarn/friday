@@ -200,6 +200,10 @@ class ItemStoreTool(BaseTool):
         try:
             with ItemStore(self._db_path) as store:
                 selection_text = kwargs.get("_selection_text")
+                intent = kwargs.get("_item_intent")
+                if intent and action in ("add", "update", "delete") and not intent.accepts(action, kwargs):
+                    return ToolResult(self.tool_id, "The proposed action differs from the request.",
+                                      success=False, metadata={"action_mismatch": True})
                 if (action in _NEGATED_ITEM_ACTIONS and isinstance(selection_text, str)
                         and _NEGATED_ITEM_ACTIONS[action].search(selection_text)):
                     return ToolResult(
@@ -258,6 +262,9 @@ class ItemStoreTool(BaseTool):
                             metadata={"selection_mismatch": True},
                         )
                     item = store.get_item(item_id)
+                    if item and intent and not intent.match(item.id, item.title, item.item_type):
+                        return ToolResult(self.tool_id, "The selected target differs from the request.",
+                                          success=False, metadata={"title_mismatch": True})
                     named_group = explicit_multi_named_tasks(selection_text)
                     if item and named_group and not mentioned_ids:
                         titles, expected_status = named_group
@@ -275,7 +282,7 @@ class ItemStoreTool(BaseTool):
                                           metadata={"action_mismatch": True})
                     request_text = selection_text.split("\nReferenced item IDs: ", 1)[0]
                     explicit = _EXPLICIT_SINGLE_TASK.fullmatch(request_text)
-                    if item and explicit:
+                    if item and explicit and not intent:
                         title = (explicit.group("change_title") or explicit.group("delete_title")).strip()
                         # Leave multi-target and quoted syntax to their own
                         # guards; only interpret an unambiguous single title.
@@ -392,7 +399,10 @@ class ItemStoreTool(BaseTool):
                     item_id = str(kwargs.get("id", "")).strip()
                     if not store.delete_item(item_id):
                         return self._err(f"Item {item_id!r} not found")
-                    return self._ok({"deleted": item_id})
+                    result = self._ok({"deleted": item_id})
+                    if intent and item:
+                        result.metadata["deleted_target"] = (item.title, item.item_type)
+                    return result
 
                 if action == "list":
                     items = store.list_items(

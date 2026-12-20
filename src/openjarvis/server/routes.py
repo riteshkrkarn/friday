@@ -375,7 +375,42 @@ def _exact_history_value(result, input_text: str) -> str | None:
     return None
 
 
-def _verified_agent_content(result, input_text: str = "") -> str:
+def _check_item_outcome(intent, results) -> str | None:
+    """Reconcile the command with store results regardless of the model's phrasing."""
+    confirmed = set()
+    for result in results:
+        meta = result.metadata
+        if (not result.success or result.tool_name != "item_store" or meta.get("outcome_unknown")
+                or not meta.get("_verified_item_source")
+                or meta.get("arguments", {}).get("action") != intent.action):
+            continue
+        try:
+            data = json.loads(result.content)
+            if intent.action == "delete":
+                item_id = data["deleted"]
+                title, kind = meta["deleted_target"]
+            else:
+                if intent.status and data.get("status") != intent.status:
+                    continue
+                if intent.due and data.get("due_date") != intent.due:
+                    continue
+                item_id, title, kind = data["id"], data["title"], data["item_type"]
+            target = intent.match(item_id, title, kind)
+            if target:
+                confirmed.add(target)
+        except (TypeError, ValueError, KeyError, AttributeError):
+            continue
+    expected = {target.casefold() for target in intent.targets}
+    if confirmed == expected:
+        return None
+    if len(expected) > 1:
+        return (f"I could confirm {len(confirmed)} of {len(expected)} requested task changes. "
+                "Please check the remaining items." + _current_action_summary(results))
+    verb = "deleted" if intent.action == "delete" else "updated"
+    return f"I could not confirm that the item was {verb} as requested. Please check its title or ID."
+
+
+def _verified_agent_content(result, input_text: str = "", *, intent=None) -> str:
     """Do not relay an unverified success claim after a tool reports failure."""
     failures = [item for item in result.tool_results if not item.success]
     if (getattr(result, "metadata", None) or {}).get("max_turns_exceeded"):
@@ -392,6 +427,11 @@ def _verified_agent_content(result, input_text: str = "") -> str:
             message += "\n\nExcerpts from completed web lookups (unverified source content):\n\n" + excerpts
         return message + "\n\nCheck completed actions before continuing."
     if not failures:
+        if intent and not intent.question:
+            mismatch = _check_item_outcome(intent, result.tool_results)
+            if mismatch:
+                return mismatch
+            return result.content or _current_action_summary(result.tool_results)
         from openjarvis.tools.item_tools import (
             explicit_multi_named_tasks, explicit_multi_task_request, explicit_single_task_status,
             explicit_title_only_task,
@@ -1587,7 +1627,7 @@ def _handle_agent(
             Choice(
                 message=ChoiceMessage(
                     role="assistant",
-                    content=_verified_agent_content(result, input_text),
+                    content=_verified_agent_content(result, input_text, intent=ctx.metadata.get("item_intent")),
                     audio=audio_meta,
                 ),
                 finish_reason="stop",

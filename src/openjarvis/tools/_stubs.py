@@ -259,6 +259,7 @@ class ToolExecutor:
         self._request_journal_path: Optional[str] = None
         self._request_fingerprint: Optional[str] = None
         self._session_user_text: Optional[str] = None
+        self._item_intent = None
         self._session_prohibited_items: set[tuple[str, str]] = set()
         self._session_read_only = False
         # Running taint accumulated across this executor's tool calls. Data
@@ -291,6 +292,7 @@ class ToolExecutor:
             self._item_create_confirmed.clear()
             self._duplicate_item_key = None
         self._session_user_text = str(content[-1]) if content else None
+        self._item_intent = None
         self._session_prohibited_items = set()
         self._session_read_only = False
         try:
@@ -644,6 +646,7 @@ class ToolExecutor:
 
         # Internal selection context cannot be supplied by the model.
         params.pop("_selection_text", None)
+        params.pop("_item_intent", None)
         params.pop("_item_create_key", None)
         params.pop("_legacy_item_create_key", None)
         params.pop("_item_request_scope", None)
@@ -709,6 +712,7 @@ class ToolExecutor:
         # perf_counter: time.time() is ~16 ms on Windows; fast tools read as 0 s.
         t0 = time.perf_counter()
         selection_text = self._session_user_text
+        intent = self._item_intent
         checkpoint_key = None
         if (tool_call.name == "web_search" and read_only and self._request_scope
                 and self._request_attempt_id and self._request_fingerprint):
@@ -749,6 +753,8 @@ class ToolExecutor:
                 from openjarvis.tools.item_tools import ItemStoreTool
 
                 if isinstance(tool, ItemStoreTool):
+                    if intent is not None and type(tool) is ItemStoreTool:
+                        call_params["_item_intent"] = intent
                     if selection_text is not None:
                         call_params["_selection_text"] = selection_text
                     if item_create_key:
