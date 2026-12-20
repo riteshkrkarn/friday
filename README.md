@@ -181,7 +181,7 @@ Optional semantic search sends queries and eligible shared text to OpenAI and re
 
 ## Implementation Status & Roadmap
 
-Phases I through VII cover cloud failover, identity, actions, working context, personal memory, connected daily workflows and proactive assistance. Phase VIII will address specialized agent delegation. Live memory-provider testing and installed desktop validation remain open. See the [eight-phase roadmap](AGENT_ROADMAP.md), [original scope](PLAN.md) and [project history](JOURNEY.md).
+All eight prototype phases are implemented. Friday now has cloud failover, capability awareness, verified actions, working context, personal memory, connected daily workflows, proactive assistance and read-only specialist reviews. Live provider, external delivery and installed desktop validation remain open. See the [eight-phase roadmap](AGENT_ROADMAP.md), [original scope](PLAN.md) and [project history](JOURNEY.md).
 
 ### Daily workflows
 
@@ -205,6 +205,18 @@ Open **Today → Suggestions** to review up to three suggestions. Friday looks f
 Try **“What do you suggest today?”** or **“Show my reminder activity”**. Empty chat shows only a count. Reviewing or hiding that notice silences it in this browser for the rest of the day. It never sends a chat message.
 
 For API clients, `GET /v1/repetitions/assistance` returns settings, suggestions and activity. Append `?summary=true` to fetch only the day and count. Send changed settings and the current numeric `version` with `PATCH` to the same endpoint. Use `POST /v1/repetitions/suggestions/{id}/respond` with the returned `day` and a `decision` of `snooze` or `dismiss`. Refresh on `409`.
+
+### Specialist reviews
+
+In the default native chat, try **“Prepare my weekly review”**. Friday checks active work and completed milestones awaiting portfolio updates, then proposes sessions for the next seven days starting today. **“Make that a 2-session plan”** revises the same review. The plan is advice. It leaves tasks, calendars and reminders unchanged.
+
+- **“Plan my day”** or **“Plan my week in 3 sessions”** uses Today. Friday flags crowded dates and reports work that did not fit. The limit is seven sessions.
+- **“Review my portfolio”** lists completed projects, hackathons and achievements marked for an update.
+- **“Compare internships:”** followed by two or three space-separated public URLs compares excerpts and reported deadlines. **“Plan my week using these links:”** accepts one to three URLs. A revision needs **“using the same links”** to authorize another review of the earlier pages.
+
+The [coordinator](src/openjarvis/agents/specialists/coordinator.py) uses the built-in item and web tools under current permissions. Local planning and portfolio reviews need no model call. For research, the configured model may receive up to eight short passages per page to select a quote. The selector receives no tools, chat history or Today records. Friday shows direct excerpts and marks the review partial if screening flags sensitive text, if the model returns an invalid answer or if selection times out. Only supply pages you are comfortable sharing.
+
+Check `specialists` in `GET /v1/capabilities` for available roles. Custom system prompts or caller-supplied tools can change routing. Chat returns `specialists` in JSON or `specialist_progress` events while streaming. A missing required page blocks the proposed plan. If a tool reaches its rate limit, wait for the reported delay before retrying. For `partial_delegation`, retry with the original messages and both IDs to reuse eligible pages under current permissions and refresh Today. See the [workflow checks](test.md#phase-viii-workflows).
 
 ### Agent reliability
 

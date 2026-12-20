@@ -1,6 +1,6 @@
 # Friday's agent architecture roadmap
 
-This document records the eight-phase working roadmap discussed for Friday's cloud-first personal assistant. The later phases are directional and may change as the product vision develops. [JOURNEY.md](JOURNEY.md) records the project's history; [PLAN.md](PLAN.md) describes the original product scope. A checked item refers to implemented and tested paths, not a guarantee for every agent, integration, or deployment.
+All eight phases of Friday's cloud-first personal assistant have prototype implementations. [JOURNEY.md](JOURNEY.md) records the project's history and [PLAN.md](PLAN.md) describes the original product scope. Checked items cover the tested paths. Live validation is tracked separately.
 
 ## 1. Cloud reliability — implemented, live validation pending
 
@@ -177,11 +177,42 @@ Friday offers suggestions from active deadlines, completed work that needs a por
 
 **Limits.** The server needs to be running. Schedules use the server's local clock. A quiet window can defer delivery until later that day. Missed days are not replayed. An in-flight send may finish after a pause. Routine learning covers built-in item saves and recognized English brief requests. It does not infer free-form automations. Tests used temporary databases, simulated channels and a browser test environment. Live delivery and packaged desktop behavior remain unverified.
 
-Phase VIII, specialized agent delegation, is next.
+Phase VIII builds on these permission and reporting checks.
 
-## 8. Specialized agent delegation — planned
+## 8. Specialized agent delegation — prototype milestone complete
 
-Delegate suitable, inspectable work to specialist agents, preserving the objective, context, permissions and verified outcomes. Keep Friday responsible for reporting results and unresolved work.
+Friday owns the request and verifies the result. Four read-only specialists handle a limited set of English planning, portfolio and opportunity reviews. For example, **Prepare my weekly review** checks active work and completed portfolio items, then proposes sessions. It leaves Today and reminders unchanged.
+
+### Choosing and checking the work
+
+- [x] 8.1 — Recognize supported objectives, time horizons, session counts and supplied links. Ask for clarification when an explicit delegation is ambiguous. [Routing tests](tests/agents/test_phase8_routing.py)
+- [x] 8.2 — Grant one read per assigned source through the existing tool executor. Validate the returned arguments and expose only the item fields needed for the review. [Source tests](tests/agents/test_phase8_sources.py)
+- [x] 8.3 — Rank workload, flag completed milestones awaiting portfolio updates and propose one to seven sessions. Report crowded days and work outside the plan. [Planning tests](tests/agents/test_phase8_planning.py)
+- [x] 8.4 — Let the model pick numbered excerpts from up to three supplied links without receiving tool access, Today records or chat history. Fall back to direct quotes. [Research tests](tests/agents/test_phase8_research.py)
+- [x] 8.5 — Check record IDs, coverage, dates, capacity and citation indexes against source evidence before presenting results. [Verification tests](tests/agents/test_phase8_verification.py)
+- [x] 8.6 — Run only the required specialists, honor cancellation, preserve independent results and withhold plans missing required reads. [Coordinator tests](tests/agents/test_phase8_coordinator.py)
+
+### Chat and recovery
+
+- [x] 8.7 — Route supported requests through native chat, skip unrelated memory retrieval and report specialist outcomes in both JSON and streaming responses. [API tests](tests/server/test_phase8_chat.py)
+- [x] 8.8 — Retry after a server restart with fresh Today records and eligible page results. Check permissions again and reject reuse in another conversation. [Recovery tests](tests/server/test_phase8_recovery.py)
+- [x] 8.9 — Describe the configured specialists, required tools and cloud input in the capability API and chat. [Capability tests](tests/server/test_phase8_capabilities.py)
+- [x] 8.10 — Show specialist status separately from tool calls and preserve partial and interrupted outcomes in chat history. [Web tests](frontend/src/components/Chat/ToolProgress.test.tsx)
+- [x] 8.11 — Bound optional passage selection to 15 seconds or less and return evidence if the provider stalls. Verify that the next turn works. [Timeout tests](tests/server/test_phase8_deadlines.py)
+- [x] 8.12 — Compare consistent YYYY-MM-DD deadlines in the excerpts, flag expired dates and exclude conflicting dates from scheduling.
+- [x] 8.13 — Carry the planning horizon through consecutive session revisions. Ask before reusing earlier links.
+- [x] 8.14 — Skip model selection for an entire batch when the existing detector flags personal data or secrets in excerpts.
+- [x] 8.15 — Preserve exact URLs, including punctuation and query commas, through repeated confirmations. Clarify competing instructions about which links to use.
+- [x] 8.16 — Use the same reporting reserve in both chat modes, up to two seconds or 20% of the request timeout, whichever is smaller.
+- [x] 8.17 — Explain tool rate limits using the executor's retry delay. Keep completed work, avoid automatic retries and verify that a later retry succeeds in [chat tests](tests/server/test_phase8_chat.py).
+
+**Verification.** The broader regression run passed 968 backend tests. Fourteen additional rate-limiter cases required the unavailable native Rust extension and were skipped. The focused runs passed all 67 Phase VIII checks and 73 memory checks, including the final concurrent-reader test. These runs overlap. All 177 frontend tests, TypeScript checking and the production web build passed. Vite warned about large chunks and a redundant dynamic analytics import. The [test guide](test.md#phase-viii-workflows) includes a short walkthrough. In the restart test, one of two pages failed. Friday kept the successful page, checked the missing page on retry and removed a newly completed task from the proposed workload.
+
+**Windows memory follow-up.** The broader run exposed a separate race in the legacy JSONL fact store. Three fixes cover atomic replacement during reads, first use of a lock file and failed reads that could look like an empty store. The [fact store tests](tests/memory/test_fact_store.py) cover concurrent access and persistent failures. The personal SQLite schema is unchanged.
+
+**Limits.** The specialists run in sequence and only recommend actions. The workload review checks up to 24 items per status and flags truncated results. The planner has no calendar availability. Web findings cover excerpts and can miss information elsewhere on a page. The privacy detector uses patterns and can miss sensitive text. A provider call already in flight may finish after Friday stops waiting. Automated checks used temporary data, simulated providers and pages, and a browser test environment.
+
+**Roadmap status.** All eight phases now have prototype implementations. Live provider behavior, real sites, external delivery and the packaged desktop experience still need validation. Use those results to decide which workflows to broaden.
 
 ## Working practice
 

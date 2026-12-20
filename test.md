@@ -57,6 +57,25 @@ Optional web walkthrough with a separate test profile and no external delivery c
 3. Choose **Change schedule**, select Monday at 07:15 and use **Change and accept**. Confirm the approved time, then stop the reminder. A stopped scheduler should still show the approval separately from delivery history.
 4. Turn off suggestions in **Assistance preferences**. Ask **What do you suggest today?** and check that Friday explains they are off. Restore the preference and remove your test task.
 
+## Phase VIII workflows
+
+Run these checks from the repository root in PowerShell. They use temporary data and simulated pages and models.
+
+```powershell
+$checks = Get-ChildItem tests/agents, tests/server -Filter test_phase8_*.py
+uv run --extra dev --extra server --extra inference-cloud pytest -q $checks.FullName
+npm --prefix frontend test -- src/components/Chat/ToolProgress.test.tsx
+```
+
+For an optional web check, use the default native chat and a test profile.
+
+1. In Today, add **TEST-Lab prep** due today and mark a test project done with a pending portfolio update.
+2. Ask **Prepare my weekly review**. Expect workload, portfolio and planning results. Check that the task, project and reminders are unchanged.
+3. Ask **Make that a 2-session plan** in the same chat. Expect the same seven-day horizon with at most two sessions. Reload the chat and check that the specialist outcomes are still visible.
+4. Ask **Delegate: delete my tasks**. Friday should ask for a supported request and leave both records alone. Remove the test records yourself.
+
+Optional live research sends requests to the supplied sites and may send excerpts to the configured model. Use only public links you intend to share. Ask **Plan my week using these links:** followed by two space-separated URLs. Then ask **Make it 3 sessions**. Expect a question before any new page read. Confirm with **Make it 3 sessions using the same links**. If a page fails, look for a partial result and a withheld plan. The automated recovery test covers a repeatable failure and retry.
+
 ## 1. Start Friday
 
 1. Open a **new PowerShell window**. A new window picks up the Rust installation.

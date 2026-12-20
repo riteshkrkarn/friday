@@ -144,4 +144,14 @@ The first repetition tracker counted events over the entire history. It could su
 
 We used the same principle for current work. A large overdue backlog could fill every suggestion slot. Friday now reserves space for different kinds of work, shows why it selected each one and links back to the source. The empty chat screen receives only a count. A user can hide that notice, snooze an individual suggestion, pause learning or stop an approved routine.
 
-A scheduled job finishing also tells us little about whether a message arrived. Our [restart test](tests/server/test_phase7_workflow.py) exercises a web success and an uncertain Telegram result. Friday keeps both outcomes visible and avoids a duplicate send. The [Phase VII prototype](AGENT_ROADMAP.md) is complete. The next step is to preserve those permissions and reporting standards when Friday delegates work.
+A scheduled job finishing also tells us little about whether a message arrived. Our [restart test](tests/server/test_phase7_workflow.py) exercises a web success and an uncertain Telegram result. Friday keeps both outcomes visible and avoids a duplicate send. The [Phase VII prototype](AGENT_ROADMAP.md) is complete.
+
+### Phase VIII — keeping Friday responsible for the answer
+
+A long website request had already shown us what could go wrong. Some page reads succeeded, another failed, and the request timed out before Friday could summarize the findings. We wanted a useful answer even if the last step failed.
+
+We started with a weekly review. A workload specialist checks active items, a portfolio specialist reviews completed milestones, and a planner proposes a limited number of sessions. Friday verifies the records and dates before presenting the result. For linked opportunities, a fourth specialist checks page excerpts. A model can choose an excerpt by number. It cannot turn that choice into a new action or invent a quote.
+
+The [restart test](tests/server/test_phase8_recovery.py) illustrates why different sources need different treatment. Friday reused a successful page after checking access again, retried the failed page and refreshed Today. A task completed between attempts disappeared from the suggested workload. A [separate test](tests/server/test_phase8_deadlines.py) held the model call open and still got the excerpts back.
+
+All eight [roadmap phases](AGENT_ROADMAP.md) now have prototype implementations. We kept delegation read-only and limited to recognizable requests. The next useful evidence will come from trying real study and internship weeks with live providers and the installed app, especially when a site fails or a free model is slow.
