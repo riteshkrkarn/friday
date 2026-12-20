@@ -66,3 +66,61 @@ def test_followup_with_prior_user_context_still_reaches_agent(tmp_path):
     assert engine.generate.call_count == 2
     with ItemStore(path) as store:
         assert store.get_item(item.id).status == "done"
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_bare_deadline_reminder_explains_limit_and_asks_for_details(tmp_path, stream):
+    path = str(tmp_path / "items.db")
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    config = JarvisConfig()
+    config.capture.enabled = config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(path)])
+    with TestClient(create_app(engine, "test-model", agent=agent, config=config)) as client:
+        response = client.post("/v1/chat/completions", json={
+            "model": "test-model", "stream": stream,
+            "messages": [{"role": "user", "content": "Remind me before the deadline"}],
+        })
+    assert response.status_code == 200
+    assert "can't schedule a specific reminder" in response.text
+    assert "Which task and deadline" in response.text
+    engine.generate.assert_not_called()
+    with ItemStore(path) as store:
+        assert store.list_items() == []
+
+
+def test_deadline_reminder_with_prior_context_still_reaches_agent(tmp_path):
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.return_value = {"content": "I cannot schedule that reminder.", "usage": {}}
+    config = JarvisConfig()
+    config.capture.enabled = config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(str(tmp_path / "items.db"))])
+    with TestClient(create_app(engine, "test-model", agent=agent, config=config)) as client:
+        response = client.post("/v1/chat/completions", json={"model": "test-model", "messages": [
+            {"role": "user", "content": "The deadline for Alpha is next week."},
+            {"role": "assistant", "content": "Understood."},
+            {"role": "user", "content": "Remind me before the deadline"},
+        ]})
+    assert response.status_code == 200
+    engine.generate.assert_called_once()
+
+
+def test_deadline_reminder_with_caller_system_instruction_uses_agent(tmp_path):
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.return_value = {"content": "Je ne peux pas programmer ce rappel.", "usage": {}}
+    config = JarvisConfig()
+    config.capture.enabled = config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(str(tmp_path / "items.db"))])
+    with TestClient(create_app(engine, "test-model", agent=agent, config=config)) as client:
+        response = client.post("/v1/chat/completions", json={"model": "test-model", "messages": [
+            {"role": "system", "content": "Answer in French."},
+            {"role": "user", "content": "Remind me before the deadline"},
+        ]})
+    assert response.status_code == 200
+    engine.generate.assert_called_once()
+    assert "Je ne peux pas" in response.text

@@ -48,6 +48,10 @@ _UNRESOLVED_ITEM_REFERENCE = re.compile(
     r"(?:\s+(?:as\s+)?(?:done|complete|completed|open))?[.!?]?\s*$",
     re.IGNORECASE,
 )
+_BARE_DEADLINE_REMINDER = re.compile(
+    r"^\s*(?:please\s+)?remind\s+me\s+before\s+(?:the|its)\s+deadline[.!?]*\s*$",
+    re.IGNORECASE,
+)
 _RELATIVE_DATE_REFERENCE = re.compile(
     r"\b(?:today|tomorrow|tonight|yesterday|this\s+(?:week|month|year)|"
     r"next\s+(?:week|month|year|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b",
@@ -1253,10 +1257,29 @@ def _handle_agent(
     # Last message is the input
     input_text = req.messages[-1].content if req.messages else ""
 
+    from openjarvis.agents.prompt_loader import load_system_prompt_override
+
+    if (_BARE_DEADLINE_REMINDER.fullmatch(input_text or "") and direct_lookup_allowed
+            and callable(getattr(agent, "_can_direct_lookup", None)) and agent._can_direct_lookup()
+            and not load_system_prompt_override(getattr(agent, "agent_id", ""))
+            and not any(message.role == "user" and (message.content or "").strip()
+                        for message in req.messages[:-1])):
+        tool_names = {getattr(getattr(tool, "spec", None), "name", "")
+                      for tool in getattr(agent, "_tools", ())}
+        if not tool_names.intersection({"reminder", "schedule_reminder", "reminder_schedule"}):
+            return ChatCompletionResponse(
+                model=model,
+                choices=[Choice(message=ChoiceMessage(content=(
+                    "I can't schedule a specific reminder from chat yet. "
+                    "Which task and deadline would you like to record? "
+                    "If daily reminders are enabled, upcoming deadlines can appear there."
+                )))],
+            )
+
     # Without any earlier user turn, a bare reference does not identify a
     # target. Ask before the model can guess and execute a write.
     if (_UNRESOLVED_ITEM_REFERENCE.fullmatch(input_text or "")
-            and not any(message.role == "user" and message.content.strip()
+            and not any(message.role == "user" and (message.content or "").strip()
                         for message in req.messages[:-1])):
         return ChatCompletionResponse(
             model=model,
