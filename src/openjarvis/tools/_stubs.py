@@ -260,6 +260,7 @@ class ToolExecutor:
         self._request_fingerprint: Optional[str] = None
         self._session_user_text: Optional[str] = None
         self._item_intent = None
+        self._skip_web = False
         self._session_prohibited_items: set[tuple[str, str]] = set()
         self._session_read_only = False
         # Running taint accumulated across this executor's tool calls. Data
@@ -293,6 +294,7 @@ class ToolExecutor:
             self._duplicate_item_key = None
         self._session_user_text = str(content[-1]) if content else None
         self._item_intent = None
+        self._skip_web = False
         self._session_prohibited_items = set()
         self._session_read_only = False
         try:
@@ -494,6 +496,10 @@ class ToolExecutor:
         elif tool_call.name == "web_search":
             from openjarvis.tools.web_search import WebSearchTool
 
+            if self._skip_web:
+                return ToolResult(tool_name=tool_call.name, success=False,
+                                  content="The user asked not to open links in this request.",
+                                  metadata={"action_negated": True})
             read_only = type(tool) is WebSearchTool
         elif tool_call.name == "conversation_history":
             from openjarvis.agents.native_openhands import _ConversationHistoryTool
@@ -932,6 +938,7 @@ class ToolExecutor:
                 logger.debug("Tool-output injection scan failed", exc_info=True)
 
         if (checkpoint_key and result.success and not result.metadata.get("deduplicated")
+                and (result.content or "").strip() not in {"", "No content found at URL.", "No results found."}
                 and not result.metadata.get("outcome_unknown")
                 and not result.metadata.get("injection_flagged")
                 and not result.metadata.get("_taint")

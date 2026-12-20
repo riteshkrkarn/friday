@@ -646,6 +646,64 @@ def test_mixed_research_and_action_resume_across_timeout_and_model_switch(tmp_pa
         assert [item.title for item in store.list_items()] == ["Register"]
 
 
+@pytest.mark.parametrize("problem", ["failed", "flagged", "empty", "unknown"])
+def test_required_pages_gate_saves_until_recovered(tmp_path, monkeypatch, problem):
+    path = str(tmp_path / "items.db")
+    calls = []
+
+    def search(self, query):
+        calls.append(query)
+        if query.endswith("/b") and calls.count(query) == 1:
+            return ToolResult(
+                tool_name="web_search", success=problem != "failed",
+                content="No content found at URL." if problem == "empty" else "unusable page",
+                metadata={"injection_flagged": problem == "flagged", "outcome_unknown": problem == "unknown"},
+            )
+        return ToolResult(tool_name="web_search", content=f"Workshop dates from {query}")
+
+    monkeypatch.setattr(WebSearchTool, "execute", search)
+    engine = MagicMock(engine_id="mock")
+    engine.generate.side_effect = [
+        {"content": "", "tool_calls": [{"id": "save", "name": "item_store", "arguments": json.dumps({
+            "action": "add", "item_type": "task", "title": "Register",
+        })}], "usage": {}},
+        {"content": "Saved the task.", "usage": {}},
+    ]
+    request = {"model": "test-model", "request_id": "read-save", "conversation_id": "workshops",
+               "messages": [{"role": "user", "content":
+                   "Compare https://example.com/a and https://example.com/b then save a task called Register."}]}
+    with TestClient(_app(path, engine, 5)) as client:
+        first = client.post("/v1/chat/completions", json=request).json()
+    assert first["interruption_reason"] == "missing_source"
+    text = first["choices"][0]["message"]["content"]
+    assert "1 of 2 required links" in text and "Workshop dates" in text and "unusable page" not in text
+    engine.generate.assert_not_called()
+    with ItemStore(path) as store:
+        assert not store.list_items()
+    with TestClient(_app(path, engine, 5)) as client:
+        second = client.post("/v1/chat/completions", json=request).json()
+    assert "Saved the task" in second["choices"][0]["message"]["content"]
+    assert calls == ["https://example.com/a", "https://example.com/b", "https://example.com/b"]
+    with ItemStore(path) as store:
+        assert [item.title for item in store.list_items()] == ["Register"]
+
+
+def test_explicit_no_lookup_applies_to_prefetch_and_model_calls(tmp_path, monkeypatch):
+    search = MagicMock()
+    monkeypatch.setattr(WebSearchTool, "execute", search)
+    engine = MagicMock(engine_id="mock")
+    engine.generate.side_effect = [
+        {"content": "", "tool_calls": [{"id": "read", "name": "web_search",
+            "arguments": '{"query":"https://example.com/read"}'}], "usage": {}},
+        {"content": "Done.", "usage": {}},
+    ]
+    with TestClient(_app(str(tmp_path / "items.db"), engine, 5)) as client:
+        response = client.post("/v1/chat/completions", json={"model": "test-model",
+            "messages": [{"role": "user", "content": "Do not open https://example.com/read."}]})
+    assert "not to perform" in response.text
+    search.assert_not_called()
+
+
 def test_sensitive_web_result_is_not_persisted_for_retry(tmp_path, monkeypatch):
     path = str(tmp_path / "items.db")
     calls = []

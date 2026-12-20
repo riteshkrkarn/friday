@@ -17,6 +17,16 @@ LIST = re.compile(
     r"(?:\s+with\s+status\s+(?P<suffix>open|done|in progress|archived))?[.!?]*\s*", re.I,
 )
 _GREETING = re.compile(r"\s*(?:hi|hello|hey)(?:[ ,]+friday)?[.!?]*\s*", re.I)
+_LINK = re.compile(r"""https?://[^\s,;"'<>]+""", re.I)
+_READ_LINKS = re.compile(
+    r"\b(?:read|check|open|visit|compare|review|fetch|summarize|research|inspect|"
+    r"based on|using|from (?:this|these|the)?\s*(?:links?|pages?|sources?|URL))\b", re.I,
+)
+_ACTION = re.compile(
+    r"\b(?:create|save|add|schedule|send|post|mark|set|update|delete|remove|register|book)\b",
+    re.I,
+)
+_NO_LOOKUP = re.compile(r"\b(?:do not|don't|never)\s+(?:open|read|visit|check|fetch|browse)\b", re.I)
 _COMPARE = re.compile(
     r'\s*(?:please )?(?:compare|cross-check|check) (?:my )?(?:saved )?'
     r'(?P<kind>tasks|projects|hackathons|achievements)(?: (?:about|for) "(?P<term>[^"%_\n]{1,80})")? '
@@ -27,6 +37,30 @@ _COMPARE = re.compile(
 
 def needs_memory(text: str) -> bool:
     return not (_GREETING.fullmatch(text) or LIST.fullmatch(text) or DUE.fullmatch(text))
+
+
+def link_plan(text: str) -> tuple[list[str], bool, bool]:
+    """Identify explicit source dependencies without treating URL paths as instructions."""
+    links = list(dict.fromkeys(m.group().rstrip(".,;)") for m in _LINK.finditer(text)))
+    if not links:
+        return [], False, False
+    instruction = _LINK.sub("URL", text)
+    if _NO_LOOKUP.search(instruction):
+        return [], False, True
+    if not _READ_LINKS.search(instruction):
+        return links[:1], False, False
+    dependent = bool(_ACTION.search(instruction))
+    return links, dependent, False
+
+
+def usable_page(result) -> bool:
+    """Only an actual, unflagged built-in page read can unlock a dependent action."""
+    return bool(
+        result.success and result.metadata.get("_verified_web_source")
+        and not result.metadata.get("injection_flagged")
+        and not result.metadata.get("outcome_unknown")
+        and (result.content or "").strip() not in {"", "No content found at URL.", "No results found."}
+    )
 
 
 def add_comparison_evidence(text, executor, messages, results):

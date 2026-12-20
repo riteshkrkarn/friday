@@ -593,7 +593,9 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         # Only the server can grant this fast path, and only when it knows
         # there was no caller or memory context to interpret. Custom agent
         # prompts also retain the ordinary model-driven behavior.
-        from openjarvis.agents.context_sources import DUE, LIST, add_comparison_evidence
+        from openjarvis.agents.context_sources import (
+            DUE, LIST, add_comparison_evidence, link_plan, usable_page,
+        )
 
         due_lookup = DUE.fullmatch(input)
         if (context and context.metadata.get("direct_lookup_allowed")
@@ -737,6 +739,12 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         all_tool_results: list[ToolResult] = []
         replayed_queries: set[str] = set()
         executor = self._executor
+        links, dependent, executor._skip_web = link_plan(input)
+        if dependent and len(links) > 4:
+            self._emit_turn_end(turns=0)
+            return AgentResult(
+                content="Which four links should I check first? I haven't taken any action.", turns=0,
+            )
         if (context and context.metadata.get("allow_source_selection")
                 and self._can_direct_lookup() and not load_system_prompt_override("native_openhands")):
             add_comparison_evidence(input, executor, messages, all_tool_results)
@@ -881,7 +889,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                             continue
                         all_tool_results.append(result)
                         query = params.get("query")
-                        if isinstance(query, str):
+                        if isinstance(query, str) and usable_page(result):
                             replayed_queries.add(query)
                         content = (result.content or "")[:4000]
                         messages.append(Message(role=Role.ASSISTANT, content="", tool_calls=[call]))
@@ -904,21 +912,31 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         # A requested URL is a real tool call, not user-authored text. Route it
         # through the executor so policy, cancellation, taint and progress apply.
         # Keep the original request and history available for subsequent steps.
-        url_match = re.search(r"https?://[^\s,;\"'<>]+", input)
-        if url_match and any(tool.spec.name == "web_search" for tool in self._tools):
-            url = url_match.group(0).rstrip(".,;)")
+        pending = set(links) - replayed_queries
+        for index, url in enumerate(links[:4]):
+            if url not in pending or "web_search" not in executor._tools:
+                continue
             prefetch = ToolCall(
-                id="prefetch_url", name="web_search",
+                id=f"prefetch_url_{index}", name="web_search",
                 arguments=_json.dumps({"query": url}),
             )
-            if url not in replayed_queries:
-                result = self._executor.execute(prefetch)
-                all_tool_results.append(result)
-                content = result.content or ""
-                if len(content) > 4000:
-                    content = content[:4000] + "\n\n[Output truncated]"
-                messages.append(Message(role=Role.ASSISTANT, content="", tool_calls=[prefetch]))
-                messages.append(Message(role=Role.TOOL, content=content, tool_call_id=prefetch.id))
+            result = executor.execute(prefetch)
+            all_tool_results.append(result)
+            if usable_page(result):
+                pending.remove(url)
+            content = result.content or ""
+            if len(content) > 4000:
+                content = content[:4000] + "\n\n[Output truncated]"
+            messages.append(Message(role=Role.ASSISTANT, content="", tool_calls=[prefetch]))
+            messages.append(Message(role=Role.TOOL, content=content, tool_call_id=prefetch.id))
+        if dependent and pending:
+            self._emit_turn_end(turns=0, error=True)
+            return AgentResult(
+                content=(f"I couldn't use {len(pending)} of {len(links)} required links. "
+                         "I stopped before the dependent action on this attempt. "
+                         "Check the links or retry to continue."),
+                turns=0, tool_results=all_tool_results, metadata={"missing_source": True},
+            )
         turns = 0
         last_content = ""
         last_json_call = False
