@@ -11,11 +11,13 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from openjarvis.core.paths import get_config_dir
+from openjarvis.reminders.delivery import DeliveryConflict, deliver_once, receipt
 from openjarvis.reminders.service import (
+    DeliveryReport,
     ReminderDigest,
     WebNotificationStore,
+    build_reminder_digest,
     deliver_reminder,
-    run_daily_reminders,
 )
 
 logger = logging.getLogger(__name__)
@@ -54,7 +56,9 @@ class DailyReminderScheduler:
     @property
     def is_running(self) -> bool:
         """Whether the background reminder loop can still run."""
-        return bool(self._thread and self._thread.is_alive() and not self._stop.is_set())
+        return bool(
+            self._thread and self._thread.is_alive() and not self._stop.is_set()
+        )
 
     def _claim(self, job: str, day: str, now: datetime) -> Optional[str]:
         """Claim a run atomically, recovering claims abandoned by a crash."""
@@ -114,11 +118,32 @@ class DailyReminderScheduler:
                     (job, day, owner),
                 )
 
+    def _send_once(self, job, day, digest, web, *, force=False):
+        def send():
+            report = self._deliver(digest, web_store=web, force=force)
+            if isinstance(report, DeliveryReport):
+                return receipt(report)
+            # Injected scheduler callbacks may only acknowledge completion.
+            return {"status": "completed"}
+
+        try:
+            result = deliver_once(self._db_path, f"schedule:{job}:{day}", {}, send)
+        except DeliveryConflict:
+            logger.warning("Earlier reminder delivery is unverified. Check channels.")
+            return False
+        if result["status"] in {"unconfirmed", "partial"}:
+            logger.warning("Scheduled reminder delivery was %s", result["status"])
+        return result["status"] not in {"unconfirmed", "skipped"}
+
     def _daily_digest(self, **kwargs):
         from openjarvis.tools.item_store import ItemStore
 
-        with ItemStore(self._db_path) as items, WebNotificationStore(self._db_path) as web:
-            return run_daily_reminders(store=items, web_store=web, **kwargs)
+        with (
+            ItemStore(self._db_path) as items,
+            WebNotificationStore(self._db_path) as web,
+        ):
+            digest = build_reminder_digest(items, **kwargs)
+            return self._send_once("daily", kwargs["today"].isoformat(), digest, web)
 
     def check(self) -> bool:
         """Run today's check once after its scheduled time; return whether run."""
@@ -182,13 +207,13 @@ class DailyReminderScheduler:
                 )
             try:
                 with WebNotificationStore(self._db_path) as web_store:
-                    self._deliver(digest, web_store=web_store, force=True)
+                    confirmed = self._send_once(job, day, digest, web_store, force=True)
             except Exception:
                 self._finish_claim(job, day, owner, success=False)
                 logger.exception("Friday learned reminder failed")
                 continue
             self._finish_claim(job, day, owner, success=True)
-            delivered += 1
+            delivered += int(confirmed)
         return delivered
 
     def _loop(self) -> None:

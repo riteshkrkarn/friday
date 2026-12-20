@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from unittest.mock import MagicMock
 
 import pytest
@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from openjarvis.reminders import service
 from openjarvis.reminders.delivery import DeliveryConflict, deliver_once
+from openjarvis.reminders.scheduler import DailyReminderScheduler
 from openjarvis.server.reminder_routes import router
 from openjarvis.tools.item_store import ItemStore
 
@@ -69,3 +70,21 @@ def test_web_failure_preserves_email_receipt(monkeypatch):
         web_store=web,
     )
     assert report.delivered_via == ["email"] and "web" in report.failed_channels
+
+
+def test_scheduler_does_not_replay_after_channel_started(tmp_path):
+    path = str(tmp_path / "reminders.db")
+    with ItemStore(path) as store:
+        store.add_item("Lab", "task", due_date="2026-11-12")
+    send = MagicMock(side_effect=TimeoutError)
+
+    def scheduler():
+        return DailyReminderScheduler(
+            db_path=path, clock=lambda: datetime(2026, 11, 12, 9), deliver=send
+        )
+
+    with pytest.raises(TimeoutError):
+        scheduler().check()
+    scheduler().check()
+    scheduler().check()
+    send.assert_called_once()
