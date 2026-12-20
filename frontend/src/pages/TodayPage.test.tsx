@@ -72,6 +72,48 @@ afterEach(async () => {
 });
 
 describe('Today item persistence', () => {
+  it('retries the same revision and refreshes after a concurrent chat change', async () => {
+    const project = { ...savedItem, item_type: 'project', updated_at: 'version-1' };
+    const attempted: RequestInit[] = [];
+    mockRequests([project]);
+    const base = fetchMock.getMockImplementation()!;
+    const keys: string[] = [];
+    fetchMock.mockImplementation((path, init) => {
+      if (init?.method === 'PATCH') {
+        const headers = new Headers(init.headers);
+        keys.push(headers.get('Idempotency-Key')!);
+        attempted.push(init);
+        if (keys.length === 1) return Promise.reject(new Error('lost response'));
+        return Promise.resolve(json({}, 409));
+      }
+      if (keys.length === 2 && path.startsWith('/v1/items?')) {
+        return Promise.resolve(json({ items: [{ ...project, title: 'Changed by chat' }] }));
+      }
+      return base(path, init);
+    });
+    await mount();
+    const button = container.querySelector<HTMLButtonElement>('button[aria-label="Mark Submit demo done"]')!;
+    for (let i = 0; i < 2; i++) await act(async () => { button.click(); });
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toEqual(keys[0]);
+    expect(new Headers(attempted[0].headers).get('If-Match')).toBe('"version-1"');
+    expect(JSON.parse(String(attempted[0].body))).toEqual({ status: 'done', needs_update: true });
+    expect(container.textContent).toContain('Changed by chat');
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('keeps an item when the deletion receipt names a different record', async () => {
+    mockRequests([savedItem]);
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((path, init) => init?.method === 'DELETE'
+      ? Promise.resolve(json({ deleted: 'wrong' })) : base(path, init));
+    await mount();
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="Remove Submit demo"]')!.click();
+    });
+    expect(container.textContent).toContain('Submit demo');
+    expect(toast.error).toHaveBeenCalledOnce();
+  });
   it('reuses the operation key after a lost response and starts a new one after success', async () => {
     mockRequests();
     const base = fetchMock.getMockImplementation()!;

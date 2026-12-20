@@ -17,6 +17,7 @@ interface FridayItem {
   portfolioUpdated?: boolean;
   notes?: string;
   createdAt: string;
+  updatedAt?: string;
 }
 
 interface LearnedRule {
@@ -40,6 +41,7 @@ const STORAGE_RULES_KEY = 'friday-rules-v1';
 const PENDING_CREATE_KEY = 'friday-pending-item-create-v1';
 
 type PendingCreate = { body: string; key: string };
+class StaleItem extends Error {}
 
 function loadPendingCreate(): PendingCreate | null {
   try {
@@ -121,6 +123,7 @@ function loadRules(): LearnedRule[] {
 
 function mapItem(it: Record<string, unknown>): FridayItem {
   return {
+    updatedAt: typeof it.updated_at === 'string' ? it.updated_at : undefined,
     id: String(it.id ?? ''),
     title: String(it.title ?? ''),
     type: (['hackathon', 'project', 'task', 'achievement'].includes(String(it.item_type))
@@ -165,6 +168,7 @@ export function TodayPage() {
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const itemsVersion = useRef(0);
+  const [refreshIndex, setRefreshIndex] = useState(0);
   const pendingCreate = useRef<PendingCreate | null>(loadPendingCreate());
 
   // Quick capture state
@@ -222,7 +226,7 @@ export function TodayPage() {
       clearInterval(timer);
       window.removeEventListener('focus', refresh);
     };
-  }, []);
+  }, [refreshIndex]);
 
   useEffect(() => {
     let cancelled = false;
@@ -352,8 +356,15 @@ export function TodayPage() {
     setBusy(true);
     try {
       await change();
-    } catch {
-      toast.error('Could not confirm the change. It may have completed; refresh your items before retrying.');
+    } catch (error) {
+      if (error instanceof StaleItem) {
+        busyRef.current = false;
+        setItemsReady(false);
+        setRefreshIndex((index) => index + 1);
+        toast.error('This item changed elsewhere. Refreshing Today before another edit.');
+      } else {
+        toast.error('Could not confirm the change. It may have completed. Refresh before retrying.');
+      }
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -411,47 +422,57 @@ export function TodayPage() {
     });
   };
 
+  async function changeItem(id: string, action: string, body?: Record<string, unknown>) {
+    const current = items.find((item) => item.id === id);
+    if (!current) throw new Error('Missing item');
+    const headers: Record<string, string> = {};
+    if (current.updatedAt) {
+      headers['If-Match'] = '"' + current.updatedAt + '"';
+      headers['Idempotency-Key'] = ['today', id, current.updatedAt, action].join(':');
+    }
+    if (body) headers['Content-Type'] = 'application/json';
+    const response = await apiFetch(`/v1/items/${encodeURIComponent(id)}`, {
+      method: body ? 'PATCH' : 'DELETE', headers, body: JSON.stringify(body),
+    });
+    if (response.status === 409 || response.status === 404) {
+      throw new StaleItem();
+    }
+    if (!response.ok) throw new Error('Change failed');
+    const result = await response.json();
+    if (body) {
+      if (result.id !== id || Object.entries(body).some(([key, value]) =>
+        value !== undefined && result[key] !== value)) throw new Error('Unverified edit');
+      persistItems(items.map((it) => it.id === id ? mapItem(result) : it));
+    } else {
+      if (result.deleted !== id) throw new Error('Unverified deletion');
+      persistItems(items.filter((it) => it.id !== id));
+    }
+    return true;
+  }
+
   const toggleItemStatus = async (id: string) => {
     const current = items.find((it) => it.id === id);
     if (!current) return;
     const nextStatus: ItemStatus = current.status === 'open' ? 'done' : 'open';
     await runChange(async () => {
-      const res = await apiFetch(`/v1/items/${encodeURIComponent(id)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          status: nextStatus,
-          needs_update:
-            nextStatus === 'done' && (current.type === 'project' || current.type === 'achievement' || current.type === 'hackathon')
-              ? current.portfolioUpdated !== true
-              : undefined,
-        }),
+      await changeItem(id, nextStatus, {
+        status: nextStatus,
+        needs_update: nextStatus === 'done' && current.type !== 'task' ? true : undefined,
       });
-      if (!res.ok) throw new Error('Update failed');
-      const updated = await res.json();
-      persistItems(items.map((it) => it.id === id ? mapItem(updated) : it));
     });
   };
 
   const markPortfolioUpdated = async (id: string) => {
     await runChange(async () => {
-      const res = await apiFetch(`/v1/items/${encodeURIComponent(id)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ needs_update: false }),
-      });
-      if (!res.ok) throw new Error('Update failed');
-      const updated = await res.json();
-      persistItems(items.map((it) => it.id === id ? mapItem(updated) : it));
-      toast.success('Marked resume & portfolio as updated');
+      if (await changeItem(id, 'portfolio', { needs_update: false })) {
+        toast.success('Marked resume & portfolio as updated');
+      }
     });
   };
 
   const deleteItem = async (id: string) => {
     await runChange(async () => {
-      const res = await apiFetch(`/v1/items/${encodeURIComponent(id)}`, { method: 'DELETE' });
-      if (!res.ok) throw new Error('Delete failed');
-      persistItems(items.filter((it) => it.id !== id));
+      await changeItem(id, 'delete');
     });
   };
 
