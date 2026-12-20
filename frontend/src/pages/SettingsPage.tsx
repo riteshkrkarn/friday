@@ -19,6 +19,8 @@ import {
   type InferenceSource,
   type MemoryStats,
 } from '../lib/api';
+import { SettingRow, Switch } from './SettingsRow';
+import { PersonalMemoryPanel } from './PersonalMemoryPanel';
 import { LineMap, PageHeader, SectionHeading, Station, StatusText } from '../components/transit';
 import { lineColor, type Line, type StationState } from '../lib/transit-lines';
 
@@ -283,87 +285,6 @@ function Section({ title, id, children }: { title: string; id: string; children:
   );
 }
 
-/**
- * A ruled two-column row: label and description on the left, the control on
- * the right. One column below 768px. `station` marks rows that stand for a
- * stop on the network (an engine, provider, tool or memory backend).
- */
-function SettingRow({
-  label,
-  description,
-  station,
-  children,
-}: {
-  label: string;
-  description?: string;
-  station?: { line: Line; state?: StationState };
-  children: ReactNode;
-}) {
-  return (
-    <div
-      className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_auto] items-start gap-x-8 gap-y-2 py-4"
-      style={{ borderBottom: '1px solid var(--color-border)' }}
-    >
-      <div className="min-w-0 flex gap-3">
-        {station && <Station line={station.line} state={station.state} className="mt-[4px]" />}
-        <div className="min-w-0">
-          {label && <div className="text-[15px] font-medium" style={{ color: 'var(--color-text)' }}>{label}</div>}
-          {description && (
-            <div className="text-[13px] leading-[18px] mt-0.5 break-words max-w-[60ch]" style={{ color: 'var(--color-text-secondary)' }}>
-              {description}
-            </div>
-          )}
-        </div>
-      </div>
-      <div className="min-w-0 md:justify-self-end">{children}</div>
-    </div>
-  );
-}
-
-/** A square-knob switch. Blue when on: blue is the selection colour. */
-function Switch({
-  checked,
-  onChange,
-  label,
-  disabled,
-}: {
-  checked: boolean;
-  onChange: () => void;
-  label: string;
-  disabled?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      onClick={onChange}
-      disabled={disabled}
-      className="relative inline-flex items-center h-[22px] w-[40px] shrink-0 cursor-pointer"
-      style={{
-        border: `2px solid ${checked ? 'var(--action)' : 'var(--color-input-border)'}`,
-        borderRadius: 2,
-        background: checked ? 'var(--action)' : 'transparent',
-        opacity: disabled ? 0.45 : 1,
-        cursor: disabled ? 'not-allowed' : 'pointer',
-        transition: 'background-color 120ms ease-out, border-color 120ms ease-out',
-      }}
-    >
-      <span
-        aria-hidden="true"
-        className="absolute top-[3px] left-[3px] h-3 w-3"
-        style={{
-          borderRadius: 1,
-          background: checked ? 'var(--on-action)' : 'var(--color-text-secondary)',
-          transform: checked ? 'translateX(18px)' : 'translateX(0)',
-          transition: 'transform 140ms ease-out, background-color 120ms ease-out',
-        }}
-      />
-    </button>
-  );
-}
-
 /** A 3-way segmented control; the chosen segment is filled with the action blue. */
 function Segmented<T extends string>({
   label,
@@ -477,7 +398,7 @@ export function MemoryStatusRow({
       : 'unavailable';
 
   return (
-    <SettingRow label="Memory status" description={description} station={{ line: 'data', state: stationState }}>
+    <SettingRow label="Document search" description={description} station={{ line: 'data', state: stationState }}>
       <div className="flex items-center gap-3">
         <StatusText tone={status.kind === 'error' ? 'fail' : 'default'} className="whitespace-nowrap">
           {label}
@@ -517,22 +438,6 @@ export function SettingsPage() {
 
   const [memoryStatus, setMemoryStatus] = useState<MemoryStatus>({ kind: 'loading' });
   const memoryRequestId = useRef(0);
-  const [memoryEnabled, setMemoryEnabled] = useState(() => {
-    try { return localStorage.getItem('openjarvis-memory-enabled') !== 'false'; } catch { return true; }
-  });
-  const [memoryBackend, setMemoryBackend] = useState(() => {
-    try { return localStorage.getItem('openjarvis-memory-backend') || 'sqlite'; } catch { return 'sqlite'; }
-  });
-  const [memoryTopK, setMemoryTopK] = useState(() => {
-    try { return parseInt(localStorage.getItem('openjarvis-memory-top-k') || '5'); } catch { return 5; }
-  });
-  const [memoryMinScore, setMemoryMinScore] = useState(() => {
-    try { return parseFloat(localStorage.getItem('openjarvis-memory-min-score') || '0.1'); } catch { return 0.1; }
-  });
-  const [memoryMaxTokens, setMemoryMaxTokens] = useState(() => {
-    try { return parseInt(localStorage.getItem('openjarvis-memory-max-tokens') || '2048'); } catch { return 2048; }
-  });
-
   const [srcKind, setSrcKind] = useState<InferenceSource['kind']>('ollama');
   const [customHost, setCustomHost] = useState('http://localhost:1234/v1');
   const [customModel, setCustomModel] = useState('');
@@ -851,81 +756,7 @@ export function SettingsPage() {
 
         <Section title="Memory" id="settings-memory">
           <MemoryStatusRow status={memoryStatus} onRetry={() => { void refreshMemoryStatus(); }} />
-          <SettingRow label="Use memory context" description="Automatically inject relevant memories into conversations">
-            <Switch
-              label="Use memory context"
-              checked={memoryEnabled}
-              onChange={() => {
-                const next = !memoryEnabled;
-                setMemoryEnabled(next);
-                try { localStorage.setItem('openjarvis-memory-enabled', String(next)); } catch {}
-                showSaved();
-              }}
-            />
-          </SettingRow>
-          <SettingRow label="Memory backend" description="Which retrieval engine to use">
-            <select
-              aria-label="Memory backend"
-              value={memoryBackend}
-              onChange={(e) => {
-                setMemoryBackend(e.target.value);
-                try { localStorage.setItem('openjarvis-memory-backend', e.target.value); } catch {}
-                showSaved();
-              }}
-              className={`${SELECT} tn-mono`}
-            >
-              <option value="sqlite">sqlite</option>
-              <option value="faiss">faiss</option>
-              <option value="bm25">bm25</option>
-              <option value="colbert">colbert</option>
-              <option value="hybrid">hybrid</option>
-            </select>
-          </SettingRow>
-          <SettingRow label="Results to inject">
-            <Range
-              label="Results to inject"
-              min={1}
-              max={20}
-              step={1}
-              value={memoryTopK}
-              onChange={(raw) => {
-                const v = parseInt(raw);
-                setMemoryTopK(v);
-                try { localStorage.setItem('openjarvis-memory-top-k', String(v)); } catch {}
-                showSaved();
-              }}
-            />
-          </SettingRow>
-          <SettingRow label="Min relevance score">
-            <Range
-              label="Min relevance score"
-              min={0}
-              max={1}
-              step={0.05}
-              value={memoryMinScore}
-              onChange={(raw) => {
-                const v = parseFloat(raw);
-                setMemoryMinScore(v);
-                try { localStorage.setItem('openjarvis-memory-min-score', String(v)); } catch {}
-                showSaved();
-              }}
-            />
-          </SettingRow>
-          <SettingRow label="Max context tokens">
-            <Range
-              label="Max context tokens"
-              min={256}
-              max={8192}
-              step={256}
-              value={memoryMaxTokens}
-              onChange={(raw) => {
-                const v = parseInt(raw);
-                setMemoryMaxTokens(v);
-                try { localStorage.setItem('openjarvis-memory-max-tokens', String(v)); } catch {}
-                showSaved();
-              }}
-            />
-          </SettingRow>
+          <PersonalMemoryPanel key={settings.apiUrl} />
         </Section>
 
         <Section title="Model Defaults" id="settings-model-defaults">
