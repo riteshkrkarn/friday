@@ -465,6 +465,10 @@ class ToolExecutor:
             ("web_search", "openjarvis.tools.web_search"),
         }
         read_only = (tool_call.name, type(tool).__module__) in builtin_reads
+        if tool_call.name == "conversation_history":
+            from openjarvis.agents.native_openhands import _ConversationHistoryTool
+
+            read_only = type(tool) is _ConversationHistoryTool
         protected_create = False
         if tool_call.name == "item_store":
             from openjarvis.tools.item_tools import ItemStoreTool

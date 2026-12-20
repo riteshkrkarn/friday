@@ -1,0 +1,158 @@
+"""Compressed conversation excerpts can be inspected within the current run."""
+
+import json
+from unittest.mock import MagicMock
+
+import pytest
+from fastapi.testclient import TestClient
+
+from openjarvis.agents._stubs import AgentContext
+from openjarvis.agents.native_openhands import NativeOpenHandsAgent, _ConversationHistoryTool
+from openjarvis.core.types import Message, Role
+from openjarvis.core.config import JarvisConfig
+from openjarvis.server.app import create_app
+from openjarvis.tools.item_tools import ItemStoreTool
+
+
+def long_context():
+    context = AgentContext()
+    context.conversation.add(Message(role=Role.SYSTEM, content="Private system instruction"))
+    context.conversation.add(Message(role=Role.USER, content="Review this earlier result."))
+    text = "Opening " + "x" * 7000 + " MIDDLE-729 " + "y" * 7000 + " Closing question?"
+    context.conversation.add(Message(role=Role.ASSISTANT, content=text))
+    return context, text
+
+
+def test_agent_reads_omitted_history_and_clears_it_after_the_run():
+    context, original = long_context()
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    snapshots = []
+    offset = original.index("MIDDLE-729") - 10
+
+    def generate(messages, **kwargs):
+        snapshots.append((list(messages), kwargs))
+        if len(snapshots) == 1:
+            return {"content": "", "usage": {}, "tool_calls": [{
+                "id": "history", "name": "conversation_history",
+                "arguments": json.dumps({"message_index": 2, "offset": offset, "max_chars": 40}),
+            }]}
+        return {"content": "The token was MIDDLE-729.", "usage": {}}
+
+    engine.generate.side_effect = generate
+    agent = NativeOpenHandsAgent(engine, "test-model")
+    result = agent.run("What was the token in the middle?", context=context)
+    assert "MIDDLE-729" in result.content
+    assert any("original conversation message 2" in m.text for m in snapshots[0][0])
+    assert not any("MIDDLE-729" in m.text for m in snapshots[0][0])
+    assert any(m.role == Role.TOOL and "MIDDLE-729" in m.text for m in snapshots[1][0])
+    assert any(tool["function"]["name"] == "conversation_history" for tool in snapshots[0][1]["tools"])
+    assert "conversation_history" not in agent._executor._tools
+    assert not agent._history_positions
+    assert all(tool.spec.name != "conversation_history" for tool in agent._tools)
+
+
+def test_history_lookup_is_removed_after_provider_failure():
+    context, _ = long_context()
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.side_effect = RuntimeError("offline")
+    agent = NativeOpenHandsAgent(engine, "test-model")
+    with pytest.raises(RuntimeError):
+        agent.run("Continue", context=context)
+    assert "conversation_history" not in agent._executor._tools
+    assert not agent._history_positions
+
+
+def test_history_tool_is_read_only_on_retry_and_range_is_bounded():
+    context, original = long_context()
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.side_effect = [
+        {"content": "", "usage": {}, "tool_calls": [{"id": "history", "name": "conversation_history",
+         "arguments": json.dumps({"message_index": 2, "offset": original.index("MIDDLE-729"), "max_chars": 30})}]},
+        {"content": "Done.", "usage": {}},
+    ]
+    agent = NativeOpenHandsAgent(engine, "test-model")
+    agent._executor._is_retry = True
+    result = agent.run("Continue", context=context)
+    assert result.tool_results[0].success
+    assert "MIDDLE-729" in result.tool_results[0].content
+    assert "Private system instruction" not in result.tool_results[0].content
+
+
+def test_history_lookup_respects_tool_rate_limit():
+    context, _ = long_context()
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.side_effect = [
+        {"content": "", "usage": {}, "tool_calls": [{"id": "history", "name": "conversation_history",
+         "arguments": json.dumps({"message_index": 2})}]},
+        {"content": "Unable to read it.", "usage": {}},
+    ]
+    limiter = MagicMock()
+    limiter.check.return_value = (False, 1)
+    agent = NativeOpenHandsAgent(engine, "test-model", rate_limiter=limiter)
+    result = agent.run("Continue", context=context)
+    assert not result.tool_results[0].success
+    assert "MIDDLE-729" not in result.tool_results[0].content
+
+
+def test_history_tool_excludes_system_messages_and_rejects_invalid_ranges():
+    context, _ = long_context()
+    tool = _ConversationHistoryTool(context.conversation.messages)
+    result = tool.execute(message_index=1, max_chars=2000)
+    assert result.success and "Review this earlier result" in result.content
+    assert "Private system instruction" not in result.content
+    found = tool.execute(message_index=2, query="middle-729", max_chars=50)
+    assert found.success and "MIDDLE-729" in found.content and len(found.content) < 200
+    clipped = tool.execute(message_index=2, max_chars=4000)
+    assert clipped.success and len(clipped.content) < 2200
+    assert "No matching text" in tool.execute(message_index=2, query="not present").content
+    for params in ({"message_index": 3}, {"message_index": 1, "offset": -1},
+                   {"message_index": 1, "max_chars": 0}, {"message_index": True},
+                   {"message_index": 1, "query": "x" * 201}):
+        assert not tool.execute(**params).success
+
+
+def test_explicit_question_proactively_searches_truncated_history():
+    context = AgentContext()
+    context.conversation.add(Message(role=Role.USER, content="Summarize the workshop"))
+    context.conversation.add(Message(role=Role.ASSISTANT, content=(
+        "Earlier details. " * 900 + "The registration token is ZEBRA-729. " + "Later details. " * 900
+    )))
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.return_value = {"content": "The token is ZEBRA-729.", "usage": {}}
+    agent = NativeOpenHandsAgent(engine, "test-model")
+    result = agent.run("What was the exact registration token in your earlier answer?", context=context)
+    assert len(result.tool_results) == 1 and result.tool_results[0].success
+    assert "ZEBRA-729" in result.tool_results[0].content
+    assert any(message.role == Role.TOOL and "ZEBRA-729" in message.text
+               for message in engine.generate.call_args.args[0])
+    engine.generate.assert_called_once()
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_chat_api_can_recover_omitted_conversation_evidence(tmp_path, stream):
+    _, original = long_context()
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.side_effect = [
+        {"content": "", "usage": {}, "tool_calls": [{"id": "history", "name": "conversation_history",
+         "arguments": json.dumps({"message_index": 2, "offset": original.index("MIDDLE-729"), "max_chars": 30})}]},
+        {"content": "The token was MIDDLE-729.", "usage": {}},
+    ]
+    config = JarvisConfig()
+    config.capture.enabled = config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(str(tmp_path / "items.db"))])
+    with TestClient(create_app(engine, "test-model", agent=agent, config=config)) as client:
+        response = client.post("/v1/chat/completions", json={
+            "model": "test-model", "stream": stream,
+            "messages": [{"role": "user", "content": "Review this result."},
+                         {"role": "assistant", "content": original},
+                         {"role": "user", "content": "What was the token in the middle?"}],
+        })
+    assert response.status_code == 200 and "MIDDLE-729" in response.text
+    assert "conversation_history" not in agent._executor._tools

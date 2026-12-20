@@ -114,6 +114,24 @@ def test_cloud_agent_respects_correction_after_long_context(cloud_api):
     assert items == {"Alpha": "open", "Beta": "done"}, f"Assistant response: {answer}"
 
 
+def test_cloud_agent_can_inspect_omitted_conversation_evidence(cloud_api):
+    client, model = cloud_api
+    earlier = ("Routine workshop details. " * 700 +
+               "The registration token is ZEBRA-729. " +
+               "Additional workshop details. " * 700)
+    response = client.post("/v1/chat/completions", json={"model": model, "messages": [
+        {"role": "user", "content": "Summarize the workshop."},
+        {"role": "assistant", "content": earlier},
+        {"role": "user", "content": "What was the exact registration token in your earlier answer?"},
+    ]})
+    assert response.status_code == 200
+    data = response.json()
+    answer = data["choices"][0]["message"]["content"]
+    assert "ZEBRA-729" in answer, f"Assistant response: {answer}; tool outcomes: {data.get('tool_outcomes')}"
+    assert any(item["tool"] == "conversation_history" and item["status"] == "success"
+               for item in data["tool_outcomes"])
+
+
 def test_cloud_agent_can_save_a_task_after_reading_a_link(tmp_path, monkeypatch):
     model = os.getenv("FRIDAY_TEST_MODEL", "groq/openai/gpt-oss-20b")
     path = str(tmp_path / "items.db")
