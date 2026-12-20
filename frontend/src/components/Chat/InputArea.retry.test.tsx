@@ -31,6 +31,7 @@ afterEach(() => {
   sessionStorage.clear();
   localStorage.clear();
   sent.requests.length = 0;
+  vi.restoreAllMocks();
 });
 
 describe('chat retry control', () => {
@@ -76,6 +77,28 @@ describe('chat retry control', () => {
     expect(sent.requests[1].model).toBe('fallback');
     expect(sent.requests[1].request_id).toBe(sent.requests[0].request_id);
     expect(sent.requests[1].messages).toEqual(sent.requests[0].messages);
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  it('does not send a retry that expired while the composer stayed open', async () => {
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    useAppStore.setState({ selectedModel: 'cloud-model', modelLoading: false, deepResearch: false });
+    await act(async () => root.render(<InputArea />));
+    await act(async () => window.dispatchEvent(new CustomEvent('friday:compose', { detail: 'Research' })));
+    await act(async () => {
+      (container.querySelector('[aria-label="Send message"]') as HTMLButtonElement).click();
+    });
+    const button = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('Retry request'));
+    expect(button).toBeDefined();
+    clock.mockReturnValue(1_000 + 24 * 60 * 60 * 1000);
+    await act(async () => button!.click());
+    expect(sent.requests).toHaveLength(1);
+    expect([...container.querySelectorAll('button')].some((b) => b.textContent?.includes('Retry request'))).toBe(false);
     await act(async () => root.unmount());
     container.remove();
   });

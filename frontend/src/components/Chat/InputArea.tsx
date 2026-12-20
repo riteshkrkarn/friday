@@ -205,6 +205,12 @@ export function InputArea() {
     const requestModel = retry?.model ?? selectedModel;
     const isResearch = !retry && deepResearch;
     if (retry && retry.conversationId !== activeId) return;
+    if (retry && typeof retry.expiresAt === 'number' && retry.expiresAt <= Date.now()) {
+      clearPendingChatRetry(retry.conversationId);
+      setPendingRetry(null);
+      toast.error('This retry has expired. Please start a new request after checking your results.');
+      return;
+    }
     if (!content || streamState.isStreaming) return;
     if (!requestModel) {
       toast.error('Pick a model first (⌘K)');
@@ -232,7 +238,7 @@ export function InputArea() {
       role: m.role,
       content: m.content,
     }));
-    const pending: PendingChatRetry | null = isResearch ? null : retry ?? {
+    let pending: PendingChatRetry | null = isResearch ? null : retry ?? {
       conversationId: convId,
       requestId: crypto.randomUUID(),
       content,
@@ -242,8 +248,9 @@ export function InputArea() {
       maxTokens,
     };
     if (pending) {
-      savePendingChatRetry(pending);
+      pending = savePendingChatRetry(pending);
       setPendingRetry(pending);
+      if (!pending) return;
     }
 
     const assistantMsg: ChatMessage = {

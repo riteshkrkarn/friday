@@ -14,7 +14,7 @@ describe('interrupted chat retry', () => {
     };
     savePendingChatRetry(pending);
     sessionStorage.clear(); // A newly opened desktop/browser session still has the retry.
-    expect(readPendingChatRetry('chat-1')).toEqual(pending);
+    expect(readPendingChatRetry('chat-1')).toMatchObject(pending);
     expect(readPendingChatRetry('chat-2')).toBeNull();
     clearPendingChatRetry('chat-1');
     expect(readPendingChatRetry('chat-1')).toBeNull();
@@ -36,6 +36,36 @@ describe('interrupted chat retry', () => {
     clock.mockReturnValue(1_000 + 24 * 60 * 60 * 1000);
     expect(readPendingChatRetry('chat-1')).toBeNull();
     expect(localStorage.getItem('friday:chat-retry:chat-1')).toBeNull();
+  });
+
+  it('does not extend the original deadline when a request is retried', () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+    const pending = {
+      conversationId: 'chat-1', requestId: 'request-1', content: 'Research',
+      model: 'cloud-model', messages: [{ role: 'user', content: 'Research' }],
+      temperature: 0.7, maxTokens: 1024,
+    };
+    const saved = savePendingChatRetry(pending)!;
+    clock.mockReturnValue(1_000 + 12 * 60 * 60 * 1000);
+    const retried = savePendingChatRetry({ ...saved, model: 'fallback' })!;
+    expect(retried.expiresAt).toBe(saved.expiresAt);
+    clock.mockReturnValue(1_000 + 24 * 60 * 60 * 1000);
+    expect(savePendingChatRetry(retried)).toBeNull();
+    expect(readPendingChatRetry('chat-1')).toBeNull();
+  });
+
+  it('expires session-only retries and bounds legacy session entries', () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+    const pending = {
+      conversationId: 'chat-1', requestId: 'request-1', content: 'Research',
+      model: 'cloud-model', messages: [{ role: 'user', content: 'Research' }],
+      temperature: 0.7, maxTokens: 1024,
+    };
+    sessionStorage.setItem('friday:chat-retry:chat-1', JSON.stringify(pending));
+    expect(readPendingChatRetry('chat-1')).toMatchObject(pending);
+    clock.mockReturnValue(1_000 + 24 * 60 * 60 * 1000);
+    expect(readPendingChatRetry('chat-1')).toBeNull();
+    expect(sessionStorage.getItem('friday:chat-retry:chat-1')).toBeNull();
   });
 
   it('clears the pending request when its conversation is deleted', () => {
