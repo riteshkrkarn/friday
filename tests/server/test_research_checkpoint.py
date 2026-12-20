@@ -230,6 +230,8 @@ def test_request_context_binding_rejects_stale_attempt(tmp_path):
 
 @pytest.mark.parametrize("query,reused", [
     ("Research tomorrow's conference", False),
+    ("Research this Friday's conference", False),
+    ("Research the conference in two days", False),
     ("Research the conference", True),
 ])
 def test_retry_across_midnight_respects_relative_dates(tmp_path, monkeypatch, query, reused):

@@ -53,8 +53,10 @@ _BARE_DEADLINE_REMINDER = re.compile(
     re.IGNORECASE,
 )
 _RELATIVE_DATE_REFERENCE = re.compile(
-    r"\b(?:today|tomorrow|tonight|yesterday|this\s+(?:week|month|year)|"
-    r"next\s+(?:week|month|year|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b",
+    r"\b(?:today|tomorrow|tonight|yesterday|"
+    r"(?:this|next|last)\s+(?:week|month|year)|"
+    r"(?:this|next|last|on|by)\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|"
+    r"in\s+(?:\d+|one|two|three|four|five|six|seven|a)\s+(?:day|days|week|weeks))\b",
     re.IGNORECASE,
 )
 _AGENT_ERROR_MESSAGE = (
