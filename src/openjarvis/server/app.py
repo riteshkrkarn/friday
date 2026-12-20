@@ -299,6 +299,15 @@ def create_app(
     app.state.memory_backend = memory_backend
     app.state._owns_memory_backend = bool(own_memory_backend)
     app.state.memory_service = memory_service
+    app.state.personal_memory = None
+    storage = getattr(config, "memory", None)
+    if getattr(storage, "personal_enabled", False) is True:
+        from openjarvis.memory.personal import PersonalMemory
+
+        personal = PersonalMemory(storage.personal_path, storage.personal_profile)
+        if storage.personal_profile == "local":
+            personal.migrate(storage.facts_path)
+        app.state.personal_memory = personal
     app.state.speech_backend = speech_backend
     app.state.agent_manager = agent_manager
     app.state.agent_scheduler = agent_scheduler

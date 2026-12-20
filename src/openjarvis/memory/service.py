@@ -273,6 +273,10 @@ def build_memory_service(
             svc.start()
     """
     mem = getattr(config, "memory", None)
+    if getattr(mem, "personal_enabled", False) is True:
+        # The personal store owns capture and consent. Do not also send the
+        # exchange to the legacy model extractor or recreate forgotten facts.
+        return None
     if mem is None or not getattr(mem, "enabled", False):
         return None
     if engine is None:

@@ -19,7 +19,7 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
 from openjarvis.core.paths import get_config_dir
@@ -788,7 +788,8 @@ def _ensure_identity_prompt(messages: list[Message], app_config) -> list[Message
 
 
 @router.post("/v1/chat/completions")
-async def chat_completions(request_body: ChatCompletionRequest, request: Request):
+async def chat_completions(request_body: ChatCompletionRequest, request: Request,
+                           background_tasks: BackgroundTasks = None):
     """Handle chat completion requests (streaming and non-streaming)."""
     engine = request.app.state.engine
     agent = getattr(request.app.state, "agent", None)
@@ -802,6 +803,16 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
         and (not request_body.stream or bool(getattr(agent, "_tools", None)))
     )
     caller_supplied_system = any(m.role == "system" for m in request_body.messages)
+    personal = getattr(request.app.state, "personal_memory", None)
+    if (personal is not None and request_body.use_personal_memory and use_server_agent
+            and not caller_supplied_system and request_body.messages
+            and request_body.messages[-1].role == "user"):
+        from openjarvis.memory.capture import capture_turn, turn_scope
+
+        scope = turn_scope(personal, request_body)
+        if scope and background_tasks is not None and personal.options()["capture"]:
+            background_tasks.add_task(capture_turn, personal, scope, request_body.messages[-1].content,
+                                      request_body.conversation_id or "", request_body.request_id)
 
     if request_body.messages and request_body.messages[-1].role == "user":
         try:

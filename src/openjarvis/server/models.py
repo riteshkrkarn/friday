@@ -22,6 +22,9 @@ class ChatMessage(BaseModel):
 
 
 class ChatCompletionRequest(BaseModel):
+    use_personal_memory: bool = True
+    project_id: Optional[str] = Field(default=None, min_length=1, max_length=128)
+    conversation_only: bool = False
     model: str
     messages: List[ChatMessage]
     temperature: float = 0.7

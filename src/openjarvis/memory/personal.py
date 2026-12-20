@@ -77,6 +77,23 @@ class PersonalMemory:
             raise ValueError("Memory belongs to another profile")
         return scope.key
 
+    def options(self, db=None):
+        if db is None:
+            with self.connect() as conn:
+                return self.options(conn)
+        values = dict(db.execute("SELECT name,value FROM settings WHERE scope=?", (self.scope.key,)))
+        return {name: values.get(name) == "1" for name in ("capture", "recall", "cloud", "embeddings")}
+
+    def configure(self, **options):
+        with self.connect(write=True) as db:
+            current = self.options(db)
+            for name, value in options.items():
+                if name not in current or type(value) is not bool:
+                    raise ValueError("Invalid memory setting")
+                db.execute("INSERT OR REPLACE INTO settings VALUES (?,?,?)",
+                           (self.scope.key, name, str(int(value))))
+            return self.options(db)
+
     def get(self, ident, scope=None):
         with self.connect() as db:
             row = db.execute(

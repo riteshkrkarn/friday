@@ -972,6 +972,9 @@ class StorageConfig:
     """
 
     default_backend: str = "sqlite"
+    personal_enabled: bool = False
+    personal_path: str = field(default_factory=lambda: str(get_config_dir() / "personal.db"))
+    personal_profile: str = "local"
     db_path: str = field(default_factory=lambda: str(get_config_dir() / "memory.db"))
     context_top_k: int = 5
     context_min_score: float = 0.0
