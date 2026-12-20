@@ -104,12 +104,8 @@ def _cross_process_lock(lock_path: Path) -> Iterator[None]:
     f = open(lock_path, "a+b")
     try:
         if sys.platform == "win32":
-            # msvcrt locks a byte range; the file needs at least one byte
-            # for the region at offset 0 to be lockable.
-            f.seek(0, os.SEEK_END)
-            if f.tell() == 0:
-                f.write(b"\0")
-                f.flush()
+            # The byte range can extend past EOF. Writing a sentinel before
+            # locking races another opener that has already acquired byte 0.
             _lock_windows_blocking(f)
         else:
             fcntl.flock(f.fileno(), fcntl.LOCK_EX)

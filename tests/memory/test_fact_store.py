@@ -279,6 +279,16 @@ def test_fact_replace_during_windows_read(tmp_path, monkeypatch, blocked):
     assert not list(tmp_path.glob("*.tmp"))
 
 
+def test_new_lock_file_needs_no_unprotected_initial_write(tmp_path):
+    path = tmp_path / "facts.jsonl.lock"
+    with _cross_process_lock(path):
+        assert path.stat().st_size == 0
+    # Existing lock files from previous versions stay usable.
+    path.write_bytes(b"old")
+    with _cross_process_lock(path):
+        assert path.stat().st_size == 3
+
+
 def test_windows_lock_retries_transient_contention(tmp_path):
     """Simulate the Windows CRT's lock violation before eventual success."""
 
