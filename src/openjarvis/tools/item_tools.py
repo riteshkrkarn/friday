@@ -49,8 +49,10 @@ _EXPLICIT_MULTI_NAMED = re.compile(
     r'\s+(?:as\s+)?(?P<status>done|open|in progress)[.!?]*\s*$', re.IGNORECASE,
 )
 _EXPLICIT_TASK_CAPTURE = re.compile(
-    r"^\s*(?:please\s+)?(?:create|add|save)\s+(?:a\s+|my\s+)?task\s+"
-    r"(?:called|named)\s+(?P<title>[\w -]{1,100}?)[.!?]*\s*$", re.IGNORECASE,
+    r"^\s*(?:(?:please|can you|could you)\s+)?(?:create|add|save|record)\s+"
+    r"(?:a\s+|my\s+)?task(?:\s+(?:called|named|titled))?(?:\s*[:,]\s*|\s+)"
+    r'(?:"(?P<quoted>[^"\n]{1,100})"|“(?P<smart>[^”\n]{1,100})”|(?P<title>[\w -]{1,100}?))[.!?]*\s*$',
+    re.IGNORECASE,
 )
 
 
@@ -59,8 +61,11 @@ def explicit_title_only_task(text: str) -> str | None:
     capture = _EXPLICIT_TASK_CAPTURE.fullmatch(text)
     if not capture:
         return None
+    if quoted := capture.group("quoted") or capture.group("smart"):
+        return quoted.strip() or None
     title = capture.group("title").strip()
-    if re.search(r"\b(?:and|or|due|deadline|tomorrow|today|next|at|on|by|before|after)\b",
+    if re.search(r"\b(?:and|or|due|deadline|tomorrow|today|next|at|on|by|before|after|"
+                 r"with|from|about|instead|called|named|titled|if|unless|without|that|it|this|for me)\b",
                  title, re.IGNORECASE):
         return None
     return title
@@ -212,14 +217,15 @@ class ItemStoreTool(BaseTool):
                         success=False,
                         metadata={"action_negated": True},
                     )
-                if action == "add" and isinstance(selection_text, str):
+                if action in ("add", "update", "delete") and isinstance(selection_text, str):
                     requested = explicit_title_only_task(selection_text)
                     if requested:
                         actual = str(kwargs.get("title", "")).strip()
                         supplied_extras = (kwargs.get("due_date") or kwargs.get("notes")
                                            or str(kwargs.get("status", "open")).lower() != "open"
                                            or str(kwargs.get("item_type", "task")).lower() != "task")
-                        if actual.casefold() != requested.casefold() or supplied_extras:
+                        if (action != "add" or actual.casefold() != requested.casefold()
+                                or supplied_extras or kwargs.get("needs_update")):
                             return ToolResult(
                                 tool_name=self.tool_id, success=False,
                                 content="The proposed task does not match the requested title or details.",

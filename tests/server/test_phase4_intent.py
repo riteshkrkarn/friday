@@ -73,3 +73,17 @@ def test_unquoted_group_verifies_partial_results_without_recognizing_reply(chat)
     assert "confirm 1 of 2" in output and b.id in output
     assert "could not confirm" in send("Reopen task Beta")
     assert store.get_item(a.id).status == "open"
+
+
+@pytest.mark.parametrize("request_text", [
+    'Create a task, "Test Alpha".', 'Save task: Test Alpha', "Add a task Test Alpha",
+])
+def test_quick_capture_and_optional_details_do_not_depend_on_completion_wording(chat, request_text):
+    send, store, a, _, _ = chat
+    assert "could not confirm" in send(request_text)
+    send(request_text, {"action": "delete", "id": a.id})
+    send(request_text, {"action": "add", "title": "Test Alpha", "due_date": "2030-01-01"})
+    assert store.get_item(a.id) and not store.find_items_with_title("Test Alpha")
+    answer = send(request_text, {"action": "add", "title": "Test Alpha"})
+    assert "deadline or notes?" in answer
+    assert len(store.find_items_with_title("Test Alpha")) == 1

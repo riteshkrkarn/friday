@@ -53,7 +53,8 @@ _BARE_DEADLINE_REMINDER = re.compile(
     re.IGNORECASE,
 )
 _BARE_TASK_CAPTURE = re.compile(
-    r"^\s*(?:please\s+)?(?:save|add|create|record)\s+(?:my|a|the)\s+task[.!?]*\s*$", re.IGNORECASE,
+    r"^\s*(?:(?:please|can you|could you)\s+)?(?:save|add|create|record)\s+"
+    r"(?:(?:my|a|the)\s+)?task(?:\s+(?:called|named|titled))?[:,.!?]*\s*$", re.IGNORECASE,
 )
 _BARE_GENERIC_ITEM = re.compile(
     r"^\s*(?:please\s+)?(?:mark|set|update|change|delete|remove)\s+"
@@ -558,7 +559,9 @@ def _verified_agent_content(result, input_text: str = "", *, intent=None) -> str
                         f"item {label} was reported. Check your items before retrying."
                     )
         title = explicit_title_only_task(input_text)
-        if (title and (_ITEM_CREATE_CLAIM.search(result.content or "") or generic_completion)
+        if title and not _item_write_reported(result.tool_results, "add"):
+            return "I could not confirm that the item was saved. Please check your tasks before retrying."
+        if (title
                 and not ("?" in (result.content or "") and re.search(
                     r"\b(?:deadline|due date|notes|details)\b", result.content or "", re.I))):
             for item in result.tool_results:
