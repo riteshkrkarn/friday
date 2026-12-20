@@ -80,3 +80,17 @@ def test_cancel_does_not_dispatch_more_work():
 )
 def test_ambiguous_dates_are_not_scheduled(line):
     assert deadline_date(line) is None
+
+
+@pytest.mark.parametrize("content", ["student@example.test", "password=exampleonly"])
+def test_sensitive_pages_do_not_reach_selector(content):
+    def read(key):
+        return Evidence(
+            page=PAGE if key == "1" else f"Contact {content}. Students eligible."
+        )
+
+    result = ResearchAgent().run(
+        read, 2, lambda _: pytest.fail("sent sensitive batch"), lambda: False
+    )
+    assert len(result.findings) == 2 and not result.usage
+    assert "sensitive" in result.gaps[0] and content not in repr(result)

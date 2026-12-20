@@ -131,7 +131,14 @@ class ResearchAgent:
         usage = {}
         if pages and not cancelled() and any(len(p) > 1 for p in pages.values()):
             try:
-                selected, usage = _select(pages, generate)
+                from openjarvis.security.taint import auto_detect_taint
+
+                if auto_detect_taint(json.dumps(pages, ensure_ascii=False)):
+                    gaps.append(
+                        "Skipped model selection for potentially sensitive excerpts."
+                    )
+                else:
+                    selected, usage = _select(pages, generate)
             except Exception:
                 gaps.append("Model selection unavailable. Showing direct excerpts.")
         findings = []
