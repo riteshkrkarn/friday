@@ -310,7 +310,7 @@ def test_list_models_includes_groq_and_prioritizes_curated_nim(monkeypatch):
     fake_engine.engine_id = "nim"
     fake_engine.list_models.return_value = [
         "other/model-z",
-        "meta/muse-glimmer-30b",
+        "nvidia/nemotron-3.5-super-vl-120b-a12b",
         "nvidia/nemotron-3-ultra-550b-a55b",
         "nomic-embed-text",
     ]
@@ -328,6 +328,7 @@ def test_list_models_includes_groq_and_prioritizes_curated_nim(monkeypatch):
 
     assert "nomic-embed-text" not in ids
     assert "groq/openai/gpt-oss-120b" in ids
-    # Curated NIM models should appear before uncurated models
+    # Prefer the default among curated models.
+    assert ids.index("nvidia/nemotron-3.5-super-vl-120b-a12b") < ids.index("nvidia/nemotron-3-ultra-550b-a55b")
     assert ids.index("nvidia/nemotron-3-ultra-550b-a55b") < ids.index("other/model-z")
-    assert ids.index("meta/muse-glimmer-30b") < ids.index("other/model-z")
+    assert ids.index("nvidia/nemotron-3.5-super-vl-120b-a12b") < ids.index("other/model-z")

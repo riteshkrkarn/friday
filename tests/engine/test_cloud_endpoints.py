@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import tomllib
 from pathlib import Path
 import httpx
 import pytest
@@ -22,6 +23,18 @@ def _load_env_keys() -> dict[str, str]:
         if val:
             keys[k] = val
     return keys
+
+# Check the deployments used for automatic failover, even if another model is healthy.
+_CONFIG = Path(__file__).resolve().parents[2] / "configs/openjarvis/config.toml"
+_INTELLIGENCE = tomllib.loads(_CONFIG.read_text(encoding="utf-8"))["intelligence"]
+_NIM_MODELS = [row["model"] for row in _INTELLIGENCE["fallbacks"] if row["engine"] == "nim"]
+
+
+def test_nim_defaults_have_an_ordered_fallback_path():
+    assert _NIM_MODELS and _NIM_MODELS[0] == _INTELLIGENCE["default_model"]
+    assert len(set(_NIM_MODELS)) == len(_NIM_MODELS)
+    assert _INTELLIGENCE["fallback_model"] in [row["model"] for row in _INTELLIGENCE["fallbacks"]]
+
 
 _KEYS = _load_env_keys()
 _GROQ_KEY = _KEYS.get("GROQ_API_KEY")
@@ -96,38 +109,17 @@ class TestNIMEndpoint:
         assert resp.status_code == 200, f"NVIDIA NIM authentication failed: {resp.status_code} {resp.text}"
 
     def test_nim_models_available(self):
-        """Verify that expected active Nemotron & chat models are listed in the NIM catalog."""
+        """Check the availability of every automatic NIM model."""
         headers = {"Authorization": f"Bearer {_NIM_KEY}"}
         resp = httpx.get("https://integrate.api.nvidia.com/v1/models", headers=headers, timeout=10.0)
         assert resp.status_code == 200
         data = resp.json().get("data", [])
         all_ids = {m["id"] for m in data}
-        
-        # Check that Nemotron flagship models and partner models are present
-        expected_nemotrons = {
-            "nvidia/nemotron-3-ultra-550b-a55b",
-            "nvidia/nemotron-3.5-super-vl-120b-a12b",
-            "nvidia/nemotron-3.5-lightning-30b-a3b",
-            "nvidia/nemotron-3.5-bolt-e4b",
-            "minimaxai/minimax-m3.1-flash",
-            "meta/muse-glimmer-30b",
-            "moonshotai/kimi-k3.1-pro",
-            "z-ai/glm-5.3-flash",
-            "mistralai/mistral-large-4-1t-a52b",
-        }
-        overlap = expected_nemotrons.intersection(all_ids)
-        assert len(overlap) > 0, f"None of the expected Nemotron models found in NIM catalog: {all_ids}"
 
-    @pytest.mark.parametrize(
-        "model",
-        [
-            "nvidia/nemotron-3-ultra-550b-a55b",
-            "nvidia/nemotron-3.5-super-vl-120b-a12b",
-            "minimaxai/minimax-m3.1-flash",
-            "meta/muse-glimmer-30b",
-            "nvidia/nemotron-3.5-bolt-e4b",
-        ],
-    )
+        missing = set(_NIM_MODELS) - all_ids
+        assert not missing, f"Configured NIM deployments missing from the catalog: {missing}"
+
+    @pytest.mark.parametrize("model", _NIM_MODELS)
     def test_nim_chat_completion(self, model):
         """Verify live chat completion works on NVIDIA NIM models."""
         headers = {

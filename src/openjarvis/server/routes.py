@@ -2325,11 +2325,10 @@ async def list_models(request: Request) -> ModelListResponse:
 
     if available_keys.get("NIM_API_KEY") or available_keys.get("NVIDIA_API_KEY") or os.environ.get("NIM_API_KEY") or os.environ.get("NVIDIA_API_KEY"):
         nim_curated = [
-            "nvidia/nemotron-3-ultra-550b-a55b",
             "nvidia/nemotron-3.5-super-vl-120b-a12b",
-            "minimaxai/minimax-m3.1-flash",
-            "meta/muse-glimmer-30b",
             "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "nvidia/nemotron-3-ultra-550b-a55b",
+            "minimaxai/minimax-m3.1-flash",
             "nvidia/nemotron-3.5-bolt-e4b",
             "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
             "moonshotai/kimi-k3.1-pro",

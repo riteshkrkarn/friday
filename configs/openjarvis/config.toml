@@ -5,7 +5,7 @@
 # PILLAR 1: Intelligence — The Model
 # ═══════════════════════════════════════════════════════════════
 [intelligence]
-default_model = "nvidia/nemotron-3-ultra-550b-a55b"
+default_model = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 fallback_model = "groq/openai/gpt-oss-120b"
 preferred_engine = "nim"
 provider = "nvidia"
@@ -15,9 +15,9 @@ top_p = 0.9
 top_k = 40
 repetition_penalty = 1.0
 
-# Ranked Fallback Chain (Tier 1 Flagship -> Tier 2 Balanced -> Tier 3 Fast)
+# Automatic fallbacks for chat. Keep the first entry aligned with default_model.
 [[intelligence.fallbacks]]
-model = "nvidia/nemotron-3-ultra-550b-a55b"
+model = "nvidia/nemotron-3.5-super-vl-120b-a12b"
 engine = "nim"
 provider = "nvidia"
 
@@ -27,29 +27,9 @@ engine = "cloud"
 provider = "groq"
 
 [[intelligence.fallbacks]]
-model = "minimaxai/minimax-m3.1-flash"
-engine = "nim"
-provider = "nvidia"
-
-[[intelligence.fallbacks]]
-model = "meta/muse-glimmer-30b"
-engine = "nim"
-provider = "nvidia"
-
-[[intelligence.fallbacks]]
-model = "nvidia/nemotron-3.5-super-vl-120b-a12b"
-engine = "nim"
-provider = "nvidia"
-
-[[intelligence.fallbacks]]
 model = "groq/qwen/qwen3.8-27b"
 engine = "cloud"
 provider = "groq"
-
-[[intelligence.fallbacks]]
-model = "nvidia/nemotron-3.5-bolt-e4b"
-engine = "nim"
-provider = "nvidia"
 
 [[intelligence.fallbacks]]
 model = "nvidia/nemotron-3.5-lightning-30b-a3b"

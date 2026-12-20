@@ -26,11 +26,10 @@ export const CLOUD_PROVIDERS: CloudProvider[] = [
     name: 'NVIDIA NIM (Free Hosted)',
     envKey: 'NIM_API_KEY',
     models: [
-      { id: 'nvidia/nemotron-3-ultra-550b-a55b', desc: 'Nemotron 3 Ultra 550B: Flagship frontier reasoning' },
       { id: 'nvidia/nemotron-3.5-super-vl-120b-a12b', desc: 'Nemotron 3.5 Super VL 120B: High-capacity vision-language' },
-      { id: 'minimaxai/minimax-m3.1-flash', desc: 'MiniMax M3.1 Flash: High-speed conversational & agentic (Intel 29)' },
-      { id: 'meta/muse-glimmer-30b', desc: 'Muse Glimmer 30B: Multimodal reasoning with native tool calling' },
       { id: 'nvidia/nemotron-3.5-lightning-30b-a3b', desc: 'Nemotron 3.5 Lightning 30B: Fast MoE architecture' },
+      { id: 'nvidia/nemotron-3-ultra-550b-a55b', desc: 'Nemotron 3 Ultra 550B: Flagship frontier reasoning' },
+      { id: 'minimaxai/minimax-m3.1-flash', desc: 'MiniMax M3.1 Flash: High-speed conversational & agentic (Intel 29)' },
       { id: 'nvidia/nemotron-3.5-bolt-e4b', desc: 'Nemotron 3.5 Bolt E4B: Compact reasoning & agentic chat' },
       { id: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning', desc: 'Nemotron 3 Nano 30B: Omni chain-of-thought reasoning' },
       { id: 'moonshotai/kimi-k3.1-pro', desc: 'Kimi K3.1 Pro: 3T-class 1M context agentic model (Intel 46)' },
