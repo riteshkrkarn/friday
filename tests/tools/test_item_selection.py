@@ -226,6 +226,7 @@ def test_partial_multi_task_completion_is_not_claimed_as_done():
     first, second = "a" * 12, "b" * 12
     receipt = ToolResult("item_store", json.dumps({"id": first, "status": "done"}), metadata={
         "arguments": {"action": "update", "id": first, "status": "done"},
+        "_verified_item_source": True,
     })
     result = AgentResult(content="Done.", tool_results=[receipt])
     answer = _verified_agent_content(result, f"Mark tasks {first} and {second} done")
@@ -388,7 +389,7 @@ def test_optional_details_offer_is_not_repeated(reply, expected_count):
 
     result = AgentResult(content=reply, tool_results=[ToolResult(
         "item_store", json.dumps({"id": "a" * 12, "item_type": "task", "due_date": None, "notes": ""}),
-        metadata={"arguments": {"action": "add", "title": "Alpha"}},
+        metadata={"arguments": {"action": "add", "title": "Alpha"}, "_verified_item_source": True},
     )])
     answer = _verified_agent_content(result, "Create a task called Alpha")
     assert answer.count("Would you like to add a deadline or notes?") == expected_count

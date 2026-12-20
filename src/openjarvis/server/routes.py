@@ -239,7 +239,7 @@ def _stream_unavailable_action(model: str, content: str) -> StreamingResponse:
 def _item_write_reported(tool_results, action: str) -> bool:
     return any(
         item.success and not item.metadata.get("outcome_unknown")
-        and item.tool_name == "item_store"
+        and item.tool_name == "item_store" and item.metadata.get("_verified_item_source")
         and isinstance(item.metadata.get("arguments"), dict)
         and str(item.metadata["arguments"].get("action", "")).strip().lower() == action
         for item in tool_results
@@ -252,7 +252,8 @@ def _successful_item_receipts(tool_results) -> list[str]:
     for item in tool_results:
         args = item.metadata.get("arguments")
         if (not item.success or item.metadata.get("outcome_unknown")
-                or item.tool_name != "item_store" or not isinstance(args, dict)):
+                or item.tool_name != "item_store" or not item.metadata.get("_verified_item_source")
+                or not isinstance(args, dict)):
             continue
         action = str(args.get("action", "")).strip().lower()
         if action not in {"add", "update", "delete"}:
@@ -294,7 +295,8 @@ def _count_confirmed_creations(tool_results, item_type: str) -> int:
     for result in tool_results:
         args = result.metadata.get("arguments")
         if (not result.success or result.metadata.get("outcome_unknown")
-                or result.tool_name != "item_store" or not isinstance(args, dict)
+                or result.tool_name != "item_store" or not result.metadata.get("_verified_item_source")
+                or not isinstance(args, dict)
                 or str(args.get("action", "")).strip().lower() != "add"):
             continue
         try:
@@ -405,7 +407,8 @@ def _verified_agent_content(result, input_text: str = "") -> str:
             for item in result.tool_results:
                 args = item.metadata.get("arguments")
                 if (not item.success or item.metadata.get("outcome_unknown")
-                        or item.tool_name != "item_store" or not isinstance(args, dict)
+                        or item.tool_name != "item_store" or not item.metadata.get("_verified_item_source")
+                        or not isinstance(args, dict)
                         or args.get("action") != action
                         or (action == "update" and args.get("status") != status)):
                     continue
@@ -427,7 +430,8 @@ def _verified_agent_content(result, input_text: str = "") -> str:
             for item in result.tool_results:
                 args = item.metadata.get("arguments")
                 if (not item.success or item.metadata.get("outcome_unknown")
-                        or item.tool_name != "item_store" or not isinstance(args, dict)
+                        or item.tool_name != "item_store" or not item.metadata.get("_verified_item_source")
+                        or not isinstance(args, dict)
                         or args.get("action") != "update" or args.get("status") != status):
                     continue
                 try:
@@ -521,6 +525,7 @@ def _verified_agent_content(result, input_text: str = "") -> str:
                 args = item.metadata.get("arguments")
                 if (not item.success or item.metadata.get("outcome_unknown")
                         or item.metadata.get("recovered_receipt") or item.tool_name != "item_store"
+                        or not item.metadata.get("_verified_item_source")
                         or not isinstance(args, dict) or args.get("action") != "add"
                         or str(args.get("title", "")).strip().casefold() != title.casefold()):
                     continue
