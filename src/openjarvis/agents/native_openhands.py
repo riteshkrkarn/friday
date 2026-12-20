@@ -705,7 +705,12 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             _, zone = resolve_timezone(context.metadata.get("configured_timezone", ""))
             objective = route(input, datetime.now(zone).date(), context.conversation.messages)
             if objective:
-                outcome = coordinate(objective, self._executor, self._generate)
+                from openjarvis.agents.specialists.budget import specialist_budget
+
+                with specialist_budget(
+                    self._executor, context.metadata.get("specialist_deadline"), self._generate
+                ) as select:
+                    outcome = coordinate(objective, self._executor, select)
                 self._emit_turn_end(turns=outcome.turns)
                 return outcome
 

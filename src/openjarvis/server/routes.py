@@ -1133,6 +1133,7 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                     request_body,
                     complexity_info,
                     cancel_event=cancel_event,
+                    specialist_deadline=time.monotonic() + timeout - min(2, timeout * 0.2),
                     trace_store=getattr(request.app.state, "trace_store", None),
                     bus=getattr(request.app.state, "bus", None),
                     research_callback=collect_research,
@@ -1470,6 +1471,7 @@ def _handle_agent(
     trace_store=None,
     bus=None,
     cancel_event=None,
+    specialist_deadline=None,
     progress_callback=None,
     research_callback=None,
     action_callback=None,
@@ -1491,6 +1493,7 @@ def _handle_agent(
 
     # Build context from prior messages
     ctx = AgentContext()
+    ctx.metadata["specialist_deadline"] = specialist_deadline
     ctx.metadata["allow_source_selection"] = allow_source_selection
     ctx.metadata["direct_lookup_allowed"] = direct_lookup_allowed
     ctx.metadata["configured_timezone"] = configured_timezone
@@ -1870,6 +1873,7 @@ async def _handle_agent_stream(
                     trace_store=trace_store,
                     bus=bus,
                     cancel_event=cancel_event,
+                    specialist_deadline=time.monotonic() + timeout_seconds - min(2, timeout_seconds * 0.2),
                     progress_callback=publish_progress,
                     research_callback=publish_research,
                     action_callback=publish_action,
