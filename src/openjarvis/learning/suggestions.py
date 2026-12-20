@@ -24,43 +24,62 @@ def _identity(kind, source, signal):
     return hashlib.sha256(f"{kind}:{source}:{signal}".encode()).hexdigest()
 
 
-def _candidates(items, rules, settings, now):
-    today = now.date()
-    if settings.deadlines:
-        through = today + timedelta(days=settings.horizon_days)
-        for item in items.report_items(through=through):
-            label = "Overdue since" if item.due_date < today.isoformat() else "Due"
+def _deadlines(db, today, horizon):
+    """Use the due-date index in both directions, fetching no item notes."""
+    through = today + timedelta(days=horizon)
+    query = """SELECT id,title,due_date FROM items
+               WHERE status IN ('open','in_progress') AND due_date """
+    for condition, params in (
+        (
+            "BETWEEN ? AND ? ORDER BY due_date,id",
+            (today.isoformat(), through.isoformat()),
+        ),
+        ("< ? ORDER BY due_date DESC,id", (today.isoformat(),)),
+    ):
+        for source, title, due in db.execute(query + condition, params):
+            label = "Overdue since" if due < today.isoformat() else "Due"
             yield Suggestion(
                 "deadline",
-                item.id,
-                item.title,
-                f"{label} {item.due_date}. This item is still active.",
-                _identity("deadline", item.id, item.due_date),
+                source,
+                title,
+                f"{label} {due}. This item is still active.",
+                _identity("deadline", source, due),
             )
-    if settings.portfolio:
-        for item in items.pending_updates():
-            if item.status == "done" and item.item_type != "task":
-                yield Suggestion(
-                    "portfolio",
-                    item.id,
-                    item.title,
-                    "Finished, with a resume or portfolio update still pending.",
-                    _identity("portfolio", item.id, item.updated_at),
-                )
-    if settings.routines:
-        for rule in rules.list_rules(status="proposed"):
-            if not rule.supports_reminder() or rule.confirmed:
-                continue
-            created = datetime.fromisoformat(rule.created_at).astimezone()
-            if now.astimezone() - created >= timedelta(days=30):
-                continue
-            yield Suggestion(
-                "routine",
-                rule.id,
-                rule.proposal_text,
-                f"Based on {rule.count} requests or saves. Approval required.",
-                _identity("routine", rule.id, rule.created_at),
-            )
+
+
+def _portfolio(db):
+    for source, title, revision in db.execute("""
+        SELECT id,title,updated_at FROM items
+        WHERE status='done' AND item_type!='task' AND needs_update=1
+        ORDER BY updated_at DESC,id"""):
+        yield Suggestion(
+            "portfolio",
+            source,
+            title,
+            "Finished, with a resume or portfolio update still pending.",
+            _identity("portfolio", source, revision),
+        )
+
+
+def _proposals(rules, now):
+    for rule in rules.list_rules(status="proposed"):
+        if not rule.supports_reminder() or rule.confirmed:
+            continue
+        created = datetime.fromisoformat(rule.created_at).astimezone()
+        if now.astimezone() - created >= timedelta(days=30):
+            continue
+        reason = (
+            "morning brief requests"
+            if rule.supports_brief_reminder()
+            else rule.action_key.removeprefix("item:create:") + " saves"
+        )
+        yield Suggestion(
+            "routine",
+            rule.id,
+            rule.proposal_text,
+            f"Based on {rule.count} {reason}. Approval required.",
+            _identity("routine", rule.id, rule.created_at),
+        )
 
 
 def _feedback_table(db):
@@ -76,17 +95,27 @@ def suggestions(
     if not settings.suggestions or settings.quiet(now):
         return []
     _feedback_table(db)
+    queues = []
+    if settings.deadlines:
+        queues.append(_deadlines(db, now.date(), settings.horizon_days))
+    if settings.portfolio:
+        queues.append(_portfolio(db))
+    if settings.routines:
+        queues.append(_proposals(rules, now))
+    # Take one eligible signal per category before filling spare slots.
     result = []
-    for candidate in _candidates(items, rules, settings, now):
-        if db.execute(
-            """SELECT 1 FROM assistance_feedback
-                WHERE id=? AND (until_day IS NULL OR until_day>?)""",
-            (candidate.id, now.date().isoformat()),
-        ).fetchone():
-            continue
-        result.append(candidate)
-        if len(result) == 3:
-            break
+    while queues and len(result) < 3:
+        queue = queues.pop(0)
+        for candidate in queue:
+            hidden = db.execute(
+                """SELECT 1 FROM assistance_feedback
+                    WHERE id=? AND (until_day IS NULL OR until_day>?)""",
+                (candidate.id, now.date().isoformat()),
+            ).fetchone()
+            if not hidden:
+                result.append(candidate)
+                queues.append(queue)
+                break
     return result
 
 
