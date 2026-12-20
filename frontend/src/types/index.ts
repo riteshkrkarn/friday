@@ -36,6 +36,9 @@ export interface ToolCallEndEvent {
 // --- Chat Types ---
 
 export interface ToolCallInfo {
+  operation?: string;
+  reused?: boolean;
+  unknownOutcome?: boolean;
   id: string;
   tool: string;
   arguments: string;
@@ -116,6 +119,7 @@ export interface LiveEnergyMetrics {
 }
 
 export interface ChatMessage {
+  interrupted?: boolean;
   id: string;
   role: 'user' | 'assistant';
   content: string;

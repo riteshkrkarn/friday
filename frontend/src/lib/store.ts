@@ -250,6 +250,7 @@ interface AppState {
     audio?: { url: string },
     researchTraces?: ResearchSearchTrace[],
     researchSources?: ResearchSource[],
+    interrupted?: boolean,
   ) => void;
   setStreamState: (state: Partial<StreamState>) => void;
   resetStream: () => void;
@@ -515,6 +516,7 @@ export const useAppStore = create<AppState>((set, get) => {
       audio?: { url: string },
       researchTraces?: ResearchSearchTrace[],
       researchSources?: ResearchSource[],
+      interrupted?: boolean,
     ) => {
       const store = loadConversations();
       const conv = store.conversations[conversationId];
@@ -523,6 +525,7 @@ export const useAppStore = create<AppState>((set, get) => {
       if (lastMsg && lastMsg.role === 'assistant') {
         lastMsg.content = content;
         if (toolCalls) lastMsg.toolCalls = toolCalls;
+        if (interrupted !== undefined) lastMsg.interrupted = interrupted;
         if (usage) lastMsg.usage = usage;
         if (telemetry) lastMsg.telemetry = telemetry;
         if (audio) lastMsg.audio = audio;

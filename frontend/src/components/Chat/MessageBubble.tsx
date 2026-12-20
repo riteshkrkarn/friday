@@ -8,6 +8,7 @@ import remarkMath from 'remark-math';
 import 'katex/dist/katex.min.css';
 import { Copy, Check } from 'lucide-react';
 import { AudioPlayer } from './AudioPlayer';
+import { ToolProgress } from './ToolProgress';
 import { ToolCallCard } from './ToolCallCard';
 import { ResearchTimeline } from './ResearchTimeline';
 import { rehypeCitations } from '../../lib/rehype-citations';
@@ -196,6 +197,10 @@ export function MessageBubble({ message, isLive = false }: Props) {
             {cleanContent}
           </ReactMarkdown>
         </div>
+      )}
+
+      {((message.toolCalls?.length ?? 0) > 0 || message.interrupted) && (
+        <ToolProgress calls={message.toolCalls ?? []} live={isLive} interrupted={message.interrupted} />
       )}
 
       {/* Actions: copy + read aloud */}

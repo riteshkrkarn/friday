@@ -2,6 +2,7 @@
 import { useState, type CSSProperties } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { ToolCallInfo } from '../../types';
+import { operationName } from './ToolProgress';
 import { serializeToolCallArguments } from '../../lib/tool-call';
 import { formatMs, type StationState } from '../../lib/transit-lines';
 import { Station, StatusText } from '../transit';
@@ -70,7 +71,7 @@ export function ToolCallCard({ toolCall }: Props) {
     <>
       <Station line="tools" state={STATION_STATE[toolCall.status]} />
       <span className="tn-mono shrink-0" style={{ color: 'var(--color-text)', fontWeight: 500 }}>
-        {toolCall.tool}
+        {operationName(toolCall)}
       </span>
       {preview && !expanded && (
         <span className="tn-mono truncate min-w-0 text-[12px]" style={{ color: 'var(--color-text-tertiary)' }}>
@@ -79,7 +80,7 @@ export function ToolCallCard({ toolCall }: Props) {
       )}
       <span className="flex-1" />
       <StatusText tone={isError ? 'fail' : 'default'} className="shrink-0">
-        {toolCall.status}
+        {toolCall.unknownOutcome ? 'unconfirmed' : toolCall.reused ? 'reused' : toolCall.status}
       </StatusText>
       {toolCall.latency != null && (
         <StatusText tone="muted" className="shrink-0">

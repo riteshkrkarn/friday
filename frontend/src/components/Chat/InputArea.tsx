@@ -11,6 +11,7 @@ import {
 } from '../../lib/chat-retry';
 import { fetchSavings, getBase, authHeaders } from '../../lib/api';
 import { listConnectors, getSyncStatus } from '../../lib/connectors-api';
+import { operationName } from './ToolProgress';
 import { serializeToolCallArguments } from '../../lib/tool-call';
 import {
   engineFromCompletionChunk,
@@ -449,7 +450,9 @@ export function InputArea() {
         } else if (eventName === 'tool_call_start') {
           try {
             const data = JSON.parse(sseEvent.data);
+            if (typeof data.tool !== 'string') continue;
             const tc: ToolCallInfo = {
+              operation: typeof data.operation === 'string' ? data.operation : undefined,
               id: typeof data.id === 'string' ? data.id : generateId(),
               tool: data.tool,
               arguments: serializeToolCallArguments(data.arguments),
@@ -457,7 +460,7 @@ export function InputArea() {
             };
             toolCalls.push(tc);
             setStreamState({
-              phase: `Calling ${data.tool}...`,
+              phase: operationName(tc) + '...',
               activeToolCalls: [...toolCalls],
             });
             updateLastAssistant(convId, accumulatedContent, [...toolCalls]);
@@ -486,12 +489,16 @@ export function InputArea() {
             if (tc) {
               tc.status = data.status === 'success' ? 'success' : 'error';
               tc.result = result;
+              tc.reused = data.reused === true;
+              tc.unknownOutcome = data.status === 'unknown';
             } else {
               toolCalls.push({
                 id: typeof data.id === 'string' ? data.id : generateId(),
                 tool: data.tool,
                 arguments: '',
                 status: data.status === 'success' ? 'success' : 'error',
+                reused: data.reused === true,
+                unknownOutcome: data.status === 'unknown',
                 result,
               });
             }
@@ -567,6 +574,7 @@ export function InputArea() {
         if (call.status === 'running') {
           uncertainOutcome = true;
           call.status = 'error';
+          call.unknownOutcome = true;
           call.result = 'The final outcome is unknown. Check the result before retrying.';
         }
       }
@@ -624,6 +632,7 @@ export function InputArea() {
         audioMeta,
         researchTraces.length > 0 ? researchTraces : undefined,
         researchSourcesByRef.size > 0 ? flushSources() : undefined,
+        uncertainOutcome,
       );
       if (timerRef.current) {
         clearInterval(timerRef.current);
