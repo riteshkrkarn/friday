@@ -85,6 +85,7 @@ class ChatCompletionResponse(BaseModel):
     usage: UsageInfo = Field(default_factory=UsageInfo)
     complexity: Optional[ComplexityInfo] = None
     tool_outcomes: Optional[List[ToolOutcome]] = None
+    interruption_reason: Optional[str] = None
 
 
 # ---------------------------------------------------------------------------

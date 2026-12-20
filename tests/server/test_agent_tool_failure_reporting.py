@@ -112,6 +112,10 @@ def test_step_limit_reports_unfinished_work_and_known_item_outcome(tmp_path, str
             "messages": [{"role": "user", "content": "Create two tasks"}]})
     assert response.status_code == 200
     assert "reached the step limit before completing" in response.text
+    if stream:
+        assert 'event: request_interrupted\ndata: {"reason": "step_limit"}' in response.text
+    else:
+        assert response.json()["interruption_reason"] == "step_limit"
     assert "Everything is finished" not in response.text
     assert ("Saved item" in response.text) is valid
     assert ("tool calls also failed" in response.text) is not valid

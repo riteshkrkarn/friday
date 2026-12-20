@@ -3,12 +3,12 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const sent = vi.hoisted(() => ({ requests: [] as any[] }));
+const sent = vi.hoisted(() => ({ requests: [] as any[], reason: 'timeout' }));
 vi.mock('../../lib/sse', () => ({
   async *streamChat(request: any) {
     sent.requests.push(request);
     if (sent.requests.length === 1) {
-      yield { event: 'request_interrupted', data: '{"reason":"timeout"}' };
+      yield { event: 'request_interrupted', data: JSON.stringify({ reason: sent.reason }) };
     }
     yield { data: '{"choices":[{"delta":{"content":"Response"},"finish_reason":"stop"}]}' };
   },
@@ -32,11 +32,13 @@ afterEach(() => {
   sessionStorage.clear();
   localStorage.clear();
   sent.requests.length = 0;
+  sent.reason = 'timeout';
   vi.restoreAllMocks();
 });
 
 describe('chat retry control', () => {
-  it('retries an interrupted request with the original identity and messages', async () => {
+  it.each(['timeout', 'step_limit', 'unverified_action'])('retains the retry after %s', async (reason) => {
+    sent.reason = reason;
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
     const container = document.createElement('div');
     document.body.appendChild(container);

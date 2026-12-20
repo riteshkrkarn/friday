@@ -1630,6 +1630,8 @@ def _handle_agent(
 
     return ChatCompletionResponse(
         model=_actual_model(getattr(agent, "_engine", None), model),
+        interruption_reason=("step_limit" if result.metadata.get("max_turns_exceeded")
+                             else "unverified_action" if ctx.metadata.get("unresolved_actions") else None),
         choices=[
             Choice(
                 message=ChoiceMessage(
@@ -1861,6 +1863,9 @@ async def _handle_agent_stream(
                 cancel_event.set()
                 worker.cancel()
 
+        if response.interruption_reason:
+            reason = json.dumps({"reason": response.interruption_reason})
+            yield f"event: request_interrupted\ndata: {reason}\n\n"
         for outcome in response.tool_outcomes or []:
             key = (outcome.tool, outcome.status, outcome.reused)
             if seen_outcomes[key]:
