@@ -129,7 +129,8 @@ class ItemStoreTool(BaseTool):
                 "you may offer to add them. If another requested action needs "
                 "an unknown deadline, ask for clarification rather than guessing. "
                 "Saving an item does not schedule a reminder. Read morning_brief, "
-                "reminder_preview, notifications or routine_suggestions for Today. "
+                "reminder_preview, notifications, suggestions, reminder_activity "
+                "or routine_suggestions for Today. "
                 "These reports never deliver messages or activate rules."
             ),
             parameters={

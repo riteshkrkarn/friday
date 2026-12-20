@@ -11,6 +11,8 @@ const actions: Record<string, string> = {
   morning_brief: 'Morning brief',
   reminder_preview: 'Preview reminders',
   notifications: 'Check unread reminders',
+  suggestions: 'Check suggestions',
+  reminder_activity: 'Check scheduled reminders',
   routine_suggestions: 'Check routine suggestions',
 };
 

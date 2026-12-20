@@ -91,6 +91,7 @@ def workflow_access(snapshot, choices):
                 "Capture one item and verify it in Today",
                 "Morning brief using saved section preferences",
                 "Preview deadlines and portfolio reminders without sending",
+                "Review suggestions and scheduled reminder activity",
                 "Read unread reminder notifications and pending routine suggestions",
             ]
         )
@@ -99,7 +100,7 @@ def workflow_access(snapshot, choices):
     if features["morning_brief"]:
         elsewhere.append("Today · choose morning brief sections")
     if features["repetition_rules"]:
-        elsewhere.append("Today · accept or dismiss routine suggestions")
+        elsewhere.append("Today · review routines, edit schedules and set quiet hours")
     if features["reminders"]:
         elsewhere.append("Today · read and acknowledge reminder notifications")
         if not features["daily_reminders_running"]:

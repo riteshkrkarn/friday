@@ -1,11 +1,13 @@
 """Read the same local reports, preferences and notifications as Today."""
 
-from datetime import date
+from datetime import date, datetime
 
 DAILY_ACTIONS = {
     "morning_brief": "Morning brief",
     "reminder_preview": "Reminder preview",
     "notifications": "Unread reminders",
+    "suggestions": "Suggestions for today",
+    "reminder_activity": "Scheduled reminder activity",
     "routine_suggestions": "Routine suggestions",
 }
 
@@ -40,6 +42,37 @@ def daily_report(store, action, arguments):
         if len(entries) > 10:
             text += "\n\nMore unread reminders in Today."
         text = text or "No unread reminder notifications."
+    elif action == "suggestions":
+        from openjarvis.learning.assistance import preferences
+        from openjarvis.learning.suggestions import suggestions
+
+        now = datetime.now().astimezone()
+        prefs = preferences(store._conn)
+        if not prefs.suggestions:
+            text = "Suggestions are turned off in Today."
+        elif prefs.quiet(now):
+            text = "Suggestions are paused during quiet hours."
+        else:
+            with RepetitionStore(store._db_path) as rules:
+                cards = suggestions(store, rules, now)
+            text = "\n".join(f"- {c.title} — {c.reason}" for c in cards)
+            if text:
+                text += "\n\nReview in Today. No items or schedules were changed."
+            else:
+                text = "No current suggestions match your preferences."
+    elif action == "reminder_activity":
+        from openjarvis.reminders.delivery import scheduled_activity
+
+        lines = []
+        for entry in scheduled_activity(store._conn):
+            name = "Routine" if entry["rule_id"] else "Daily digest"
+            line = f"- {entry['day']} · {name} · {entry['status']}"
+            if entry["delivered_via"]:
+                line += " · confirmed via " + ", ".join(entry["delivered_via"])
+            if entry["unconfirmed"]:
+                line += " · unconfirmed via " + ", ".join(entry["unconfirmed"])
+            lines.append(line)
+        text = "\n".join(lines) or "No scheduled attempts recorded."
     elif action == "routine_suggestions":
         with RepetitionStore(store._db_path) as rules:
             pending = rules.list_rules(status="proposed")

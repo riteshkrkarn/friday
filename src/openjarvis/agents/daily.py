@@ -12,6 +12,8 @@ from openjarvis.tools.daily import DAILY_ACTIONS
 _REPORTS = {
     "morning_brief": r"(?:daily|morning) brief(?:ing)?",
     "reminder_preview": r"reminders?|reminder preview|upcoming reminders",
+    "suggestions": r"(?:today's )?suggestions",
+    "reminder_activity": r"(?:scheduled )?reminder (?:activity|history)",
     "notifications": r"(?:unread )?(?:reminder )?notifications|unread reminders",
     "routine_suggestions": r"(?:pending |learned )?(?:rules|routine suggestions)",
 }
@@ -25,6 +27,8 @@ def reports_for(text):
     text = " ".join(text.casefold().split()).rstrip(".!?").removesuffix(" please")
     if text in {"what needs my attention today", "daily overview"}:
         return ["morning_brief", "reminder_preview", "notifications"]
+    if text in {"what do you suggest", "what do you suggest today"}:
+        return ["suggestions"]
     actions = []
     for part in re.split(r",\s*(?:and )?| (?:and then |and |then )", text):
         term = _PREFIX.sub("", part, count=1)
