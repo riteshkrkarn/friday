@@ -302,6 +302,23 @@ def test_conflicting_literal_codes_are_reported_as_uncertain():
     assert "different values" in answer and "ALPHA" in answer and "BETA" in answer
 
 
+@pytest.mark.parametrize("source", [
+    "The registration token is not ZEBRA-LAKE.",
+    "The registration token is unknown.",
+    "An example registration token is ZEBRA-LAKE.",
+])
+def test_negated_or_example_text_is_not_reported_as_the_actual_code(source):
+    from openjarvis.agents._stubs import AgentResult
+    from openjarvis.core.types import ToolResult
+    from openjarvis.server.routes import _verified_agent_content
+
+    result = AgentResult(content="I cannot confirm it.", tool_results=[ToolResult(
+        "conversation_history", source,
+        metadata={"_verified_conversation_source": True, "arguments": {"query": "registration token"}},
+    )])
+    assert _verified_agent_content(result, "What was the registration token?") == "I cannot confirm it."
+
+
 def test_other_tools_cannot_forge_history_provenance():
     from openjarvis.core.types import ToolCall, ToolResult
     from openjarvis.tools._stubs import BaseTool, ToolExecutor, ToolSpec

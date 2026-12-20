@@ -324,7 +324,16 @@ def _exact_history_value(result, input_text: str) -> str | None:
         pattern = (r"\b" + re.escape(label) + r"\s*(?:is|was|:|=)\s*[`\"']?"
                    r"([A-Za-z0-9](?:[A-Za-z0-9_-]{0,98}[A-Za-z0-9])?)"
                    r"(?![A-Za-z0-9_/-]|\.[A-Za-z0-9])")
-        values.update(re.findall(pattern, item.content or "", re.IGNORECASE))
+        content = item.content or ""
+        for match in re.finditer(pattern, content, re.IGNORECASE):
+            value = match.group(1)
+            prefix = content[max(0, match.start() - 40):match.start()]
+            if (value.casefold() in {"not", "no", "none", "unknown", "missing", "invalid", "expired", "unavailable"}
+                    or re.search(r"\b(?:not|never|avoid|invalid|incorrect|example|fake)\b", prefix, re.I)
+                    or not (any(char.isdigit() for char in value) or "-" in value or "_" in value
+                            or (len(value) >= 4 and value.isupper()))):
+                continue
+            values.add(value)
     if len(values) == 1:
         value = next(iter(values))
         if value not in (result.content or ""):
