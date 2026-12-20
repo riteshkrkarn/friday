@@ -40,6 +40,8 @@ def test_feed_and_settings_scoped_to_app_and_quiet_hours(tmp_path):
             ).raise_for_status()
         view = client.get(URL).json()
         assert len(view["suggestions"]) == 3
+        summary = client.get(URL + "?summary=true").json()
+        assert summary == {"count": 3, "day": view["day"]}
         assert not client.get(ROOT + "/rules").json()["rules"]
         assert "Private" not in other.get(URL).text
         assert other.get(URL).json()["settings"]["learning"]
@@ -53,6 +55,7 @@ def test_feed_and_settings_scoped_to_app_and_quiet_hours(tmp_path):
         assert client.get("/v1/items").json()["count"] == 3
         client.patch(URL, json={"version": 1, "suggestions": False}).raise_for_status()
         assert not client.get(URL).json()["suggestions"]
+        assert client.get(URL + "?summary=true").json()["count"] == 0
 
 
 def test_schedule_api_conflict_and_reject(tmp_path):

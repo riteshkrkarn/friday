@@ -1,6 +1,7 @@
 // Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 import { useRef, useEffect, useState, useCallback, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router';
+import { SuggestionNotice } from './SuggestionNotice';
 import { MessageBubble } from './MessageBubble';
 import { InputArea } from './InputArea';
 import { StreamingDots } from './StreamingDots';
@@ -133,7 +134,7 @@ export function ChatArea() {
 
   // Starters fill the composer; nothing is sent until the person presses Send.
   const starters: Array<{ title: string; prompt: string }> = [
-    { title: 'Brief me on today', prompt: 'Give me my morning brief: deadlines, open items and anything I should update.' },
+    { title: 'Brief me on today', prompt: 'Show my morning brief.' },
     { title: 'What is due this week?', prompt: 'List everything due in the next 7 days, soonest first.' },
     { title: 'Draft a project update', prompt: 'Draft a short status update for my project: ' },
     { title: 'Log a win', prompt: 'Add this to my achievements so it lands on my resume: ' },
@@ -196,6 +197,7 @@ export function ChatArea() {
               <p className="text-[15px] leading-[22px] max-w-[52ch] mt-2" style={{ color: 'var(--color-text-secondary)' }}>
                 Friday runs on this computer and keeps track of your projects, deadlines and wins. Pick a starter or type below.
               </p>
+              <SuggestionNotice review={() => navigate('/today')} />
             </div>
 
             <ul className="tn-starters mt-8" aria-label="Starters">

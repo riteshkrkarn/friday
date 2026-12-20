@@ -126,17 +126,20 @@ class SuggestionResponse(BaseModel):
 
 
 @router.get("/assistance")
-def get_assistance(request: Request):
+def get_assistance(request: Request, summary: bool = False):
     now = datetime.now().astimezone()
     scheduler = getattr(request.app.state, "friday_reminder_scheduler", None)
     with open_store(request, _open_store) as rules, ItemStore(rules._db_path) as items:
+        cards = suggestions(items, rules, now)
+        if summary:
+            return {"day": now.date().isoformat(), "count": len(cards)}
         settings = preferences(items._conn)
         return {
             "settings": asdict(settings),
             "day": now.date().isoformat(),
             "quiet": settings.quiet(now),
             "scheduler_running": bool(scheduler and scheduler.is_running),
-            "suggestions": [asdict(s) for s in suggestions(items, rules, now)],
+            "suggestions": [asdict(s) for s in cards],
             "activity": scheduled_activity(items._conn),
         }
 
