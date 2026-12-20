@@ -985,6 +985,28 @@ class ItemStore:
         cur = self._conn.execute(sql, params)
         return [Item.from_row(row) for row in cur.fetchall()]
 
+    def report_items(
+        self, *, item_type: Optional[str] = None, through: Optional[date] = None
+    ) -> List[Item]:
+        """Select eligible report rows before any display limits are applied."""
+        clauses = ["status != 'archived'"]
+        args = []
+        if item_type:
+            clauses.append("item_type = ?")
+            args.append(_validate_choice(item_type, ITEM_TYPES, "item_type"))
+        if through is not None:
+            clauses.append("due_date IS NOT NULL AND due_date <= ?")
+            args.append(through.isoformat())
+        if through is not None or item_type == "task":
+            clauses.append("status IN ('open','in_progress')")
+        rows = self._conn.execute(
+            "SELECT id,title,item_type,due_date,status,needs_update,notes,created_at,updated_at "
+            "FROM items WHERE " + " AND ".join(clauses)
+            + " ORDER BY (due_date IS NULL),due_date,created_at DESC,id",
+            args,
+        )
+        return [Item.from_row(row) for row in rows]
+
     def upcoming_deadlines(
         self,
         *,

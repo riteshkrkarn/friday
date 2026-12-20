@@ -246,42 +246,16 @@ def _collect_section_items(
     section: str,
     ref_day: date,
 ) -> List[Item]:
-    today_iso = ref_day.isoformat()
     if section == "deadlines_today":
-        active = [
-            i
-            for i in store.list_items(limit=500)
-            if i.status not in ("done", "archived") and i.due_date
-        ]
-        return [i for i in active if i.due_date[:10] <= today_iso]
+        return store.report_items(through=ref_day)
     if section == "upcoming_deadlines":
         return store.upcoming_deadlines(within_days=7, from_date=ref_day)
     if section == "pending_updates":
         return store.pending_updates()
     if section == "open_tasks":
-        return [
-            i
-            for i in store.list_items(item_type="task", limit=200)
-            if i.status in ("open", "in_progress")
-        ]
-    if section == "hackathons":
-        return [
-            i
-            for i in store.list_items(item_type="hackathon", limit=200)
-            if i.status != "archived"
-        ]
-    if section == "projects":
-        return [
-            i
-            for i in store.list_items(item_type="project", limit=200)
-            if i.status != "archived"
-        ]
-    if section == "achievements":
-        return [
-            i
-            for i in store.list_items(item_type="achievement", limit=200)
-            if i.status != "archived"
-        ]
+        return store.report_items(item_type="task")
+    if section in {"hackathons", "projects", "achievements"}:
+        return store.report_items(item_type=section.removesuffix("s"))
     return []
 
 
@@ -301,7 +275,7 @@ def _format_template_brief(
             lines.append(f"- [{item.item_type}] {item.title}{due}")
         lines.append("")
     if not any_items:
-        lines.append("All clear today — no deadlines, pending updates, or open tasks.")
+        lines.append("No matching items in your selected brief sections.")
     return "\n".join(lines).strip()
 
 

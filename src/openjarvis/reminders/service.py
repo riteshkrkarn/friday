@@ -7,7 +7,7 @@ import os
 import sqlite3
 import uuid
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -130,18 +130,9 @@ def build_reminder_digest(
 ) -> ReminderDigest:
     """Check overdue/upcoming deadlines and pending resume/portfolio updates."""
     ref_day = today or date.today()
-    today_iso = ref_day.isoformat()
 
     upcoming = store.upcoming_deadlines(within_days=within_days, from_date=ref_day)
-    # Overdue items: open or in_progress with due_date strictly before today
-    all_active = [
-        item
-        for item in store.list_items(limit=500)
-        if item.status not in ("done", "archived") and item.due_date
-    ]
-    overdue = [
-        item for item in all_active if item.due_date[:10] < today_iso
-    ]
+    overdue = store.report_items(through=ref_day - timedelta(days=1))
     pending_updates = store.pending_updates()
 
     if not (overdue or upcoming or pending_updates):
