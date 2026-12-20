@@ -258,6 +258,12 @@ class ItemStore:
         )
         self._conn.execute("CREATE INDEX IF NOT EXISTS workflow_scope ON chat_workflow_steps(request_scope)")
         self._conn.execute("CREATE INDEX IF NOT EXISTS workflow_expiry ON chat_workflow_steps(expires_at)")
+        self._conn.execute(
+            """CREATE TABLE IF NOT EXISTS item_change_receipts (
+                request_key TEXT PRIMARY KEY, fingerprint TEXT NOT NULL,
+                result_version TEXT
+            )"""
+        )
 
     def start_workflow_step(self, scope: str, attempt: str, request: str,
                             tool: str, is_action: bool) -> str | None:
@@ -812,7 +818,50 @@ class ItemStore:
         """Keep selection and the subsequent mutation in one write transaction."""
         self._conn.execute("BEGIN IMMEDIATE")
 
-    def update_item(
+    def change_once(self, item_id, updates, *, key=None, version=None):
+        """Apply a PATCH or DELETE atomically. Never replay over a later edit."""
+        if key is not None and not 1 <= len(key.strip()) <= 256:
+            raise ValueError("Idempotency key must contain 1 to 256 characters")
+        request = hashlib.sha256(key.strip().encode()).hexdigest() if key else None
+        fingerprint = hashlib.sha256(
+            json.dumps([item_id, updates, version], sort_keys=True).encode()
+        ).hexdigest()
+        with self._conn:
+            self.lock_for_selection()
+            current = self.get_item(item_id)
+            receipt = self._conn.execute(
+                "SELECT fingerprint,result_version FROM item_change_receipts WHERE request_key=?",
+                (request,),
+            ).fetchone() if request else None
+            if receipt:
+                if receipt[0] != fingerprint:
+                    raise IdempotencyConflict("Key already used for another change")
+                if receipt[1] != (current.updated_at if current else None):
+                    raise IdempotencyConflict("Item changed after the original request")
+                return current if updates is not None else True
+            if not current:
+                return None
+            if version is not None and version != current.updated_at:
+                raise IdempotencyConflict("Item changed. Refresh before editing it.")
+            if updates is None:
+                self._conn.execute("DELETE FROM items WHERE id=?", (item_id,))
+                result = True
+            else:
+                result = self._update_item(item_id, **updates)
+            if request:
+                self._conn.execute(
+                    "INSERT INTO item_change_receipts VALUES (?,?,?)",
+                    (request, fingerprint, result.updated_at if updates is not None else None),
+                )
+            return result
+
+    def update_item(self, item_id: str, **fields: Any) -> Optional[Item]:
+        with self._conn:
+            if not self._conn.in_transaction:
+                self.lock_for_selection()
+            return self._update_item(item_id, **fields)
+
+    def _update_item(
         self,
         item_id: str,
         *,
@@ -829,7 +878,7 @@ class ItemStore:
 
         new_title = existing.title
         if title is not _UNSET:
-            clean_title = str(title).strip()
+            clean_title = str(title).strip() if title is not None else ""
             if not clean_title:
                 raise ValueError("Item title must not be empty")
             new_title = clean_title
@@ -883,7 +932,6 @@ class ItemStore:
                 item_id,
             ),
         )
-        self._conn.commit()
         return self.get_item(item_id)
 
     def delete_item(self, item_id: str) -> bool:

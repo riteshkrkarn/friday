@@ -117,26 +117,48 @@ async def get_item(item_id: str):
 
 
 @router.patch("/{item_id}")
-async def update_item(item_id: str, body: UpdateItemRequest):
+async def update_item(
+    item_id: str, body: UpdateItemRequest,
+    idempotency_key: Optional[str] = Header(default=None),
+    if_match: Optional[str] = Header(default=None),
+):
     """Update fields on an existing item."""
     updates = body.model_dump(exclude_unset=True)
+    if not updates or any(v is None for k, v in updates.items() if k != "due_date"):
+        raise HTTPException(400, "Specify valid fields to change")
     try:
         with _open_store() as store:
-            item = store.update_item(item_id, **updates)
+            item = store.change_once(
+                item_id, updates, key=idempotency_key,
+                version=if_match.strip('"') if if_match is not None else None,
+            )
             if item is None:
                 raise HTTPException(status_code=404, detail=f"Item {item_id!r} not found")
             return item.to_dict()
+    except IdempotencyConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.delete("/{item_id}")
-async def delete_item(item_id: str):
+async def delete_item(
+    item_id: str, idempotency_key: Optional[str] = Header(default=None),
+    if_match: Optional[str] = Header(default=None),
+):
     """Delete an item by ID."""
-    with _open_store() as store:
-        if not store.delete_item(item_id):
-            raise HTTPException(status_code=404, detail=f"Item {item_id!r} not found")
-        return {"deleted": item_id}
+    try:
+        with _open_store() as store:
+            if not store.change_once(
+                item_id, None, key=idempotency_key,
+                version=if_match.strip('"') if if_match is not None else None,
+            ):
+                raise HTTPException(404, f"Item {item_id!r} not found")
+            return {"deleted": item_id}
+    except IdempotencyConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @router.post("/capture", status_code=201)
