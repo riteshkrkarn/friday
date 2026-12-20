@@ -219,6 +219,7 @@ class RepetitionStore:
         """Count distinct requests and create at most one proposal per action."""
         with self._conn:
             self._conn.execute("BEGIN IMMEDIATE")
+            self.recorded = False
             if not preferences(self._conn).learning:
                 return None
             if operation is not None:
@@ -229,7 +230,9 @@ class RepetitionStore:
                 )
                 if not added.rowcount:
                     return None
-            return self._record_event(action_key, label, **options)
+            result = self._record_event(action_key, label, **options)
+            self.recorded = True
+            return result
 
     def _recent_days(self, key: str, today: date) -> list[date]:
         """Keep only event dates, never the item's title or chat text."""
