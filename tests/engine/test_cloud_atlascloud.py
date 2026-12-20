@@ -122,7 +122,8 @@ class TestAtlasCloudInit:
             engine = CloudEngine()
         assert engine._atlascloud_client is not None
         fake_openai.OpenAI.assert_called_once_with(
-            base_url="https://api.atlascloud.ai/v1", api_key="apikey-test"
+            base_url="https://api.atlascloud.ai/v1", api_key="apikey-test",
+            timeout=90.0, max_retries=0,
         )
 
     def test_health_with_atlascloud_key_only(

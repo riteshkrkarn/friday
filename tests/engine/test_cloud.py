@@ -846,6 +846,8 @@ class TestCloudEngineDeepSeek:
         fake_openai.OpenAI.assert_any_call(
             base_url="https://api.deepseek.com/v1",
             api_key="sk-deepseek-test",
+            timeout=90.0,
+            max_retries=0,
         )
         assert engine._deepseek_client is not None
 

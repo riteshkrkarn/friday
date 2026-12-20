@@ -26,7 +26,7 @@ from openjarvis.engine._base import (
 from openjarvis.engine._stubs import StreamChunk
 
 logger = logging.getLogger(__name__)
-GROQ_REQUEST_TIMEOUT_SECONDS = 90.0
+CLOUD_REQUEST_TIMEOUT_SECONDS = 90.0
 
 # Pricing per million tokens (input, output)
 PRICING: Dict[str, tuple[float, float]] = {
@@ -447,14 +447,14 @@ class CloudEngine(InferenceEngine):
             try:
                 import openai
 
-                self._openai_client = openai.OpenAI()
+                self._openai_client = openai.OpenAI(timeout=CLOUD_REQUEST_TIMEOUT_SECONDS, max_retries=0)
             except ImportError:
                 pass
         if os.environ.get("ANTHROPIC_API_KEY"):
             try:
                 import anthropic
 
-                self._anthropic_client = anthropic.Anthropic()
+                self._anthropic_client = anthropic.Anthropic(timeout=CLOUD_REQUEST_TIMEOUT_SECONDS, max_retries=0)
             except ImportError:
                 pass
         gemini_key = os.environ.get("GEMINI_API_KEY") or os.environ.get(
@@ -475,6 +475,8 @@ class CloudEngine(InferenceEngine):
                 self._openrouter_client = openai.OpenAI(
                     base_url="https://openrouter.ai/api/v1",
                     api_key=openrouter_key,
+                    timeout=CLOUD_REQUEST_TIMEOUT_SECONDS,
+                    max_retries=0,
                 )
             except ImportError:
                 pass
@@ -486,6 +488,8 @@ class CloudEngine(InferenceEngine):
                 self._atlascloud_client = openai.OpenAI(
                     base_url="https://api.atlascloud.ai/v1",
                     api_key=atlascloud_key,
+                    timeout=CLOUD_REQUEST_TIMEOUT_SECONDS,
+                    max_retries=0,
                 )
             except ImportError:
                 pass
@@ -497,6 +501,8 @@ class CloudEngine(InferenceEngine):
                 self._minimax_client = openai.OpenAI(
                     base_url="https://api.minimax.io/v1",
                     api_key=minimax_key,
+                    timeout=CLOUD_REQUEST_TIMEOUT_SECONDS,
+                    max_retries=0,
                 )
             except ImportError:
                 pass
@@ -508,6 +514,8 @@ class CloudEngine(InferenceEngine):
                 self._deepseek_client = openai.OpenAI(
                     base_url="https://api.deepseek.com/v1",
                     api_key=deepseek_key,
+                    timeout=CLOUD_REQUEST_TIMEOUT_SECONDS,
+                    max_retries=0,
                 )
             except ImportError:
                 pass
@@ -521,7 +529,7 @@ class CloudEngine(InferenceEngine):
                     api_key=groq_key,
                     # Keep one provider call bounded. The agent and configured
                     # fallback router own retry decisions and cancellation.
-                    timeout=GROQ_REQUEST_TIMEOUT_SECONDS,
+                    timeout=CLOUD_REQUEST_TIMEOUT_SECONDS,
                     max_retries=0,
                 )
             except ImportError:

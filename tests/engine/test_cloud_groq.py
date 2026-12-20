@@ -47,6 +47,30 @@ def test_groq_client_has_bounded_request_timeout_and_no_hidden_sdk_retries(monke
         engine.close()
 
 
+def test_other_sdk_clients_have_bounded_timeouts_and_no_hidden_retries(monkeypatch):
+    from tests.engine.conftest import CLOUD_KEY_ENV_VARS
+
+    for key in CLOUD_KEY_ENV_VARS:
+        monkeypatch.delenv(key, raising=False)
+    for key in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY",
+                "ATLASCLOUD_API_KEY", "MINIMAX_API_KEY", "DEEPSEEK_API_KEY"):
+        monkeypatch.setenv(key, "test-key")
+    calls = []
+
+    def factory(**kwargs):
+        calls.append(kwargs)
+        return MagicMock()
+
+    monkeypatch.setattr("openai.OpenAI", factory)
+    monkeypatch.setattr("anthropic.Anthropic", factory)
+    engine = CloudEngine()
+    try:
+        assert len(calls) == 6
+        assert all(0 < call["timeout"] < 300 and call["max_retries"] == 0 for call in calls)
+    finally:
+        engine.close()
+
+
 def test_groq_generate_preserves_tool_calls(groq_engine):
     engine, client = groq_engine
     function = SimpleNamespace(name="item_store", arguments='{"action":"list"}')
