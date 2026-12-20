@@ -17,54 +17,55 @@
 
 ## Overview
 
-**Friday** is a personal assistant designed to sit beside you throughout your daily workflow on Windows. Built on the OpenJarvis agentic runtime and trace/memory primitives, it is tailored to remember your **projects, hackathons, deadlines, and achievements**, surface timely reminders, generate personalized briefings, and learn from your repeated habits.
+**Friday** is a cloud-first personal assistant for Windows and the web. Ask it to research a link, save a task, or check what is due tomorrow. Chat and **Today** share the same local records for tasks, projects, hackathons and achievements.
 
-Friday is a prototype under active development. Its model inference is cloud-first: using a cloud provider does not require running a language model on your computer. Features such as voice capture, reminders, memory, and connected services depend on the active configuration, credentials, and a running backend. See [JOURNEY.md](JOURNEY.md) for the project's history and current direction.
+Friday runs its backend on your computer and uses cloud models for reasoning. You can use the web app without a local language model, a GPU or the Rust desktop toolchain. The native chat prototype supports multi-step requests and protected retries. Searchable long-term personal history is planned for Phase V.
 
----
-
-## Current Architecture
-
-- **Inference Layer (Cloud-First, Free Tier):**
-  - **NVIDIA NIM** defaults to `nvidia/nemotron-3.5-super-vl-120b-a12b`. The automatic fallback list also includes `nvidia/nemotron-3.5-lightning-30b-a3b`. Other models can be selected manually when available.
-  - **Groq** (`groq/openai/gpt-oss-120b`, `groq/qwen/qwen3.8-27b`, `groq/openai/gpt-oss-20b`, `groq/allam-2-7b`)
-  - Swappable multi-engine router (`multi`) with automatic `.env` credential loading (`NIM_API_KEY`, `GROQ_API_KEY`).
-- **Backend Server (`src/openjarvis/server`):**
-  - FastAPI OpenAI-compatible API server (`friday serve`) with tool-calling agent loop (`orchestrator` / `native_openhands`), SSE streaming, SQLite persistence, and console request/latency logging. The `/v1/capabilities` endpoint reports capabilities and service status for the active configuration.
-- **Frontend (`frontend/`):**
-  - React 19 + TypeScript + Vite + Tailwind CSS UI featuring a **Nordic Hardware** dark-first theme (with light mode toggle), top hardware telemetry strip, `⌘K` model & cloud key palette, Deep Research mode, Agents, Data Sources, Logs, and Dashboard.
+[Quick start](#quick-start) · [Technical architecture](#technical-architecture) · [API example](#api-example) · [Storage and memory](#storage-and-memory) · [Roadmap](AGENT_ROADMAP.md)
 
 ---
 
 ## Quick Start
 
-### 1. Configure API Keys
-Create a `.env` file in the repository root with your free-tier cloud keys:
+Use PowerShell from the repository root. The [backend](pyproject.toml) requires Python 3.11–3.13 and the commands below use `uv`. The [frontend](frontend/package.json) requires Node.js 22.22+ and npm 11.19+.
+
+### 1. Configure API keys
+
+Create an untracked `.env` file in the repository root. Set the key for each provider you want to use. The [shipped configuration](configs/openjarvis/config.toml) starts with NVIDIA NIM and can fall back to Groq when both are configured.
 
 ```env
 NIM_API_KEY=nvapi-...
 GROQ_API_KEY=gsk_...
 ```
 
-### 2. Start the Backend
+### 2. Start the backend
+
 ```powershell
 $env:OPENJARVIS_CONFIG = Join-Path (Get-Location) 'configs\openjarvis\config.toml'
 uv run --extra server friday serve
 ```
+
 This selects Friday's checked-in configuration for the current PowerShell session. Omit the environment variable to use your existing OpenJarvis configuration instead.
 By default, the API server starts on `http://127.0.0.1:8005` with live request and engine telemetry logs. The active configuration or `--port` can override this.
 
 The checked-in configuration allows up to 300 seconds for both streamed and non-streamed agent requests. To adjust the overall deadline, change `agent_stream_timeout_seconds` under `[server]` in your active configuration and restart the backend. The default is 120 seconds. The value must be a positive finite number. Individual tools and providers can have shorter limits.
 
-The desktop app also defaults to port 8005. If that port is occupied, set `FRIDAY_API_PORT` to an unused port before starting the app; its desktop-managed backend will use the same port. If connecting to a separately started backend, start it on that port as well. The value must be between 1 and 65535.
+The desktop app also defaults to port 8005. If that port is occupied, set `FRIDAY_API_PORT` to an unused port between 1 and 65535 before starting the app. Its desktop-managed backend will use the same port. If connecting to a separately started backend, start it on that port as well.
 
-### 3. Start the Frontend (Dev Mode)
+### 3. Start the web app
+
+Open a second PowerShell window in the repository root. Keep the backend running.
+
 ```powershell
 cd frontend
 npm install
 npm run dev
 ```
-Open `http://localhost:5173` in your browser (or run `npm run build` to bundle into `src/openjarvis/server/static/`).
+
+Open `http://localhost:5173`. If you changed the backend port, set `OPENJARVIS_VITE_PROXY_TARGET` to its full URL before running `npm run dev`. Run `npm run build` to bundle into `src/openjarvis/server/static/`.
+
+<details>
+<summary>Optional voice capture, reminders and Telegram setup</summary>
 
 For Windows voice capture with Deepgram, configure `DEEPGRAM_API_KEY` and start the backend with `uv run --extra server --extra speech-cloud friday serve`. The hotkey defaults to double-tapping Right Ctrl. To use local Whisper instead, start it with `uv run --extra server --extra speech friday serve`. The Today page shows whether the hotkey listener started.
 
@@ -81,47 +82,114 @@ default_channel = "telegram"
 allowed_chat_ids = "YOUR_TELEGRAM_CHAT_ID"
 ```
 
-### 4. Run Tests
+</details>
+
+### 4. Run tests
+
+From the repository root, run the API and recovery tests with scripted models and temporary databases. Then run the frontend suite.
+
 ```powershell
-# Friday backend unit tests (offline, mocked)
-$env:PYTHONPATH="src;.venv\Lib\site-packages"; pytest tests/server/test_cloud_key_setup.py tests/tools/test_item_store.py tests/capture/test_quick_capture.py tests/reminders/test_reminders.py tests/reports/test_morning_brief.py tests/learning/test_repetition.py -q
-
-# Live cloud endpoint tests (requires network + .env keys)
-$env:PYTHONPATH="src"; uv run pytest tests/engine/test_cloud_endpoints.py -v
-
-# Frontend unit tests
-cd frontend; npm test
+uv run --extra server --extra dev --extra inference-cloud pytest -q tests/server/test_phase3_api_workflow.py tests/server/test_phase4_direct_lookup.py tests/server/test_research_checkpoint.py tests/server/test_phase4_workflow.py
+npm --prefix frontend test
 ```
+
+For live provider checks, run `uv run --extra server --extra dev pytest tests/engine/test_cloud_endpoints.py -v`. The [agent testing guide](test.md) covers opt-in cloud scenarios and manual web and desktop checks. Live tests use provider quota.
+
+---
+
+## Technical architecture
+
+The [React and TypeScript client](frontend/src/components/Chat/InputArea.tsx) runs in a browser through Vite or in the [Tauri desktop shell](frontend/src-tauri). Both use the same local FastAPI server. The Python package and configuration variables retain the `openjarvis` name inherited from the base project.
+
+```mermaid
+flowchart TD
+    Chat["Chat"] <-->|JSON or event stream| API["FastAPI chat route"]
+    Today["Today"] <-->|/v1/items| Items["FastAPI item routes"]
+    API <--> Agent["Native agent"]
+    Agent <-->|Reasoning| Router["Model router"]
+    Router <--> Cloud["NVIDIA NIM or Groq"]
+    Agent <-->|Reads and actions| Tools["Tool executor"]
+    Tools <--> Web["External sources"]
+    Tools <--> DB[("Local SQLite item store")]
+    Items <--> DB
+```
+
+At startup, [`friday serve`](src/openjarvis/cli/serve.py) loads the agent selected by `[server].agent`. The shipped `native_openhands` configuration requests `code_interpreter`, `web_search`, `file_read`, `calculator`, `think` and `item_store`. Check `GET /v1/capabilities` to see which tools loaded and which features are available elsewhere in the app.
+
+### How a chat request runs
+
+1. **Build context.** The [chat route](src/openjarvis/server/routes.py) reads the supplied messages and adds Friday's [runtime capabilities](src/openjarvis/server/capabilities.py). The [working context](src/openjarvis/agents/working_context.py) tracks the goal, constraints, corrections, candidate item IDs and last question. Under prompt pressure, the agent can shorten older turns and retrieve excerpts from the originals.
+2. **Choose a path.** A first-turn request such as “List my open tasks” can go directly to the item tool with the standard prompt. For more complex requests, the [native agent](src/openjarvis/agents/native_openhands.py) can alternate model calls and tool results for up to 10 turns in the shipped configuration.
+3. **Execute and verify.** The [tool executor](src/openjarvis/tools/_stubs.py) applies policy and cancellation checks. For supported changes, the [item tool](src/openjarvis/tools/item_tools.py) checks the target and fields against the request. The server compares the actual results with the requested changes before confirming completion.
+4. **Return progress.** Non-streaming chat returns JSON. Streaming chat uses server-sent events (SSE), including `tool_call_start`, `tool_result` and `request_interrupted`. Client-supplied `tools` select the caller-managed function-calling path and bypass the server agent loop.
+
+### Cloud routing and recovery
+
+The [model router](src/openjarvis/engine/multi.py) follows the ordered `[[intelligence.fallbacks]]` entries in [config.toml](configs/openjarvis/config.toml). The default is `nvidia/nemotron-3.5-super-vl-120b-a12b`, followed by `groq/openai/gpt-oss-120b`. Eligible provider failures can switch models before output begins. A fallback can receive the same conversation and tool evidence as the original model.
+
+For example, ask Friday to compare two links and save a registration task. If one required page fails, Friday can return the available findings and pause before saving. Use **Retry request** in the same chat. Friday checks current tool permissions, reuses eligible results and retries missing reads. If an external action might already have happened, check the affected service before starting a new request.
+
+### API example
+
+With the backend running, use this read-only example in PowerShell. It inspects the active tools, asks chat for open tasks and reads the same records through the item API. Use an available model from `GET /v1/models` if your configuration differs.
+
+```powershell
+$base = 'http://127.0.0.1:8005'
+$capabilities = Invoke-RestMethod "$base/v1/capabilities"
+$capabilities.chat_tools.name
+$capabilities.features
+
+$body = @{
+    model = 'nvidia/nemotron-3.5-super-vl-120b-a12b'
+    conversation_id = [guid]::NewGuid().ToString()
+    request_id = [guid]::NewGuid().ToString()
+    messages = @(@{ role = 'user'; content = 'List my open tasks' })
+    stream = $false
+} | ConvertTo-Json -Depth 5
+
+$reply = Invoke-RestMethod -Method Post -Uri "$base/v1/chat/completions" -ContentType 'application/json' -Body $body
+$reply.choices[0].message.content
+$reply.tool_outcomes
+(Invoke-RestMethod "$base/v1/items?item_type=task&status=open").items
+```
+
+For a follow-up, include the previous user and assistant turns in `messages`, keep the conversation ID and generate a new request ID. For a retry, resend the original messages and both IDs. The IDs identify the operation and do not authenticate the caller.
+
+### Storage and memory
+
+| Data | Where it lives | How Friday uses it |
+| --- | --- | --- |
+| Current conversation | Messages supplied with the request | Reconstructs working context for that run. A conversation ID alone cannot restore the transcript. |
+| Tasks, projects, hackathons and achievements | [`items.db`](src/openjarvis/tools/item_store.py) in the local data directory | Chat and [Today’s item API](src/openjarvis/server/item_routes.py) read and write the same SQLite records. |
+| Pending chat retry | [Browser or desktop webview storage](frontend/src/lib/chat-retry.ts) | Retains the original messages and IDs for up to 24 hours. Session storage is the fallback. |
+| Recovery evidence | SQLite tables in `items.db` | Keeps bounded tool outcomes, eligible web results and item receipts for 24 hours. Expired entries are cleaned up on later writes. Creation keys have separate retention. |
+| Optional memory | [Local facts](src/openjarvis/memory/store.py) in `memory_facts.jsonl` and [SQLite document search](src/openjarvis/tools/storage/sqlite.py) in `memory.db` by default | The [background fact service](src/openjarvis/memory/service.py) defaults to off. The shipped configuration also sets `agent.context_from_memory = false`. |
+
+The [default data directory](src/openjarvis/core/paths.py) is `~/.openjarvis`. Set `OPENJARVIS_HOME` to a directory outside the source tree to override it. `OPENJARVIS_CONFIG` selects the configuration file. Local storage still allows selected messages, tool results and relevant context to be sent to a configured cloud provider.
+
+**Planned for Phase V.** The [nine-step memory plan](CONTEXT_AND_MEMORY.md#phase-v--build-searchable-personal-history) starts with scoped SQLite records, source references and opt-in background capture. It adds indexed text search, optional cloud embeddings, relationships, historical corrections, summaries and relevance ranking. User controls and long-term evaluation cover what Friday can recall, share and forget. The design requires no local language model or separate graph server.
 
 ---
 
 ## Implementation Status & Roadmap
 
-The features below have implementations and tests, but the full product still needs end-to-end validation with live cloud providers and the packaged desktop application. Availability depends on configuration; see [AGENT_ROADMAP.md](AGENT_ROADMAP.md) for the eight-phase assistant roadmap, [PLAN.md](PLAN.md) for the original product scope, and [JOURNEY.md](JOURNEY.md) for progress and changes in direction.
-
-Phases 1 and 2 established cloud-error handling and Friday's identity and capability awareness. Phases 3 and 4 reached their prototype milestones for native agent chat and personal items. Friday can keep track of a request across tool calls, verify common item changes and reuse eligible research on retry. [Phase 5](CONTEXT_AND_MEMORY.md) will add searchable long-term personal memory. Broader integration coverage, visible progress and installed-desktop validation remain open.
+Phases I and II established cloud failover, identity and runtime capability awareness. Phases III and IV reached their prototype milestones for native agent chat and personal items. Integration coverage, progress visibility in the UI and installed desktop validation remain open. See the [eight-phase roadmap](AGENT_ROADMAP.md), [original scope](PLAN.md) and [project history](JOURNEY.md).
 
 ### Agent reliability
 
-- Agent-backed chat reports tool failures conservatively and streams tool attempts and reported outcomes as the agent works.
-- Common item-create, update and deletion success claims are withheld if the agent did not report a corresponding successful item-store operation.
-- Recognizable requests to create two to five items of one category are checked against distinct item IDs before a completion claim is presented.
-- Clear item-change or reminder commands in ordinary tool-less chat receive an unavailable message. Common generic completion replies are checked against reported item writes and reminder support.
-- A saved item is not treated as proof that a separate reminder was scheduled. The current guard conservatively treats common reminder-scheduling claims as unverified in agent-backed chat.
-- Repeated identical item creations in a single agent run are deduplicated. The Today form and item API also support retry-safe item creation with an idempotency key.
-- For an interrupted request, use **Retry request** in the same conversation. The client stores the original messages and identity locally for up to 24 hours, with session storage as a fallback. The retry can use the currently selected model. Eligible web findings and item receipts can survive a backend restart.
-- API callers should resend the original messages with the same `request_id` and `conversation_id`. Use a new request ID for new work. A changed creation at the same position is rejected. A retry cannot add new creations after one has already been recorded.
-- On keyed agent-chat retries, selected built-in read-only tools and protected item creation can run; other action tools are blocked when their previous outcomes cannot be verified. If no action was recorded, a replacement attempt can proceed. Review what happened before submitting a new request for unfinished actions.
-- When multiple saved items have the same title, agent-backed chat asks for an item ID before updating or deleting one.
-- When a request contains exactly one item-shaped ID, item updates and deletions are rejected if the agent selects a different ID.
-- Explicit group commands can change multiple tasks by ID or title. Friday checks the requested outcome against store results and reports partial completion. Ambiguous targets need clarification. The item tool also checks common explicit negations before writing.
-- For a request such as “Read these two links and create a task”, a failed page read stops the dependent change. A retry can pick up missing pages. Recognized requests to read or compare sources alone cannot write to your items.
-- Chat warns when an interrupted or failed request may have already started an action. Cancellation prevents queued tools from starting, but an action already running can still finish.
-- Text-capture API callers can reuse an `Idempotency-Key`; redelivered capture messages with stable channel, conversation and message IDs reuse the original item. Older browser-only items also use a stable recovery key.
+| Situation | Expected behavior in supported workflows |
+| --- | --- |
+| “Create a task called Test Alpha” | Save a clear title, leave the deadline empty and offer to add details. A saved task alone cannot confirm a scheduled reminder. |
+| “Mark the second one done” | Use the displayed list to identify a single target. Ask for clarification when references or duplicate titles are ambiguous. Check explicit IDs, corrections and recognized prohibitions before a write. |
+| Multiple changes | Verify supported group commands by ID or title. For recognized requests to create two to five items of one type, count distinct saved IDs and report partial completion. |
+| Research and actions | Keep recognized source-only requests read-only. For a dependent action, require usable results from the requested links first. The automatic check handles up to four links at a time. |
+| Interrupted request | Stop queued work. A call already in progress may finish. Return confirmed receipts and eligible excerpts when available. Block blind replay of uncertain actions. |
+| Repeated save | Deduplicate identical creations in one run. On a protected retry, reject changed details at the same position and prevent new creations after a recorded save. A changed tool order can prevent recovery. |
+| Chat without tools | Explain that a recognized item change or reminder request cannot be performed. Caller-supplied prompts and tools follow separate paths. |
 
-For `POST /v1/items/capture`, use a new `Idempotency-Key` for each new capture and reuse it with the same text when retrying. The API returns the original result for a repeated request, `409` if the key is reused with different text, and `410` if the original item was later deleted. Unkeyed capture requests do not have this retry protection.
+For direct saves through `POST /v1/items` or `POST /v1/items/capture`, send a unique `Idempotency-Key` header per operation and reuse it only for the same payload. Capture returns the original result on replay, `409` for different text and `410` if the original item was deleted. Telegram redelivery protection depends on stable channel, chat and message IDs.
 
-These protections have limits: unkeyed requests, voice capture, other action paths, and some earlier retry records can still lead to repeated actions. A changed tool-call order or a blocked tool can prevent a retry from finishing. Verification and negation checks do not cover every wording or prove that a created item matches the request. Tool-less refusals apply to recognizable commands in ordinary chat, not caller-supplied system prompts or client-supplied tool calls. Live tool progress is limited to supported agent-backed chat paths. Check the result before retrying an uncertain action.
+These checks cover specific request patterns. Voice capture, unkeyed requests, older retry records and other integrations can still repeat an action. Check **Today** or the external service when the outcome is uncertain.
 
 ### v1 Status
 1. **Cloud Model Setup & Tests:** Swappable NIM/Groq inference backed by [test_cloud_key_setup.py](tests/server/test_cloud_key_setup.py) and [test_cloud_endpoints.py](tests/engine/test_cloud_endpoints.py).
