@@ -17,6 +17,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any, List, Optional
 
+from openjarvis.agents.context_sources import POSSIBLE_ACTION
 from openjarvis.agents._stubs import AgentContext, AgentResult, ToolUsingAgent
 from openjarvis.agents.working_context import WorkingContext, retained_answer_details
 from openjarvis.agents.prompt_loader import (
@@ -63,11 +64,6 @@ OPENHANDS_SYSTEM_PROMPT = (  # noqa: E501
 
 _INFORMATION_REQUEST = re.compile(
     r"^\s*(?:please\s+)?(?:what|who|where|when|why|how|summari[sz]e|describe|explain|compare|list|show)\b",
-    re.IGNORECASE,
-)
-_POSSIBLE_ACTION = re.compile(
-    r"\b(?:create|add|save|record|update|change|mark|complete|delete|remove|erase|send|"
-    r"schedule|remind|write|execute|modify|move|archive|restore|submit|publish|purchase|pay)\b",
     re.IGNORECASE,
 )
 _IMPORTANT_USER_CONTEXT = re.compile(
@@ -328,7 +324,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         # executor blocks writes for the remainder of this run.
         if (protected_user_text and self._history_positions
                 and _INFORMATION_REQUEST.search(protected_user_text)
-                and not _POSSIBLE_ACTION.search(protected_user_text)):
+                and not POSSIBLE_ACTION.search(protected_user_text)):
             user_indexes = [i for i, message in enumerate(messages) if message.role == Role.USER]
             protected_indexes = set(user_indexes[-3:])
             state = WorkingContext.from_turns(messages[:-1])
@@ -739,7 +735,10 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         all_tool_results: list[ToolResult] = []
         replayed_queries: set[str] = set()
         executor = self._executor
-        links, dependent, executor._skip_web = link_plan(input)
+        plan = link_plan(input)
+        links, dependent = plan.urls, plan.dependent
+        executor._skip_web = plan.skip_web
+        executor._source_read_only = plan.read_only
         if dependent and len(links) > 4:
             self._emit_turn_end(turns=0)
             return AgentResult(

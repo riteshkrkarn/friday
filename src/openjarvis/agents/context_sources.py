@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import dataclass
 
 from openjarvis.core.types import Message, Role, ToolCall
 
@@ -19,12 +20,13 @@ LIST = re.compile(
 _GREETING = re.compile(r"\s*(?:hi|hello|hey)(?:[ ,]+friday)?[.!?]*\s*", re.I)
 _LINK = re.compile(r"""https?://[^\s,;"'<>]+""", re.I)
 _READ_LINKS = re.compile(
-    r"\b(?:read|check|open|visit|compare|review|fetch|summarize|research|inspect|"
+    r"\b(?:read|check|open|visit|compare|review|fetch|summari[sz]e|research|inspect|"
     r"based on|using|from (?:this|these|the)?\s*(?:links?|pages?|sources?|URL))\b", re.I,
 )
-_ACTION = re.compile(
-    r"\b(?:create|save|add|schedule|send|post|mark|set|update|delete|remove|register|book)\b",
-    re.I,
+POSSIBLE_ACTION = re.compile(
+    r"\b(?:create|add|save|record|update|change|mark|complete|delete|remove|erase|send|"
+    r"schedule|remind|write|execute|modify|move|archive|restore|submit|publish|purchase|pay|"
+    r"post|set|register|book)\b", re.I,
 )
 _NO_LOOKUP = re.compile(r"\b(?:do not|don't|never)\s+(?:open|read|visit|check|fetch|browse)\b", re.I)
 _COMPARE = re.compile(
@@ -39,18 +41,26 @@ def needs_memory(text: str) -> bool:
     return not (_GREETING.fullmatch(text) or LIST.fullmatch(text) or DUE.fullmatch(text))
 
 
-def link_plan(text: str) -> tuple[list[str], bool, bool]:
+@dataclass(frozen=True)
+class LinkPlan:
+    urls: tuple[str, ...] = ()
+    dependent: bool = False
+    skip_web: bool = False
+    read_only: bool = False
+
+
+def link_plan(text: str) -> LinkPlan:
     """Identify explicit source dependencies without treating URL paths as instructions."""
-    links = list(dict.fromkeys(m.group().rstrip(".,;)") for m in _LINK.finditer(text)))
+    links = tuple(dict.fromkeys(m.group().rstrip(".,;)") for m in _LINK.finditer(text)))
     if not links:
-        return [], False, False
+        return LinkPlan()
     instruction = _LINK.sub("URL", text)
     if _NO_LOOKUP.search(instruction):
-        return [], False, True
+        return LinkPlan(skip_web=True)
     if not _READ_LINKS.search(instruction):
-        return links[:1], False, False
-    dependent = bool(_ACTION.search(instruction))
-    return links, dependent, False
+        return LinkPlan(links[:1])
+    dependent = bool(POSSIBLE_ACTION.search(instruction))
+    return LinkPlan(links, dependent=dependent, read_only=not dependent)
 
 
 def usable_page(result) -> bool:
@@ -70,7 +80,7 @@ def add_comparison_evidence(text, executor, messages, results):
     match = _COMPARE.fullmatch(text)
     if not match or type(executor._tools.get("item_store")) is not ItemStoreTool:
         return
-    executor._session_read_only = True
+    executor._source_read_only = True
     params = {"action": "list", "item_type": match["kind"].lower()[:-1], "limit": 9}
     if match["term"]:
         params["query"] = match["term"]
