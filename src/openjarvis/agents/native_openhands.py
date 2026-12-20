@@ -579,6 +579,9 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         **kwargs: Any,
     ) -> AgentResult:
         self._emit_turn_start(input)
+        if self._executor._cancel_event is not None and self._executor._cancel_event.is_set():
+            self._emit_turn_end(turns=0, error=True)
+            raise RuntimeError("Request stopped before the agent started")
 
         # Only the server can grant this fast path, and only when it knows
         # there was no caller or memory context to interpret. Custom agent
@@ -882,6 +885,9 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         _thought_sigs: dict[str, bytes] = {}
 
         for _turn in range(self._max_turns):
+            if self._executor._cancel_event is not None and self._executor._cancel_event.is_set():
+                self._emit_turn_end(turns=turns, error=True)
+                raise RuntimeError("Request stopped before the next agent step")
             turns += 1
             # Truncate before every generate call -- tool results may have
             # expanded the context beyond what the model supports.

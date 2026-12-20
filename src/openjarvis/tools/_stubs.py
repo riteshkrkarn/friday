@@ -744,6 +744,30 @@ class ToolExecutor:
                     ),
                     success=False,
                 )
+            elif cancel_event is not None:
+                # A running Python worker cannot be forcibly stopped, but the
+                # agent should not hold its request lock until the full tool
+                # deadline after cancellation. An already-running outcome is
+                # uncertain and retry safeguards must remain in force.
+                deadline = time.monotonic() + timeout
+                while True:
+                    if cancel_event.is_set():
+                        cancelled_before_start = future.cancel()
+                        result = ToolResult(
+                            tool_name=tool_call.name, success=False,
+                            content="Request stopped while the tool was running.",
+                            metadata={"cancelled": True, "outcome_unknown": not cancelled_before_start},
+                        )
+                        break
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise concurrent.futures.TimeoutError()
+                    try:
+                        result = future.result(timeout=min(0.25, remaining))
+                        break
+                    except concurrent.futures.TimeoutError:
+                        if future.done():
+                            raise
             else:
                 result = future.result(timeout=timeout)
         except concurrent.futures.TimeoutError:

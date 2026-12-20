@@ -506,13 +506,17 @@ async def test_closing_stream_after_progress_stops_later_actions(tmp_path):
     entered = threading.Event()
     release = threading.Event()
     finished = threading.Event()
+    tool_finished = threading.Event()
     path = str(tmp_path / "items.db")
 
     class SlowItemTool(ItemStoreTool):
         def execute(self, **kwargs):
             entered.set()
             release.wait(timeout=5)
-            return super().execute(**kwargs)
+            try:
+                return super().execute(**kwargs)
+            finally:
+                tool_finished.set()
 
     engine = MagicMock()
     engine.engine_id = "mock"
@@ -524,10 +528,16 @@ async def test_closing_stream_after_progress_stops_later_actions(tmp_path):
             return {"content": "", "tool_calls": [{"id": "1", "name": "item_store", "arguments": args}], "usage": {}}
         if call == 2:
             return {"content": "", "tool_calls": [{"id": "2", "name": "item_store", "arguments": second_args}], "usage": {}}
-        finished.set()
         return {"content": "Finished", "tool_calls": [], "usage": {}}
     engine.generate.side_effect = generate
     agent = NativeOpenHandsAgent(engine, "test-model", tools=[SlowItemTool(path)])
+    original_run = agent.run
+    def observed_run(*args, **kwargs):
+        try:
+            return original_run(*args, **kwargs)
+        finally:
+            finished.set()
+    agent.run = observed_run
     request = ChatCompletionRequest(model="test-model", messages=[
         {"role": "user", "content": "Save two items"},
     ], stream=True)
@@ -540,6 +550,8 @@ async def test_closing_stream_after_progress_stops_later_actions(tmp_path):
         await iterator.aclose()
         release.set()
         assert await asyncio.to_thread(finished.wait, 5)
+        assert await asyncio.to_thread(tool_finished.wait, 5)
+        assert engine.generate.call_count == 1
     finally:
         release.set()
     with ItemStore(path) as store:
@@ -707,7 +719,6 @@ def test_stream_timeout_prevents_later_tool_calls(tmp_path, monkeypatch):
                 }],
                 "usage": {},
             }
-        finished.set()
         return {"content": "Done", "tool_calls": [], "usage": {}}
 
     engine.generate.side_effect = delayed_response
@@ -717,6 +728,13 @@ def test_stream_timeout_prevents_later_tool_calls(tmp_path, monkeypatch):
     config.reminders.enabled = False
     config.agent.context_from_memory = False
     agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(db_path)])
+    original_run = agent.run
+    def observed_run(*args, **kwargs):
+        try:
+            return original_run(*args, **kwargs)
+        finally:
+            finished.set()
+    agent.run = observed_run
     app = create_app(engine, "test-model", agent=agent, config=config)
     try:
         with TestClient(app) as client:
@@ -734,6 +752,7 @@ def test_stream_timeout_prevents_later_tool_calls(tmp_path, monkeypatch):
             assert "Check your results before retrying" in response.text
             release.set()
             assert finished.wait(timeout=5)
+            assert engine.generate.call_count == 1
     finally:
         release.set()
     with ItemStore(db_path) as store:
@@ -768,11 +787,17 @@ async def test_stream_disconnect_prevents_later_tool_calls(tmp_path):
                 }],
                 "usage": {},
             }
-        finished.set()
         return {"content": "Stopped", "tool_calls": [], "usage": {}}
 
     engine.generate.side_effect = delayed_response
     agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(path)])
+    original_run = agent.run
+    def observed_run(*args, **kwargs):
+        try:
+            return original_run(*args, **kwargs)
+        finally:
+            finished.set()
+    agent.run = observed_run
     request = ChatCompletionRequest(
         model="test-model",
         messages=[{"role": "user", "content": "Save my task"}],
@@ -789,6 +814,7 @@ async def test_stream_disconnect_prevents_later_tool_calls(tmp_path):
             await task
         release.set()
         assert await asyncio.to_thread(finished.wait, 5)
+        assert engine.generate.call_count == 1
     finally:
         release.set()
     with ItemStore(path) as store:
