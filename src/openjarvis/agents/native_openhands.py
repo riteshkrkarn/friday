@@ -18,6 +18,7 @@ from datetime import datetime, timedelta
 from typing import Any, List, Optional
 
 from openjarvis.agents._stubs import AgentContext, AgentResult, ToolUsingAgent
+from openjarvis.agents.working_context import WorkingContext, retained_answer_details
 from openjarvis.agents.prompt_loader import (
     load_few_shot_exemplars,
     load_system_prompt_override,
@@ -311,6 +312,9 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 # and questions often appear at the end of a long response.
                 head = keep // 2
                 tail = keep - head
+                details = retained_answer_details(message.text[head:-tail])
+                if details:
+                    marker += "\n" + details
                 messages[index] = replace(
                     message, content=message.text[:head] + marker + "\n" + message.text[-tail:],
                     metadata={**message.metadata, **({"_history_index": position} if position else {})},
@@ -327,12 +331,15 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 and not _POSSIBLE_ACTION.search(protected_user_text)):
             user_indexes = [i for i, message in enumerate(messages) if message.role == Role.USER]
             protected_indexes = set(user_indexes[-3:])
+            state = WorkingContext.from_turns(messages[:-1])
+            protected_turns = {*state.constraints, state.objective}
             if user_indexes:
                 protected_indexes.add(user_indexes[0])
             for index in user_indexes:
                 message = messages[index]
                 position = message.metadata.get("_history_index") or self._history_positions.get(id(message))
-                if (index in protected_indexes or not position or _IMPORTANT_USER_CONTEXT.search(message.text)):
+                if (index in protected_indexes or not position or position in protected_turns
+                        or _IMPORTANT_USER_CONTEXT.search(message.text)):
                     continue
                 excess_chars = max(0, estimate_prompt_tokens(messages) - max_prompt_tokens) * 4
                 if not excess_chars:
@@ -694,6 +701,11 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         )
 
         messages = self._build_messages(input, context, system_prompt=system_prompt)
+        if context:
+            state = WorkingContext.from_turns(context.conversation.messages)
+            context.metadata["working_context"] = state
+            if state.objective and messages[0].role == Role.SYSTEM:
+                messages[0] = replace(messages[0], content=messages[0].text + state.index_note())
         if self._prompt_builder is not None:
             # The shared builder supplies Friday's identity and persona, while
             # this agent still needs its CodeAct format and tool descriptions.
