@@ -22,6 +22,7 @@ interface FridayItem {
 
 interface LearnedRule {
   id: string;
+  version?: string;
   pattern: string;
   proposal: string;
   repeats: number;
@@ -159,6 +160,10 @@ export function TodayPage() {
   const [briefError, setBriefError] = useState(false);
   const [briefSections, setBriefSections] = useState<string[] | null>(null);
   const [briefSaving, setBriefSaving] = useState(false);
+  const briefVersion = useRef<string | undefined>(undefined);
+  const [routineRevision, setRoutineRevision] = useState(0);
+  const [rulesError, setRulesError] = useState(false);
+  const [ruleBusy, setRuleBusy] = useState(false);
   const [briefRevision, setBriefRevision] = useState(0);
   const [captureStatus, setCaptureStatus] = useState<{ active: boolean; reason?: string; trigger_key?: string } | null>(null);
   const [filterType, setFilterType] = useState<'all' | ItemType>('all');
@@ -233,33 +238,36 @@ export function TodayPage() {
     (async () => {
       try {
         const res = await apiFetch('/v1/repetitions/rules');
-        if (res.ok) {
-          const data = await res.json();
-          if (!cancelled && Array.isArray(data.rules)) {
-            const mapped: LearnedRule[] = data.rules.map((r: Record<string, unknown>) => ({
-              id: String(r.id ?? ''),
-              pattern: String(r.label ?? r.action_key ?? ''),
-              proposal: String(r.proposal_text ?? ''),
-              repeats: Number(r.count ?? 0),
-              supported: r.supported === true,
-              state:
-                r.status === 'accepted'
-                  ? 'accepted'
-                  : r.status === 'rejected'
-                    ? 'dismissed'
-                    : 'pending',
-            }));
-            persistRules(mapped);
-          }
+        if (!res.ok) throw new Error('Rules unavailable');
+        const data = await res.json();
+        if (!Array.isArray(data.rules)) throw new Error('Invalid routine list');
+        if (!cancelled) {
+          const mapped: LearnedRule[] = data.rules.map((r: Record<string, unknown>) => ({
+            id: String(r.id ?? ''),
+            version: typeof r.decided_at === 'string' ? r.decided_at :
+              typeof r.created_at === 'string' ? r.created_at : undefined,
+            pattern: String(r.label ?? r.action_key ?? ''),
+            proposal: String(r.proposal_text ?? ''),
+            repeats: Number(r.count ?? 0),
+            supported: r.supported === true,
+            state:
+              r.status === 'accepted'
+                ? 'accepted'
+                : r.status === 'rejected'
+                  ? 'dismissed'
+                  : 'pending',
+          }));
+          persistRules(mapped);
+          setRulesError(false);
         }
       } catch {
-        // Offline / server unavailable: keep local rules
+        if (!cancelled) setRulesError(true);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [items]);
+  }, [items, routineRevision]);
 
   useEffect(() => {
     let cancelled = false;
@@ -284,6 +292,7 @@ export function TodayPage() {
         if (typeof data.text !== 'string') throw new Error('Invalid brief response');
         if (!cancelled) {
           setBrief(data.text);
+          briefVersion.current = data.preferences?.updated_at;
           if (Array.isArray(data.preferences?.included_sections)) {
             const excluded = data.preferences.excluded_sections || [];
             setBriefSections(data.preferences.included_sections.filter((section: string) => !excluded.includes(section)));
@@ -303,15 +312,19 @@ export function TodayPage() {
       const res = await apiFetch('/v1/brief/preferences', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(include ? { include: section } : { exclude: section }),
+        body: JSON.stringify({ [include ? 'include' : 'exclude']: section, version: briefVersion.current }),
       });
       if (!res.ok) throw new Error('Could not save brief preferences');
       const data = await res.json();
-      if (!Array.isArray(data.included_sections)) throw new Error('Invalid preferences');
+      if (!Array.isArray(data.included_sections) || !Array.isArray(data.excluded_sections)
+        || data.included_sections.includes(section) !== include
+        || data.excluded_sections.includes(section) === include) throw new Error('Invalid preferences');
+      briefVersion.current = data.updated_at;
       setBriefSections(data.included_sections.filter((name: string) => !(data.excluded_sections || []).includes(name)));
       setBriefRevision((revision) => revision + 1);
     } catch {
-      toast.error('Could not save your brief preferences. Please try again.');
+      toast.error('Could not confirm this change. Refreshing your brief preferences.');
+      setBriefRevision((revision) => revision + 1);
     } finally {
       setBriefSaving(false);
     }
@@ -344,6 +357,8 @@ export function TodayPage() {
         method: 'POST',
       });
       if (!res.ok) throw new Error('Could not update reminder');
+      const receipt = await res.json();
+      if (receipt.id !== id || receipt.is_read !== true) throw new Error('Unverified reminder');
       setNotifications((current) => current.filter((notification) => notification.id !== id));
     } catch {
       toast.error('Could not mark the reminder as read. Please try again.');
@@ -477,17 +492,28 @@ export function TodayPage() {
   };
 
   const updateRule = async (id: string, state: 'accepted' | 'dismissed') => {
+    const rule = rules.find(r => r.id === id);
+    if (!rule || rulesError || ruleBusy) return;
+    setRuleBusy(true);
     try {
       const res = await apiFetch(`/v1/repetitions/rules/${encodeURIComponent(id)}/decide`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ decision: state === 'accepted' ? 'accept' : 'reject' }),
+        body: JSON.stringify({ decision: state === 'accepted' ? 'accept' : 'reject', version: rule.version }),
       });
       if (!res.ok) throw new Error('Decision failed');
-      persistRules(rules.map((r) => (r.id === id ? { ...r, state } : r)));
+      const receipt = await res.json();
+      if (receipt.id !== id || receipt.confirmed !== (state === 'accepted')
+        || receipt.status !== (state === 'accepted' ? 'accepted' : 'rejected')) {
+        throw new Error('Unverified decision');
+      }
+      persistRules(rules.map((r) => (r.id === id ? { ...r, state, version: receipt.decided_at } : r)));
       toast.success(state === 'accepted' ? 'Daily reminder accepted' : 'Rule dismissed');
     } catch {
-      toast.error('Could not save your decision. Please try again.');
+      toast.error('Could not confirm your decision. Refreshing suggestions.');
+      setRoutineRevision(revision => revision + 1);
+    } finally {
+      setRuleBusy(false);
     }
   };
 
@@ -780,8 +806,13 @@ export function TodayPage() {
               <section aria-labelledby="today-rules">
                 <SectionHeading as="h2" id="today-rules">Learned rules</SectionHeading>
                 <p className="text-[13px] leading-[19px] mt-2" style={{ color: 'var(--color-text-secondary)' }}>
-                  Friday suggests reminders after repeated actions. Accepted reminders run while Friday is open.
+                  Friday suggests reminders after repeated actions. Accepted reminders need the daily scheduler running.
                 </p>
+                {rulesError && (
+                  <p role="alert" className="mt-2 text-sm">Suggestions may be out of date.{' '}
+                    <button className="tn-link" onClick={() => setRoutineRevision(r => r + 1)}>Refresh suggestions</button>
+                  </p>
+                )}
 
                 <ul className="mt-3" style={{ borderTop: '1px solid var(--color-border)' }}>
                   {pendingRules.length === 0 ? (
@@ -798,11 +829,11 @@ export function TodayPage() {
                           {rule.proposal}
                         </div>
                         <div className="flex items-center gap-2 pt-1">
-                          <button type="button" disabled={!rule.supported} onClick={() => updateRule(rule.id, 'accepted')} className="tn-btn tn-btn-sm tn-btn-primary">
+                          <button type="button" disabled={!rule.supported || rulesError || ruleBusy} onClick={() => updateRule(rule.id, 'accepted')} className="tn-btn tn-btn-sm tn-btn-primary">
                             <Check size={14} aria-hidden="true" />
                             Accept
                           </button>
-                          <button type="button" onClick={() => updateRule(rule.id, 'dismissed')} className="tn-btn tn-btn-sm tn-btn-ghost">
+                          <button type="button" disabled={rulesError || ruleBusy} onClick={() => updateRule(rule.id, 'dismissed')} className="tn-btn tn-btn-sm tn-btn-ghost">
                             Dismiss
                           </button>
                         </div>
@@ -820,7 +851,7 @@ export function TodayPage() {
                     {activeRules.map((rule) => (
                       <li key={rule.id} className="py-3" style={{ borderBottom: '1px solid var(--color-border)' }}>
                         <p className="text-[14px]">Daily at 9:00 AM: {rule.pattern}</p>
-                        <button type="button" onClick={() => updateRule(rule.id, 'dismissed')} className="tn-link text-[13px] mt-2">
+                        <button type="button" disabled={rulesError || ruleBusy} onClick={() => updateRule(rule.id, 'dismissed')} className="tn-link text-[13px] mt-2">
                           Stop reminder
                         </button>
                       </li>

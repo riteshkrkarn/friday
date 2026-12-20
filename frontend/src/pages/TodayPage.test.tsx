@@ -310,6 +310,36 @@ describe('Today item persistence', () => {
 });
 
 describe('Today brief and reminders', () => {
+  it('checks the decision and notification receipts before changing the displayed state', async () => {
+    mockRequests();
+    const base = fetchMock.getMockImplementation()!;
+    let decision;
+    fetchMock.mockImplementation((path, init) => {
+      if (path === '/v1/repetitions/rules') return Promise.resolve(json({ rules: [
+        { id: 'r3', created_at: 'v1', supported: true, status: 'proposed', proposal_text: 'Check labs' },
+      ] }));
+      if (path.endsWith('/decide')) {
+        decision = JSON.parse(String(init?.body));
+        return Promise.resolve(json({ id: 'r3', status: 'rejected', confirmed: false }));
+      }
+      if (path.includes('/notifications?')) return Promise.resolve(json({
+        notifications: [{ id: 'lab', subject: 'Lab due', body: 'Submit report' }],
+      }));
+      if (path.endsWith('/read')) return Promise.resolve(json({ id: 'wrong', is_read: true }));
+      return base(path, init);
+    });
+    await mount();
+    for (const label of ['Accept', 'Mark read']) {
+      const button = [...container.querySelectorAll('button')].find(el => el.textContent?.trim() === label)!;
+      await act(async () => { button.click(); });
+    }
+    expect(decision).toEqual({ decision: 'accept', version: 'v1' });
+    expect(toast.error).toHaveBeenCalledTimes(2);
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(container.textContent).toContain('Check labs');
+    expect(container.textContent).toContain('Lab due');
+  });
+
   it('shows the brief supplied by the backend', async () => {
     mockRequests();
     await mount();
