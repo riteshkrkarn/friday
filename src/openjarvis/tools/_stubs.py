@@ -513,7 +513,11 @@ class ToolExecutor:
 
             action = str(params.get("action", "")).strip().lower()
             is_item_tool = type(tool) is ItemStoreTool
-            read_only = is_item_tool and action in {"get", "list", "upcoming", "pending_updates"}
+            from openjarvis.tools.daily import DAILY_ACTIONS
+
+            read_only = is_item_tool and action in {
+                "get", "list", "upcoming", "pending_updates", *DAILY_ACTIONS,
+            }
             protected_create = is_item_tool and action == "add"
         if self._session_read_only and not read_only:
             return ToolResult(

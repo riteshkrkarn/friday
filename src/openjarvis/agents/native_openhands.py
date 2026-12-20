@@ -908,6 +908,21 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             except Exception:
                 # Recovery is optional; the ordinary agent path still works.
                 logging.getLogger(__name__).warning("Could not restore research checkpoints", exc_info=True)
+        if (context and context.metadata.get("allow_source_selection")
+                and type(executor._tools.get("item_store")) is ItemStoreTool
+                and self._can_direct_lookup()
+                and not load_system_prompt_override("native_openhands")):
+            from openjarvis.agents.daily import reports_for, run_reports
+
+            reports = reports_for(input)
+            if reports:
+                outcome = run_reports(
+                    executor, reports, context.metadata.get("configured_timezone", ""),
+                    all_tool_results,
+                )
+                self._emit_turn_end(turns=1)
+                return outcome
+
         # A requested URL is a real tool call, not user-authored text. Route it
         # through the executor so policy, cancellation, taint and progress apply.
         # Keep the original request and history available for subsequent steps.

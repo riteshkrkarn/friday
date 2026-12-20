@@ -38,7 +38,10 @@ _COMPARE = re.compile(
 
 
 def needs_memory(text: str) -> bool:
-    return not (_GREETING.fullmatch(text) or LIST.fullmatch(text) or DUE.fullmatch(text))
+    from openjarvis.agents.daily import reports_for
+
+    return not (_GREETING.fullmatch(text) or LIST.fullmatch(text) or DUE.fullmatch(text)
+                or reports_for(text))
 
 
 @dataclass(frozen=True)

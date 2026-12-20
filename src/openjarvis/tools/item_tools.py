@@ -9,6 +9,7 @@ from typing import Any, Dict
 from openjarvis.core.registry import ToolRegistry
 from openjarvis.core.types import ToolResult
 from openjarvis.tools._stubs import BaseTool, ToolSpec
+from openjarvis.tools.daily import DAILY_ACTIONS, daily_report
 from openjarvis.tools.item_store import ITEM_STATUSES, ITEM_TYPES, ItemStore
 
 
@@ -127,7 +128,9 @@ class ItemStoreTool(BaseTool):
                 "notes. Never invent missing details. After a successful save, "
                 "you may offer to add them. If another requested action needs "
                 "an unknown deadline, ask for clarification rather than guessing. "
-                "Saving an item does not schedule a reminder."
+                "Saving an item does not schedule a reminder. Read morning_brief, "
+                "reminder_preview, notifications or routine_suggestions for Today. "
+                "These reports never deliver messages or activate rules."
             ),
             parameters={
                 "type": "object",
@@ -142,6 +145,7 @@ class ItemStoreTool(BaseTool):
                             "list",
                             "upcoming",
                             "pending_updates",
+                            *DAILY_ACTIONS,
                         ],
                         "description": "Operation to perform.",
                     },
@@ -176,6 +180,7 @@ class ItemStoreTool(BaseTool):
                     "query": {"type": "string", "description": "Text search query."},
                     "due_before": {"type": "string", "description": "Filter due_date <= value."},
                     "due_after": {"type": "string", "description": "Filter due_date >= value."},
+                    "date": {"type": "string", "description": "Local report date YYYY-MM-DD"},
                     "within_days": {
                         "type": "integer",
                         "description": "Days ahead for upcoming deadlines (default 7).",
@@ -204,6 +209,8 @@ class ItemStoreTool(BaseTool):
         action = str(kwargs.get("action", "")).strip().lower()
         try:
             with ItemStore(self._db_path) as store:
+                if action in DAILY_ACTIONS:
+                    return self._ok(daily_report(store, action, kwargs))
                 selection_text = kwargs.get("_selection_text")
                 intent = kwargs.get("_item_intent")
                 if intent and action in ("add", "update", "delete") and not intent.accepts(action, kwargs):
