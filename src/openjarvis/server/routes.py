@@ -418,6 +418,10 @@ def _report_item_outcome(intent, results) -> str:
             return f"I deleted your {noun} {items}."
         if intent.due:
             return f"Set the due date for {items} to {intent.due}."
+        if intent.status == "done" and len(confirmed) > 1:
+            return f"Done. I completed these {len(confirmed)} items.\n\n" + "\n".join(
+                f"- {item}" for item in confirmed.values()
+            )
         return f"Marked {items} as {intent.status.replace('_', ' ')}."
     if len(expected) > 1:
         return (f"I could confirm {len(confirmed)} of {len(expected)} requested task changes. "

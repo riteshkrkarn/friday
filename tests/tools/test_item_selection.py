@@ -262,6 +262,8 @@ def test_api_reports_only_confirmed_multiple_task_changes(tmp_path, count):
         assert "confirm 1 of 2" in response.text
     else:
         assert "Done." in response.text
+        assert first.id in response.text and second.id in response.text
+        assert "First" in response.text and "Second" in response.text
     with ItemStore(path) as store:
         assert store.get_item(first.id).status == "done"
         assert store.get_item(second.id).status == ("done" if count == 2 else "open")
