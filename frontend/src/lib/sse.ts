@@ -10,6 +10,7 @@ export interface ChatRequest {
   temperature?: number;
   max_tokens?: number;
   request_id?: string;
+  conversation_id?: string;
 }
 
 export async function* streamChat(

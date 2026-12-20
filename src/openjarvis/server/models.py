@@ -31,6 +31,9 @@ class ChatCompletionRequest(BaseModel):
     request_id: Optional[str] = Field(
         default=None, min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$"
     )
+    conversation_id: Optional[str] = Field(
+        default=None, min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$"
+    )
 
 
 # ---------------------------------------------------------------------------

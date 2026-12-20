@@ -8,6 +8,7 @@ export interface PendingChatRetry {
   temperature: number;
   maxTokens: number;
   expiresAt?: number;
+  conversationScoped?: boolean;
 }
 
 const keyFor = (conversationId: string) => `friday:chat-retry:${conversationId}`;
@@ -87,6 +88,7 @@ export function readPendingChatRetry(conversationId: string): PendingChatRetry |
         !/^[A-Za-z0-9._:-]{1,128}$/.test(p.requestId) ||
         typeof p.content !== 'string' || typeof p.model !== 'string' ||
         typeof p.temperature !== 'number' || typeof p.maxTokens !== 'number' ||
+        (p.conversationScoped !== undefined && typeof p.conversationScoped !== 'boolean') ||
         !Array.isArray(p.messages) || !p.messages.every((m) =>
           m && typeof m.role === 'string' && typeof m.content === 'string')) return null;
     const pendingExpiry = typeof p.expiresAt === 'number' && Number.isFinite(p.expiresAt)

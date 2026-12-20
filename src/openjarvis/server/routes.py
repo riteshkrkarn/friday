@@ -1339,6 +1339,9 @@ def _handle_agent(
         is_retry = False
         scope = None
         db_path = None
+        operation_id = req.request_id
+        if req.request_id and req.conversation_id:
+            operation_id = json.dumps([req.conversation_id, req.request_id], ensure_ascii=False)
         context_key = ""
         context_compatible = True
         if req.request_id and executor is not None and hasattr(executor, "_request_id"):
@@ -1357,7 +1360,7 @@ def _handle_agent(
             ).encode("utf-8")).hexdigest()
             item_tool = getattr(executor, "_tools", {}).get("item_store")
             db_path = item_tool._db_path if isinstance(item_tool, ItemStoreTool) else ""
-            scope = hashlib.sha256(req.request_id.encode("utf-8")).hexdigest()
+            scope = hashlib.sha256(operation_id.encode("utf-8")).hexdigest()
             with ItemStore(db_path) as store:
                 is_retry = store.begin_chat_attempt(scope, attempt_id)
                 context_compatible = store.bind_chat_context(scope, attempt_id, context_key)
@@ -1368,7 +1371,7 @@ def _handle_agent(
         if executor is not None and hasattr(executor, "_research_callback"):
             executor._research_callback = research_callback
         if executor is not None and hasattr(executor, "_request_id"):
-            executor._request_id = req.request_id
+            executor._request_id = operation_id
             executor._request_attempt_id = attempt_id
             executor._is_retry = is_retry
             executor._request_scope = scope

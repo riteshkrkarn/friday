@@ -25,6 +25,7 @@ vi.mock('../../hooks/useSpeech', () => ({
 }));
 
 import { useAppStore } from '../../lib/store';
+import { savePendingChatRetry } from '../../lib/chat-retry';
 import { InputArea } from './InputArea';
 
 afterEach(() => {
@@ -54,6 +55,8 @@ describe('chat retry control', () => {
     expect(sent.requests).toHaveLength(2);
     expect(sent.requests[1].request_id).toBe(sent.requests[0].request_id);
     expect(sent.requests[1].messages).toEqual(sent.requests[0].messages);
+    expect(typeof sent.requests[0].conversation_id).toBe('string');
+    expect(sent.requests[1].conversation_id).toBe(sent.requests[0].conversation_id);
     expect([...container.querySelectorAll('button')].some((button) => button.textContent?.includes('Retry request'))).toBe(false);
     await act(async () => root.unmount());
     container.remove();
@@ -99,6 +102,27 @@ describe('chat retry control', () => {
     await act(async () => button!.click());
     expect(sent.requests).toHaveLength(1);
     expect([...container.querySelectorAll('button')].some((b) => b.textContent?.includes('Retry request'))).toBe(false);
+    await act(async () => root.unmount());
+    container.remove();
+  });
+
+  it('keeps pre-upgrade retry records on their legacy request scope', async () => {
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    useAppStore.setState({ selectedModel: 'cloud-model', modelLoading: false, deepResearch: false });
+    const conversationId = useAppStore.getState().createConversation('cloud-model');
+    savePendingChatRetry({
+      conversationId, requestId: 'legacy-request', content: 'Research', model: 'cloud-model',
+      messages: [{ role: 'user', content: 'Research' }], temperature: 0.7, maxTokens: 1024,
+    });
+    await act(async () => root.render(<InputArea />));
+    const button = [...container.querySelectorAll('button')].find((b) => b.textContent?.includes('Retry request'));
+    expect(button).toBeDefined();
+    await act(async () => button!.click());
+    expect(sent.requests[0].request_id).toBe('legacy-request');
+    expect(sent.requests[0].conversation_id).toBeUndefined();
     await act(async () => root.unmount());
     container.remove();
   });

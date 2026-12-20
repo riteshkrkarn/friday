@@ -18,7 +18,7 @@ from openjarvis.tools.item_tools import ItemStoreTool
 from openjarvis.tools.web_search import WebSearchTool
 
 
-def send_request(path, agent_cls, request_id, *, stream=False, duplicate=False, title="Demo", user_text="Save my task", headers=None):
+def send_request(path, agent_cls, request_id, *, stream=False, duplicate=False, title="Demo", user_text="Save my task", headers=None, conversation_id=None):
     engine = MagicMock()
     engine.engine_id = "mock"
     calls = [{"id": "one", "name": "item_store", "arguments": json.dumps({
@@ -42,6 +42,7 @@ def send_request(path, agent_cls, request_id, *, stream=False, duplicate=False, 
         return client.post("/v1/chat/completions", headers=headers, json={
             "model": "test-model", "stream": stream,
             "request_id": request_id,
+            "conversation_id": conversation_id,
             "messages": [{"role": "user", "content": user_text}],
         })
 
@@ -85,6 +86,18 @@ def test_time_zone_change_does_not_repeat_a_confirmed_item_creation(tmp_path):
     assert retry.json()["tool_outcomes"][0]["reused"] is True
     with ItemStore(path) as store:
         assert len(store.list_items()) == 1
+
+
+def test_same_request_id_is_isolated_between_conversations(tmp_path):
+    path = str(tmp_path / "items.db")
+    first = send_request(path, NativeOpenHandsAgent, "shared-id", conversation_id="chat-a")
+    retry = send_request(path, NativeOpenHandsAgent, "shared-id", conversation_id="chat-a")
+    other = send_request(path, NativeOpenHandsAgent, "shared-id", conversation_id="chat-b")
+    assert first.status_code == retry.status_code == other.status_code == 200
+    assert retry.json()["tool_outcomes"][0]["reused"] is True
+    assert other.json()["tool_outcomes"][0]["reused"] is False
+    with ItemStore(path) as store:
+        assert len(store.list_items()) == 2
 
 
 def test_agent_cannot_request_duplicate_on_users_behalf(tmp_path):

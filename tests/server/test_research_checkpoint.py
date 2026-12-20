@@ -218,6 +218,36 @@ def test_retry_does_not_reuse_findings_across_time_zones(tmp_path, monkeypatch):
     assert any("Time-specific finding" in m.text for m in third.generate.call_args.args[0])
 
 
+def test_research_checkpoint_is_scoped_to_conversation(tmp_path, monkeypatch):
+    path = str(tmp_path / "items.db")
+    monkeypatch.setattr(WebSearchTool, "execute", lambda self, **kwargs:
+                        ToolResult(tool_name="web_search", content="Conversation A finding"))
+    first = MagicMock()
+    first.engine_id = "mock"
+    first.generate.side_effect = [
+        {"content": "", "tool_calls": [{"id": "read", "name": "web_search",
+         "arguments": json.dumps({"query": "conference"})}], "usage": {}},
+        RuntimeError("offline"),
+    ]
+    request = {"model": "test-model", "request_id": "shared-id", "conversation_id": "chat-a",
+               "messages": [{"role": "user", "content": "Research the conference"}]}
+    with TestClient(_app(path, first, 5)) as client:
+        client.post("/v1/chat/completions", json=request)
+    other = MagicMock()
+    other.engine_id = "mock"
+    other.generate.return_value = {"content": "Summary", "usage": {}}
+    with TestClient(_app(path, other, 5)) as client:
+        response = client.post("/v1/chat/completions", json={**request, "conversation_id": "chat-b"})
+    assert response.status_code == 200
+    assert not any("Conversation A finding" in m.text for m in other.generate.call_args.args[0])
+    retry = MagicMock()
+    retry.engine_id = "mock"
+    retry.generate.return_value = {"content": "Summary", "usage": {}}
+    with TestClient(_app(path, retry, 5)) as client:
+        assert client.post("/v1/chat/completions", json=request).status_code == 200
+    assert any("Conversation A finding" in m.text for m in retry.generate.call_args.args[0])
+
+
 def test_request_context_binding_rejects_stale_attempt(tmp_path):
     with ItemStore(str(tmp_path / "items.db")) as store:
         store.begin_chat_attempt("scope", "first")
