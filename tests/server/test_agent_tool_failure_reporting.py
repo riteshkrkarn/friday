@@ -34,13 +34,13 @@ def test_ordinary_advice_is_not_treated_as_an_action_claim():
     assert _verified_agent_content(result, "How do I save my task?") == result.content
 
 
-@pytest.mark.parametrize("user_request,expected", [
-    ("Save my task", "saved"),
-    ("Mark my task done", "updated"),
-    ("Delete my task", "deleted"),
+@pytest.mark.parametrize("user_request", [
+    "Save my task",
+    "Mark my task done",
+    "Delete my task",
 ])
 @pytest.mark.parametrize("stream", [False, True])
-def test_generic_done_does_not_claim_an_unperformed_item_write(tmp_path, user_request, expected, stream):
+def test_generic_done_does_not_claim_an_unperformed_item_write(tmp_path, user_request, stream):
     path = str(tmp_path / "items.db")
     engine = MagicMock()
     engine.engine_id = "mock"
@@ -56,10 +56,26 @@ def test_generic_done_does_not_claim_an_unperformed_item_write(tmp_path, user_re
             "model": "test-model", "stream": stream,
             "messages": [{"role": "user", "content": user_request}],
         })
-    assert f"could not confirm that the item was {expected}" in response.text
+    if user_request == "Save my task":
+        assert "What should I call the task?" in response.text
+    else:
+        assert "Which item do you mean?" in response.text
     assert "Done." not in response.text
+    engine.generate.assert_not_called()
     with ItemStore(path) as store:
         assert store.list_items() == []
+
+
+@pytest.mark.parametrize("user_request,expected", [
+    ("Save my task", "saved"),
+    ("Mark my task done", "updated"),
+    ("Delete my task", "deleted"),
+])
+def test_generic_completion_without_verified_item_action_is_not_reported(user_request, expected):
+    from openjarvis.server.routes import _verified_agent_content
+
+    result = SimpleNamespace(content="Done.", tool_results=[])
+    assert f"could not confirm that the item was {expected}" in _verified_agent_content(result, user_request)
 
 
 def test_generic_completion_requires_all_requested_actions():
@@ -275,7 +291,7 @@ def test_unverified_item_save_claim_is_not_reported(tmp_path, agent_cls, stream,
     with TestClient(app) as client:
         response = client.post("/v1/chat/completions", json={
             "model": "test-model",
-            "messages": [{"role": "user", "content": "Save my task"}],
+            "messages": [{"role": "user", "content": "Save the demo task"}],
             "stream": stream,
         })
     assert response.status_code == 200
@@ -308,7 +324,7 @@ def test_unverified_item_change_claim_is_not_reported(tmp_path, agent_cls, strea
     with TestClient(app) as client:
         response = client.post("/v1/chat/completions", json={
             "model": "test-model", "stream": stream,
-            "messages": [{"role": "user", "content": f"Please {action} my task"}],
+            "messages": [{"role": "user", "content": f"Please {action} task Demo"}],
         })
     assert response.status_code == 200
     assert f"could not confirm that the item was {verb}" in response.text
@@ -338,7 +354,7 @@ def test_verified_item_change_can_be_reported(tmp_path, action, verb):
     with TestClient(app) as client:
         response = client.post("/v1/chat/completions", json={
             "model": "test-model",
-            "messages": [{"role": "user", "content": f"Please {action} my task"}],
+            "messages": [{"role": "user", "content": f"Please {action} task Demo"}],
         })
     assert f"I {verb} your task" in response.text
     with ItemStore(db_path) as store:
@@ -381,7 +397,7 @@ def test_agent_chat_checks_item_tool_results(tmp_path, agent_cls, stream, valid_
             "/v1/chat/completions",
             json={
                 "model": "test-model",
-                "messages": [{"role": "user", "content": "Save my task."}],
+                "messages": [{"role": "user", "content": "Save the demo task."}],
                 "stream": stream,
             },
         )
@@ -432,7 +448,7 @@ def test_repeated_agent_creates_make_one_item(tmp_path, agent_cls, stream):
             "/v1/chat/completions",
             json={
                 "model": "test-model",
-                "messages": [{"role": "user", "content": "Save my task."}],
+                "messages": [{"role": "user", "content": "Save the demo task."}],
                 "stream": stream,
             },
         )
@@ -583,7 +599,7 @@ async def test_concurrent_streams_do_not_receive_each_others_progress(tmp_path):
     engine.generate.side_effect = generate
     agent = NativeOpenHandsAgent(engine, "test-model", tools=[SlowItemTool(path)])
     request = ChatCompletionRequest(model="test-model", messages=[
-        {"role": "user", "content": "Save my task"},
+        {"role": "user", "content": "Save the demo task"},
     ], stream=True)
     first = (await _handle_agent_stream(agent, "test-model", request)).body_iterator
     second = (await _handle_agent_stream(agent, "test-model", request)).body_iterator
@@ -642,7 +658,7 @@ async def test_timeout_after_tool_start_keeps_its_outcome_unknown(tmp_path, monk
     ]
     agent = NativeOpenHandsAgent(engine, "test-model", tools=[SlowItemTool(path)])
     request = ChatCompletionRequest(model="test-model", messages=[
-        {"role": "user", "content": "Save my task"},
+        {"role": "user", "content": "Save the demo task"},
     ], stream=True)
     iterator = (await routes._handle_agent_stream(agent, "test-model", request)).body_iterator
     try:
@@ -682,7 +698,7 @@ def test_error_after_action_warns_before_retry(tmp_path, monkeypatch, stream):
     with TestClient(app) as client:
         response = client.post("/v1/chat/completions", json={
             "model": "test-model",
-            "messages": [{"role": "user", "content": "Save my task"}],
+            "messages": [{"role": "user", "content": "Save the demo task"}],
             "stream": stream,
         })
     assert response.status_code == (200 if stream else 500)
@@ -742,7 +758,7 @@ def test_stream_timeout_prevents_later_tool_calls(tmp_path, monkeypatch):
                 "/v1/chat/completions",
                 json={
                     "model": "test-model",
-                    "messages": [{"role": "user", "content": "Save my task."}],
+                    "messages": [{"role": "user", "content": "Save the demo task."}],
                     "stream": True,
                 },
             )
@@ -800,7 +816,7 @@ async def test_stream_disconnect_prevents_later_tool_calls(tmp_path):
     agent.run = observed_run
     request = ChatCompletionRequest(
         model="test-model",
-        messages=[{"role": "user", "content": "Save my task"}],
+        messages=[{"role": "user", "content": "Save the demo task"}],
         stream=True,
     )
     response = await _handle_agent_stream(agent, "test-model", request)

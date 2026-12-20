@@ -14,7 +14,7 @@ from openjarvis.tools.item_tools import ItemStoreTool
 
 
 @pytest.mark.parametrize("stream", [False, True])
-@pytest.mark.parametrize("prompt", ["Mark it done", "Please delete that task."])
+@pytest.mark.parametrize("prompt", ["Mark it done", "Please delete that task.", "Mark my task done", "Delete the project"])
 def test_ambiguous_first_turn_asks_without_running_the_agent(tmp_path, stream, prompt):
     path = str(tmp_path / "items.db")
     with ItemStore(path) as store:
@@ -36,6 +36,27 @@ def test_ambiguous_first_turn_asks_without_running_the_agent(tmp_path, stream, p
     engine.generate.assert_not_called()
     with ItemStore(path) as store:
         assert store.get_item(original.id).status == "open"
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_titleless_first_turn_task_capture_asks_before_saving(tmp_path, stream):
+    path = str(tmp_path / "items.db")
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    config = JarvisConfig()
+    config.capture.enabled = config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(path)])
+    with TestClient(create_app(engine, "test-model", agent=agent, config=config)) as client:
+        response = client.post("/v1/chat/completions", json={
+            "model": "test-model", "stream": stream,
+            "messages": [{"role": "user", "content": "Save my task"}],
+        })
+    assert response.status_code == 200
+    assert "What should I call the task?" in response.text
+    engine.generate.assert_not_called()
+    with ItemStore(path) as store:
+        assert store.list_items() == []
 
 
 def test_followup_with_prior_user_context_still_reaches_agent(tmp_path):
@@ -66,6 +87,41 @@ def test_followup_with_prior_user_context_still_reaches_agent(tmp_path):
     assert engine.generate.call_count == 2
     with ItemStore(path) as store:
         assert store.get_item(item.id).status == "done"
+
+
+def test_titleless_capture_with_prior_user_context_still_reaches_agent(tmp_path):
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.return_value = {"content": "Please confirm the details.", "usage": {}}
+    config = JarvisConfig()
+    config.capture.enabled = config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(str(tmp_path / "items.db"))])
+    with TestClient(create_app(engine, "test-model", agent=agent, config=config)) as client:
+        response = client.post("/v1/chat/completions", json={"model": "test-model", "messages": [
+            {"role": "user", "content": "I need to prepare my presentation."},
+            {"role": "assistant", "content": "Would you like to save it?"},
+            {"role": "user", "content": "Save my task"},
+        ]})
+    assert response.status_code == 200
+    engine.generate.assert_called_once()
+
+
+def test_titleless_capture_with_caller_instruction_still_reaches_agent(tmp_path):
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.return_value = {"content": "De quelle tâche s'agit-il ?", "usage": {}}
+    config = JarvisConfig()
+    config.capture.enabled = config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(str(tmp_path / "items.db"))])
+    with TestClient(create_app(engine, "test-model", agent=agent, config=config)) as client:
+        response = client.post("/v1/chat/completions", json={"model": "test-model", "messages": [
+            {"role": "system", "content": "Respond in French."},
+            {"role": "user", "content": "Save my task"},
+        ]})
+    assert response.status_code == 200
+    engine.generate.assert_called_once()
 
 
 @pytest.mark.parametrize("stream", [False, True])

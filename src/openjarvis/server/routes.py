@@ -52,6 +52,14 @@ _BARE_DEADLINE_REMINDER = re.compile(
     r"^\s*(?:please\s+)?remind\s+me\s+before\s+(?:the|its)\s+deadline[.!?]*\s*$",
     re.IGNORECASE,
 )
+_BARE_TASK_CAPTURE = re.compile(
+    r"^\s*(?:please\s+)?(?:save|add|create|record)\s+(?:my|a|the)\s+task[.!?]*\s*$", re.IGNORECASE,
+)
+_BARE_GENERIC_ITEM = re.compile(
+    r"^\s*(?:please\s+)?(?:mark|set|update|change|delete|remove)\s+"
+    r"(?:my|the)\s+(?:item|task|project|hackathon|achievement)"
+    r"(?:\s+(?:as\s+)?(?:done|complete|completed|open))?[.!?]*\s*$", re.IGNORECASE,
+)
 _RELATIVE_DATE_REFERENCE = re.compile(
     r"\b(?:today|tomorrow|tonight|yesterday|"
     r"(?:this|next|last)\s+(?:week|month|year)|"
@@ -1286,6 +1294,17 @@ def _handle_agent(
     input_text = req.messages[-1].content if req.messages else ""
 
     from openjarvis.agents.prompt_loader import load_system_prompt_override
+
+    bare_capture = _BARE_TASK_CAPTURE.fullmatch(input_text or "")
+    bare_item = _BARE_GENERIC_ITEM.fullmatch(input_text or "")
+    if ((bare_capture or bare_item) and direct_lookup_allowed
+            and callable(getattr(agent, "_can_direct_lookup", None)) and agent._can_direct_lookup()
+            and not load_system_prompt_override(getattr(agent, "agent_id", ""))
+            and not any(message.role == "user" and (message.content or "").strip()
+                        for message in req.messages[:-1])):
+        content = ("What should I call the task? I haven't saved it yet." if bare_capture
+                   else "Which item do you mean? Nothing has been changed.")
+        return ChatCompletionResponse(model=model, choices=[Choice(message=ChoiceMessage(content=content))])
 
     if (_BARE_DEADLINE_REMINDER.fullmatch(input_text or "") and direct_lookup_allowed
             and callable(getattr(agent, "_can_direct_lookup", None)) and agent._can_direct_lookup()

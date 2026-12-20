@@ -18,7 +18,7 @@ from openjarvis.tools.item_tools import ItemStoreTool
 from openjarvis.tools.web_search import WebSearchTool
 
 
-def send_request(path, agent_cls, request_id, *, stream=False, duplicate=False, title="Demo", user_text="Save my task", headers=None, conversation_id=None):
+def send_request(path, agent_cls, request_id, *, stream=False, duplicate=False, title="Demo", user_text="Save the demo task", headers=None, conversation_id=None):
     engine = MagicMock()
     engine.engine_id = "mock"
     calls = [{"id": "one", "name": "item_store", "arguments": json.dumps({
@@ -137,7 +137,7 @@ def test_retry_can_create_item_if_first_attempt_fails_before_any_action(tmp_path
     with TestClient(app) as client:
         first = client.post("/v1/chat/completions", json={
             "model": "test-model", "request_id": "request-1",
-            "messages": [{"role": "user", "content": "Save my task"}],
+            "messages": [{"role": "user", "content": "Save the demo task"}],
         })
     assert first.status_code == 500
     retry = send_request(path, NativeOpenHandsAgent, "request-1")
