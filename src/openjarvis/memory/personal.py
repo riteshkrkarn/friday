@@ -53,6 +53,7 @@ class PersonalMemory:
     def __init__(self, path: str | Path, owner: str = "local"):
         from openjarvis.memory.relationships import SCHEMA as GRAPH
         from openjarvis.memory.timeline import upgrade
+        from openjarvis.memory.summaries import SCHEMA as SUMMARIES
         from openjarvis.memory.search import INDEX, CloudVectors
 
         self.embedder = CloudVectors()
@@ -67,6 +68,7 @@ class PersonalMemory:
                 db.execute("INSERT INTO personal_fts(personal_fts) VALUES ('rebuild')")
                 db.execute("PRAGMA user_version=1")
             upgrade(db)
+            db.executescript(SUMMARIES)
             db.execute("DELETE FROM memories WHERE expires <= ?", (time.time(),))
 
     @contextmanager
