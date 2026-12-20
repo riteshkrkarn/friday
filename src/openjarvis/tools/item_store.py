@@ -700,6 +700,13 @@ class ItemStore:
                     elif (previous is None and (owner[0] != request_attempt
                             or (owner[1] is not None and owner[1] != request_attempt))):
                         raise IdempotencyConflict("New item creation is not allowed during a retry")
+                    elif (owner[0] != request_attempt and owner[1] == request_attempt
+                          and len(matches) == 2 and matches[1] is not None):
+                        # The second key binds the request, normalized arguments and
+                        # occurrence within identical adds. A model can change call
+                        # order on retry. Never rewrite the original position mapping.
+                        keys, matches = keys[1:], matches[1:]
+                        previous = matches[0]
                 if previous:
                     if any(row and (row[0] != fingerprint or row[1] != previous[1]) for row in matches):
                         raise IdempotencyConflict(
