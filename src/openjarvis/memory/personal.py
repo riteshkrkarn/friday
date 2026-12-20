@@ -51,6 +51,7 @@ class PersonalMemory:
     """Short transactions allow capture workers and API readers to use separate connections."""
 
     def __init__(self, path: str | Path, owner: str = "local"):
+        from openjarvis.memory.controls import DEPENDENCIES
         from openjarvis.memory.relationships import SCHEMA as GRAPH
         from openjarvis.memory.timeline import upgrade
         from openjarvis.memory.summaries import SCHEMA as SUMMARIES
@@ -58,12 +59,14 @@ class PersonalMemory:
 
         self.embedder = CloudVectors()
         self.path = Path(path)
+        self.items_path = self.path.with_name("items.db")
         self.scope = Scope(owner)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as db:
             db.executescript(_SCHEMA)
             db.executescript(INDEX)
             db.executescript(GRAPH)
+            db.executescript(DEPENDENCIES)
             if db.execute("PRAGMA user_version").fetchone()[0] < 1:
                 db.execute("INSERT INTO personal_fts(personal_fts) VALUES ('rebuild')")
                 db.execute("PRAGMA user_version=1")
@@ -98,6 +101,8 @@ class PersonalMemory:
         return {name: values.get(name) == "1" for name in ("capture", "recall", "cloud", "embeddings")}
 
     def configure(self, **options):
+        from openjarvis.memory.controls import invalidate
+
         with self.connect(write=True) as db:
             current = self.options(db)
             for name, value in options.items():
@@ -105,6 +110,14 @@ class PersonalMemory:
                     raise ValueError("Invalid memory setting")
                 db.execute("INSERT OR REPLACE INTO settings VALUES (?,?,?)",
                            (self.scope.key, name, str(int(value))))
+            if any(options.get(k) is False for k in ("cloud", "embeddings", "recall")):
+                owner = self.scope.owner
+                db.execute("""DELETE FROM vectors WHERE id IN
+                    (SELECT id FROM memories WHERE json_extract(scope,'$[0]')=?)""", (owner,))
+                db.execute("DELETE FROM rollups WHERE cloud=1 AND json_extract(scope,'$[0]')=?", (owner,))
+                ids = [r[0] for r in db.execute("""SELECT DISTINCT memory FROM dependencies
+                    JOIN memories ON id=memory WHERE json_extract(scope,'$[0]')=?""", (owner,))]
+                invalidate(db, self, ids)
             return self.options(db)
 
     def get(self, ident, scope=None):

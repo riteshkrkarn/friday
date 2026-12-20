@@ -302,9 +302,16 @@ def create_app(
     app.state.personal_memory = None
     storage = getattr(config, "memory", None)
     if getattr(storage, "personal_enabled", False) is True:
+        from pathlib import Path
+
         from openjarvis.memory.personal import PersonalMemory
 
         personal = PersonalMemory(storage.personal_path, storage.personal_profile)
+        from openjarvis.core.paths import get_config_dir
+
+        item_tool = getattr(getattr(agent, "_executor", None), "_tools", {}).get("item_store")
+        item_path = getattr(item_tool, "_db_path", "")
+        personal.items_path = Path(item_path) if item_path else get_config_dir() / "items.db"
         if storage.personal_profile == "local":
             personal.migrate(storage.facts_path)
         app.state.personal_memory = personal
@@ -562,6 +569,9 @@ def create_app(
                 except Exception:
                     pass
 
+    from openjarvis.server.personal_routes import router as personal_router
+
+    app.include_router(personal_router)
     app.include_router(router)
     app.include_router(dashboard_router)
     app.include_router(comparison_router)

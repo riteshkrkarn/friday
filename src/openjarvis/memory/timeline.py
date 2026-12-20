@@ -36,6 +36,8 @@ def window(at=None):
 
 def correct(memory, ident, text, *, scope=None, effective=None):
     """A correction is a new, private statement. Preserve the old version for dated queries."""
+    from openjarvis.memory.controls import invalidate
+
     at = time.time() if effective is None else effective
     with memory.connect(write=True) as db:
         row = db.execute("SELECT * FROM memories WHERE scope=? AND id=? AND confirmed AND valid_until IS NULL",
@@ -49,6 +51,7 @@ def correct(memory, ident, text, *, scope=None, effective=None):
                             importance=row["importance"], source="correction", subject=row["subject"])
         if not new:
             raise ValueError("That statement was excluded")
+        invalidate(db, memory, [ident])
         db.execute("UPDATE memories SET valid_until=? WHERE id=?", (at, ident))
         db.execute("UPDATE memories SET supersedes=? WHERE id=?", (ident, new))
         db.execute("""INSERT INTO links SELECT entity,?,relation FROM links WHERE memory=?""", (new, ident))

@@ -828,7 +828,13 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                     model=model, choices=[Choice(message=ChoiceMessage(role="assistant", content=evidence.answer))],
                     usage=UsageInfo(),
                 )
-            personal_note = evidence.prompt
+            from openjarvis.memory.controls import record_use
+
+            if evidence.prompt and await asyncio.to_thread(
+                record_use, personal, evidence.records, scope, request_body.request_id,
+                request_body.conversation_id,
+            ):
+                personal_note = evidence.prompt
         if scope and background_tasks is not None and personal.options()["capture"]:
             background_tasks.add_task(capture_turn, personal, scope, request_body.messages[-1].content,
                                       request_body.conversation_id or "", request_body.request_id)
