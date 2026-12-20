@@ -799,6 +799,8 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                         if not still_matches:
                             continue
                         payload = {"deleted" if action == "delete" else "id": item_id}
+                        if isinstance(current, dict):
+                            payload.update({"title": current.get("title"), "item_type": current.get("item_type")})
                         if status:
                             payload["status"] = status
                         args = {"action": action, "id": item_id}
@@ -806,7 +808,8 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                             args["status"] = status
                         all_tool_results.append(ToolResult(
                             tool_name="item_store", content=_json.dumps(payload),
-                            metadata={"arguments": args, "recovered_receipt": True},
+                            metadata={"arguments": args, "recovered_receipt": True,
+                                      "_verified_item_source": True},
                         ))
                     recovery_note = (
                         "\n\nConfirmed item actions from the earlier attempt of this exact request "

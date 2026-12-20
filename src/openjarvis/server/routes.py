@@ -353,7 +353,8 @@ def _verified_agent_content(result, input_text: str = "") -> str:
     failures = [item for item in result.tool_results if not item.success]
     if not failures:
         from openjarvis.tools.item_tools import (
-            explicit_multi_named_tasks, explicit_multi_task_request, explicit_title_only_task,
+            explicit_multi_named_tasks, explicit_multi_task_request, explicit_single_task_status,
+            explicit_title_only_task,
         )
 
         multi = explicit_multi_task_request(input_text)
@@ -419,6 +420,31 @@ def _verified_agent_content(result, input_text: str = "") -> str:
                     message += "\n\nThe item store reported these results:\n" + "\n".join(receipts)
                 return message + " Please check your items before retrying."
         generic_completion = bool(_GENERIC_COMPLETION.match(result.content or ""))
+        named_status = explicit_single_task_status(input_text)
+        if (named_status and (generic_completion or _ITEM_UPDATE_CLAIM.search(result.content or "")
+                              or re.search(r"\b(?:marked|completed|updated|changed)\b", result.content or "", re.I))):
+            title, status = named_status
+            verified = False
+            for item in result.tool_results:
+                args = item.metadata.get("arguments")
+                if (not item.success or item.metadata.get("outcome_unknown")
+                        or not item.metadata.get("_verified_item_source") or item.tool_name != "item_store"
+                        or not isinstance(args, dict) or args.get("action") != "update"):
+                    continue
+                try:
+                    payload = json.loads(item.content)
+                    if (payload.get("item_type") == "task" and payload.get("status") == status
+                            and str(payload.get("title", "")).casefold() == title.casefold()):
+                        verified = True
+                        break
+                except (TypeError, ValueError, AttributeError):
+                    continue
+            if not verified:
+                message = "I could not confirm the requested task and status were updated."
+                receipts = _successful_item_receipts(result.tool_results)
+                if receipts:
+                    message += "\n\nThe item store reported these results:\n" + "\n".join(receipts)
+                return message + " Please check your tasks before retrying."
         if _REMINDER_REQUEST.search(input_text) and (
             _REMINDER_CLAIM.search(result.content or "") or generic_completion
         ):

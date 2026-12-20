@@ -30,7 +30,7 @@ _NEGATED_ITEM_ACTIONS = {
 _QUOTED_TITLE = re.compile(r'''"([^"\n]{1,200})"|(?<!\w)'([^'\n]{1,200})'(?!\w)''')
 _EXPLICIT_SINGLE_TASK = re.compile(
     r"^\s*(?:please\s+)?(?:"
-    r"(?P<change>mark|complete|finish|reopen)\s+(?:the\s+|my\s+)?task\s+"
+    r"(?P<change>mark|complete|finish|reopen)\s+(?:(?:the\s+|my\s+)?task\s+)?"
     r"(?P<change_title>.+?)\s+(?:as\s+)?(?P<status>done|complete|completed|open|in progress)"
     r"|(?P<delete>delete|remove|erase)\s+(?:the\s+|my\s+)?task\s+(?P<delete_title>.+?)"
     r")[.!?]*\s*$", re.IGNORECASE,
@@ -64,6 +64,18 @@ def explicit_title_only_task(text: str) -> str | None:
                  title, re.IGNORECASE):
         return None
     return title
+
+
+def explicit_single_task_status(text: str) -> tuple[str, str] | None:
+    match = _EXPLICIT_SINGLE_TASK.fullmatch(text)
+    if not match or not match.group("change"):
+        return None
+    title = match.group("change_title").strip()
+    if (title.casefold() in {"it", "this", "that", "task", "my task", "the task", "item", "my item", "the item"}
+            or re.search(r"\b(?:and|or)\b|[,\"']", title, re.IGNORECASE)):
+        return None
+    status = match.group("status").lower()
+    return title, {"complete": "done", "completed": "done", "in progress": "in_progress"}.get(status, status)
 
 
 def explicit_multi_task_request(text: str) -> tuple[str, set[str], str] | None:
@@ -261,12 +273,13 @@ class ItemStoreTool(BaseTool):
                         return ToolResult(tool_name=self.tool_id, success=False,
                                           content="The selected item is not a task.",
                                           metadata={"action_mismatch": True})
-                    explicit = _EXPLICIT_SINGLE_TASK.fullmatch(selection_text)
-                    if item and explicit and not mentioned_ids:
+                    request_text = selection_text.split("\nReferenced item IDs: ", 1)[0]
+                    explicit = _EXPLICIT_SINGLE_TASK.fullmatch(request_text)
+                    if item and explicit:
                         title = (explicit.group("change_title") or explicit.group("delete_title")).strip()
                         # Leave multi-target and quoted syntax to their own
                         # guards; only interpret an unambiguous single title.
-                        if (not re.search(r"\b(?:and|or)\b|[,\"']", title, re.I)
+                        if (not mentioned_ids and not re.search(r"\b(?:and|or)\b|[,\"']", title, re.I)
                                 and title.casefold() not in {"it", "this", "that"}
                                 and (item.item_type != "task" or item.title.casefold() != title.casefold())):
                             return ToolResult(

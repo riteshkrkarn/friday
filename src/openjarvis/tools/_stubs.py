@@ -777,6 +777,12 @@ class ToolExecutor:
         if (tool_call.name == "web_search" and type(tool).__module__ == "openjarvis.tools.web_search"
                 and type(tool).__name__ == "WebSearchTool" and result.tool_name == "web_search"):
             result.metadata["_verified_web_source"] = True
+        result.metadata.pop("_verified_item_source", None)
+        if tool_call.name == "item_store":
+            from openjarvis.tools.item_tools import ItemStoreTool
+
+            if type(tool) is ItemStoreTool and result.tool_name == "item_store":
+                result.metadata["_verified_item_source"] = True
         result.metadata.pop("_verified_conversation_source", None)
         if tool_call.name == "conversation_history":
             from openjarvis.agents.native_openhands import _ConversationHistoryTool
