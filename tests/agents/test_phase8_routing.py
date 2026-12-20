@@ -63,3 +63,20 @@ def test_roles_and_context_are_bounded():
     assert (revised.days, revised.sessions, revised.urls) == (1, 2, ())
     prior.append(Message(role=Role.USER, content="Don't use any tools"))
     assert not route("Plan my week", DAY, prior).roles
+
+
+def test_revision_chain_preserves_scope_without_silent_web_access():
+    def user(text):
+        return Message(role=Role.USER, content=text)
+
+    past = [user("delegate: Plan my day"), user("Make it 2 sessions")]
+    assert route("Make that 4 sessions", DAY, past).days == 1
+    linked = [user("plan my week using links: https://example.com/job")]
+    assert route("make that 3 sessions", DAY, linked).clarification
+    allowed = route("make that 3 sessions using the same links", DAY, linked)
+    assert allowed.urls == ("https://example.com/job",)
+    assert allowed.sessions == 3 and allowed.days == 7
+    linked.append(user("Tell me a joke"))
+    assert not route("make that 1 session using the same links", DAY, linked).roles
+    assert not route("Make that a 2-session plan", DAY).roles
+    assert not route("Make it 1 session", DAY, [user("Make it 3 sessions")] * 50).roles

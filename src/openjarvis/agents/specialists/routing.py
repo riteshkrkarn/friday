@@ -111,6 +111,9 @@ def route(text: str, day: date, history=()) -> Objective | None:
         command = command[: sources.start()]
     plan = _PLAN.fullmatch(command)
     follow = _FOLLOW.fullmatch(command)
+    reuse = re.fullmatch(r"(.+) using the same links", command, re.I)
+    if reuse:
+        follow = _FOLLOW.fullmatch(reuse[1])
     prior = [m.text for m in history if m.role == Role.USER]
     if not (
         plan
@@ -147,17 +150,38 @@ def route(text: str, day: date, history=()) -> Objective | None:
     if research:
         return Objective("research", day, urls=urls)
     if follow:
-        if not prior:
-            return None
-        last = _PREFIX.sub("", prior[-1].strip()).removeprefix("Delegate: ").strip()
-        plan = _PLAN.fullmatch(last.rstrip(".!?"))
-        if not plan:
-            return _ask(
-                day, "Which day or week should I plan? Please repeat any source links."
-            )
+        # Follow only a contiguous chain of user-authored revisions. A quote
+        # from the assistant cannot supply a new endpoint or grant access.
+        for turn in reversed(prior[-8:]):
+            last = _PREFIX.sub("", " ".join(turn.split()), count=1)
+            last = re.sub(r"^delegate:\s*", "", last, flags=re.I).rstrip(".!?")
+            if _FOLLOW.fullmatch(last):
+                continue
+            original = route(last, day) if not _FOLLOW.match(last) else None
+            if original and original.kind in ("plan", "weekly"):
+                count = int(follow[1])
+                if not 1 <= count <= MAX_SESSIONS:
+                    return _ask(day, "Choose one to seven work sessions.")
+                if reuse and not original.urls:
+                    return _ask(day, "Please supply the links to check.")
+                if original.urls and not reuse and not urls:
+                    return _ask(
+                        day,
+                        "Should I use the same links? Repeat the "
+                        "request with “using the same links” to confirm.",
+                    )
+                return Objective(
+                    original.kind,
+                    day,
+                    original.days,
+                    count,
+                    original.urls if reuse else urls,
+                )
+            break
+        return _ask(day, "Which day or week should I plan?")
     if plan:
         days = 1 if (plan[1] or plan[2]).lower() in {"day", "daily"} else 7
-        count = int(follow[1] if follow else plan[3] or (3 if days == 1 else 5))
+        count = int(plan[3] or (3 if days == 1 else 5))
         if not 1 <= count <= MAX_SESSIONS:
             return _ask(day, "Choose one to seven work sessions.")
         return Objective("plan", day, days, count, urls)
