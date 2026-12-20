@@ -76,7 +76,7 @@ def _ask(day, text):
 
 def _read_links(raw):
     urls = []
-    for url in re.split(r"[\s,]+", raw.strip()):
+    for url in re.split(r",?\s+", raw.strip()):
         if not url or len(url) > 1000 or re.search(r"""[\x00-\x20<>"'\\]""", url):
             return ()
         try:
@@ -134,6 +134,8 @@ def route(text: str, day: date, history=()) -> Objective | None:
             "Earlier instructions restrict delegation or source access.",
         )
     urls = ()
+    if reuse and sources:
+        return _ask(day, "Please choose either the same links or new links.")
     if research or sources:
         urls = _read_links(raw)
         if not urls or (
@@ -154,8 +156,11 @@ def route(text: str, day: date, history=()) -> Objective | None:
         # from the assistant cannot supply a new endpoint or grant access.
         for turn in reversed(prior[-8:]):
             last = _PREFIX.sub("", " ".join(turn.split()), count=1)
-            last = re.sub(r"^delegate:\s*", "", last, flags=re.I).rstrip(".!?")
-            if _FOLLOW.fullmatch(last):
+            last = re.sub(r"^delegate:\s*", "", last, flags=re.I)
+            revision = re.sub(
+                r" using the same links$", "", last.rstrip(".!?"), flags=re.I
+            )
+            if _FOLLOW.fullmatch(revision):
                 continue
             original = route(last, day) if not _FOLLOW.match(last) else None
             if original and original.kind in ("plan", "weekly"):

@@ -80,3 +80,16 @@ def test_revision_chain_preserves_scope_without_silent_web_access():
     assert not route("make that 1 session using the same links", DAY, linked).roles
     assert not route("Make that a 2-session plan", DAY).roles
     assert not route("Make it 1 session", DAY, [user("Make it 3 sessions")] * 50).roles
+
+
+def test_explicit_revisions_preserve_the_exact_link_including_punctuation():
+    links = ("https://example.com/jobs?tags=art,math", "https://example.org/job!")
+    prior = [
+        Message(role=Role.USER, content="Plan my week using links: " + ", ".join(links))
+    ]
+    follow = "Make it 2 sessions using the same links"
+    assert route(follow, DAY, prior).urls == links
+    prior.append(Message(role=Role.USER, content=follow + "."))
+    assert route("Make it 3 sessions", DAY, prior).clarification
+    assert route("Make it 3 sessions using the same links", DAY, prior).urls == links
+    assert route(follow + " using links: https://new.test", DAY, prior).clarification
