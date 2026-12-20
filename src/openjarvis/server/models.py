@@ -6,7 +6,7 @@ import time
 import uuid
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 
 # ---------------------------------------------------------------------------
 # Request models
@@ -22,6 +22,15 @@ class ChatMessage(BaseModel):
 
 
 class ChatCompletionRequest(BaseModel):
+    # Only the server can mark its own generated description as transient.
+    _retry_system_content: Optional[str] = PrivateAttr(default=None)
+
+    def retry_messages(self) -> List[Dict[str, Any]]:
+        messages = [message.model_dump() for message in self.messages]
+        if self._retry_system_content is not None:
+            messages[0]["content"] = self._retry_system_content
+        return messages
+
     use_personal_memory: bool = True
     project_id: Optional[str] = Field(default=None, min_length=1, max_length=128)
     conversation_only: bool = False

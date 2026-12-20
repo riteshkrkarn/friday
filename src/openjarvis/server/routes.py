@@ -964,6 +964,12 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                 choices=[Choice(message=ChoiceMessage(role="assistant", content=answer))],
                 usage=UsageInfo(),
             )
+        if use_server_agent:
+            # The UI workflow descriptions can change between attempts (e.g.
+            # a custom tool replaces the built-in one). Keep the pre-Phase VI
+            # fingerprint, including tool names, memory context and permissions.
+            stable = {key: value for key, value in snapshot.items() if key != "workflows"}
+            request_body._retry_system_content = capability_instructions(stable) + personal_note
         capability_text = capability_instructions(snapshot)
         capability_text += personal_note
         if not use_server_agent and not any(m.role == "system" for m in request_body.messages):
@@ -1602,7 +1608,7 @@ def _handle_agent(
                 # Scope findings to the exact messages and request ID instead
                 # of the provider, while keeping caller/system context intact.
                 executor._request_fingerprint = hashlib.sha256(json.dumps(
-                    {"messages": [message.model_dump() for message in req.messages]},
+                    {"messages": req.retry_messages()},
                     sort_keys=True, ensure_ascii=False,
                 ).encode("utf-8")).hexdigest()
                 if not context_compatible:
@@ -1612,7 +1618,7 @@ def _handle_agent(
                 if scope and attempt_id and context_compatible:
                     try:
                         legacy = hashlib.sha256(json.dumps(
-                            {"model": model, "messages": [message.model_dump() for message in req.messages]},
+                            {"model": model, "messages": req.retry_messages()},
                             sort_keys=True, ensure_ascii=False,
                         ).encode("utf-8")).hexdigest()
                         with ItemStore(db_path or "") as store:

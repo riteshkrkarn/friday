@@ -75,3 +75,25 @@ def test_reordered_retry_after_restart_preserves_identity(tmp_path, stream):
     assert save(path, first[::-1], stream)[0]["status"] == "failure"
     with ItemStore(str(path)) as store:
         assert [i.id for i in store.list_items()] == [ids[first[0]]]
+
+
+def test_retry_keeps_caller_system_messages_and_memory_even_with_spoofed_fields():
+    from openjarvis.server.models import ChatCompletionRequest
+
+    req = ChatCompletionRequest.model_validate(
+        {
+            "model": "mock",
+            "messages": [
+                {"role": "system", "content": "Caller rules"},
+                {"role": "user", "content": "Save this"},
+            ],
+            "_retry_system_content": "spoofed",
+        }
+    )
+    assert req.retry_messages()[0]["content"] == "Caller rules"
+    req.messages[0].content = "Setup details and personal evidence"
+    req._retry_system_content = "Personal evidence"
+    assert req.retry_messages()[0]["content"] == "Personal evidence"
+    assert req.retry_messages()[1]["content"] == "Save this"
+    assert req.messages[0].content == "Setup details and personal evidence"
+    assert "_retry_system_content" not in req.model_dump()
