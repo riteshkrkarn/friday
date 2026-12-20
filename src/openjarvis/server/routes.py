@@ -274,6 +274,16 @@ def _successful_item_receipts(tool_results) -> list[str]:
     return receipts
 
 
+def _historical_action_summary(receipts) -> str:
+    if not receipts:
+        return ""
+    lines = [f"- {action.capitalize()} item `{item_id}`" +
+             (f" (status then: {status})" if status else "") + "."
+             for action, item_id, status in receipts]
+    return ("\n\nConfirmed actions from the earlier attempt (current state may have changed):\n"
+            + "\n".join(lines))
+
+
 def _count_confirmed_creations(tool_results, item_type: str) -> int:
     ids = set()
     for result in tool_results:
@@ -930,12 +940,17 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
     # event loop and every other concurrent request with it.
     if use_server_agent:
         completed_research = []
+        prior_actions = []
 
         def collect_research(result) -> None:
             if (result.success and result.content and result.metadata.get("_verified_web_source")
                     and not result.metadata.get("outcome_unknown")
                     and not result.metadata.get("injection_flagged") and len(completed_research) < 2):
                 completed_research.append(result)
+
+        def collect_action(receipt) -> None:
+            if len(prior_actions) < 32:
+                prior_actions.append(receipt)
 
         try:
             response = await asyncio.to_thread(
@@ -947,11 +962,12 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                 trace_store=getattr(request.app.state, "trace_store", None),
                 bus=getattr(request.app.state, "bus", None),
                 research_callback=collect_research,
+                action_callback=collect_action,
                 direct_lookup_allowed=direct_lookup_allowed,
                 configured_timezone=getattr(getattr(config, "system_prompt", None), "timezone", ""),
             )
         except Exception as exc:
-            detail = _agent_error_message(exc)
+            detail = _agent_error_message(exc) + _historical_action_summary(prior_actions)
             excerpts = _research_excerpts(completed_research)
             if excerpts:
                 detail += "\n\nExcerpts from completed web lookups (unverified source content):\n\n" + excerpts
@@ -1654,13 +1670,7 @@ async def _handle_agent_stream(
                 loop.call_soon_threadsafe(record)
 
         def partial_actions() -> str:
-            if not prior_actions:
-                return ""
-            lines = [f"- {action.capitalize()} item `{item_id}`" +
-                     (f" (status then: {status})" if status else "") + "."
-                     for action, item_id, status in prior_actions]
-            return ("\n\nConfirmed actions from the earlier attempt (current state may have changed):\n"
-                    + "\n".join(lines))
+            return _historical_action_summary(prior_actions)
 
         def progress_frame(event: str, data: dict) -> str:
             if event == "tool_result":

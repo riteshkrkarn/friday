@@ -87,7 +87,8 @@ def test_retry_gives_model_historical_receipt_without_repeating_action(tmp_path,
     assert any("historical receipts" in message.text and items[0].id in message.text for message in prompt)
 
 
-def test_stream_retry_failure_reports_confirmed_prior_action(tmp_path):
+@pytest.mark.parametrize("stream", [False, True])
+def test_retry_failure_reports_confirmed_prior_action(tmp_path, stream):
     path = str(tmp_path / "items.db")
     config = JarvisConfig()
     config.capture.enabled = config.reminders.enabled = False
@@ -99,7 +100,7 @@ def test_stream_retry_failure_reports_confirmed_prior_action(tmp_path):
          "arguments": json.dumps({"action": "add", "title": "Register"})}], "usage": {}},
         RuntimeError("offline"),
     ]
-    request = {"model": "test-model", "stream": True, "request_id": "action-error",
+    request = {"model": "test-model", "stream": stream, "request_id": "action-error",
                "messages": [{"role": "user", "content": "Create a task called Register"}]}
     agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(path)])
     with TestClient(create_app(engine, "test-model", agent=agent, config=config)) as client:
@@ -112,6 +113,7 @@ def test_stream_retry_failure_reports_confirmed_prior_action(tmp_path):
     agent = NativeOpenHandsAgent(replacement, "test-model", tools=[ItemStoreTool(path)])
     with TestClient(create_app(replacement, "test-model", agent=agent, config=config)) as client:
         response = client.post("/v1/chat/completions", json=request)
+    assert response.status_code == (200 if stream else 500)
     assert "Confirmed actions from the earlier attempt" in response.text
     assert item_id in response.text
     assert "current state may have changed" in response.text
