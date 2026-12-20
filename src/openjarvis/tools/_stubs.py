@@ -259,6 +259,7 @@ class ToolExecutor:
         self._request_fingerprint: Optional[str] = None
         self._session_user_text: Optional[str] = None
         self._session_prohibited_items: set[tuple[str, str]] = set()
+        self._session_read_only = False
         # Running taint accumulated across this executor's tool calls. Data
         # detected as PII/secret in one tool's output taints every later call,
         # so a sink-policy violation (e.g. secret -> http_request) is caught
@@ -290,6 +291,7 @@ class ToolExecutor:
             self._duplicate_item_key = None
         self._session_user_text = str(content[-1]) if content else None
         self._session_prohibited_items = set()
+        self._session_read_only = False
         try:
             from openjarvis.security.taint import TaintSet, auto_detect_taint
 
@@ -477,6 +479,12 @@ class ToolExecutor:
             is_item_tool = isinstance(tool, ItemStoreTool)
             read_only = is_item_tool and action in {"get", "list", "upcoming", "pending_updates"}
             protected_create = is_item_tool and action == "add"
+        if self._session_read_only and not read_only:
+            return ToolResult(
+                tool_name=tool_call.name, success=False,
+                content="This request uses shortened conversation context and is restricted to read-only tools.",
+                metadata={"context_read_only": True},
+            )
         if self._is_retry and not (read_only or protected_create):
             return ToolResult(
                 tool_name=tool_call.name,

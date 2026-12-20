@@ -443,6 +443,8 @@ def _verified_agent_content(result, input_text: str = "") -> str:
         message += " The proposed change did not match your requested action, so it was not made."
     if any(item.metadata.get("prior_constraint") for item in failures):
         message += " An earlier instruction prohibited that item change; please clarify before proceeding."
+    if any(item.metadata.get("context_read_only") for item in failures):
+        message += " This answer used shortened history, so no action was taken. Send a separate action request with the needed details."
     if any(item.metadata.get("multiple_named_items") for item in failures):
         message += " Your request references multiple saved item titles. Please specify one item ID per change."
     # Report known input errors without exposing arbitrary provider or tool

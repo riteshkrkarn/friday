@@ -14,6 +14,7 @@ from openjarvis.core.types import Message, Role
 from openjarvis.core.config import JarvisConfig
 from openjarvis.server.app import create_app
 from openjarvis.tools.item_tools import ItemStoreTool
+from openjarvis.tools.item_store import ItemStore
 
 
 def long_context():
@@ -23,6 +24,21 @@ def long_context():
     text = "Opening " + "x" * 7000 + " MIDDLE-729 " + "y" * 7000 + " Closing question?"
     context.conversation.add(Message(role=Role.ASSISTANT, content=text))
     return context, text
+
+
+def long_user_history():
+    context = AgentContext()
+    for user, answer in [
+        ("Help me plan this project.", "Understood."),
+        ("Background " + "x" * 7000 + " CONTACT-XYZZY " + "y" * 7000, "Recorded."),
+        ("Never delete item abcdef012345", "Understood."),
+        ("More background " + "z" * 9000, "Recorded."),
+        ("A recent thought.", "Okay."),
+        ("Another recent thought.", "Okay."),
+    ]:
+        context.conversation.add(Message(role=Role.USER, content=user))
+        context.conversation.add(Message(role=Role.ASSISTANT, content=answer))
+    return context
 
 
 def test_agent_reads_omitted_history_and_clears_it_after_the_run():
@@ -207,3 +223,92 @@ def test_concurrent_runs_do_not_exchange_conversation_history():
         release.set()
         assert first.result(timeout=10).content == "marker-A"
         assert second.result(timeout=10).content == "marker-B"
+
+
+def test_information_request_can_search_shortened_user_history():
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    snapshots = []
+
+    def generate(messages, **kwargs):
+        snapshots.append(list(messages))
+        if len(snapshots) == 1:
+            return {"content": "", "usage": {}, "tool_calls": [{
+                "id": "history", "name": "conversation_history",
+                "arguments": json.dumps({"message_index": 0, "query": "CONTACT-XYZZY", "max_chars": 300}),
+            }]}
+        return {"content": "The contact phrase was CONTACT-XYZZY.", "usage": {}}
+
+    engine.generate.side_effect = generate
+    agent = NativeOpenHandsAgent(engine, "test-model")
+    result = agent.run("What was the contact phrase?", context=long_user_history())
+    assert "CONTACT-XYZZY" in result.content
+    assert any("Earlier user message shortened" in m.text for m in snapshots[0])
+    assert not any("CONTACT-XYZZY" in m.text for m in snapshots[0])
+    assert any("Never delete item abcdef012345" in m.text for m in snapshots[0])
+    assert snapshots[0][-1].text == "What was the contact phrase?"
+    assert any(m.role == Role.TOOL and "CONTACT-XYZZY" in m.text for m in snapshots[1])
+
+
+def test_shortened_information_context_cannot_trigger_a_write(tmp_path):
+    path = str(tmp_path / "items.db")
+    with ItemStore(path) as store:
+        item = store.add_item("Alpha", "task")
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.side_effect = [
+        {"content": "", "usage": {}, "tool_calls": [{"id": "bad", "name": "item_store",
+         "arguments": json.dumps({"action": "delete", "id": item.id})}]},
+        {"content": "Done.", "usage": {}},
+    ]
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(path)])
+    result = agent.run("What is the plan?", context=long_user_history())
+    assert not result.tool_results[0].success and result.tool_results[0].metadata["context_read_only"]
+    with ItemStore(path) as store:
+        assert store.get_item(item.id) is not None
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_chat_reports_write_blocked_after_shortening_user_history(tmp_path, stream):
+    path = str(tmp_path / "items.db")
+    with ItemStore(path) as store:
+        item = store.add_item("Alpha", "task")
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.side_effect = [
+        {"content": "", "usage": {}, "tool_calls": [{"id": "bad", "name": "item_store",
+         "arguments": json.dumps({"action": "delete", "id": item.id})}]},
+        {"content": "Done.", "usage": {}},
+    ]
+    config = JarvisConfig()
+    config.capture.enabled = config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(path)])
+    messages = [{"role": m.role.value, "content": m.text} for m in long_user_history().conversation.messages]
+    messages.append({"role": "user", "content": "What is the plan?"})
+    with TestClient(create_app(engine, "test-model", agent=agent, config=config)) as client:
+        response = client.post("/v1/chat/completions", json={"model": "test-model", "stream": stream,
+                                                             "messages": messages})
+    assert response.status_code == 200
+    assert "shortened history" in response.text and "no action was taken" in response.text
+    with ItemStore(path) as store:
+        assert store.get_item(item.id) is not None
+
+
+def test_action_request_keeps_older_user_messages_unshortened(tmp_path):
+    path = str(tmp_path / "items.db")
+    with ItemStore(path) as store:
+        item = store.add_item("Alpha", "task")
+    engine = MagicMock()
+    engine.engine_id = "mock"
+    engine.generate.side_effect = [
+        {"content": "", "usage": {}, "tool_calls": [{"id": "change", "name": "item_store",
+         "arguments": json.dumps({"action": "delete", "id": item.id})}]},
+        {"content": "Done.", "usage": {}},
+    ]
+    agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(path)])
+    result = agent.run(f"Delete item {item.id}", context=long_user_history())
+    assert result.tool_results[0].success
+    sent = engine.generate.call_args_list[0].args[0]
+    assert any("CONTACT-XYZZY" in message.text for message in sent if message.role == Role.USER)
+    assert not any("Earlier user message shortened" in message.text for message in sent)
