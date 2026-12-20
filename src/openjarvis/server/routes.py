@@ -284,6 +284,11 @@ def _historical_action_summary(receipts) -> str:
             + "\n".join(lines))
 
 
+def _current_action_summary(results) -> str:
+    receipts = _successful_item_receipts(results)
+    return "\n\nThe item store reported these results:\n" + "\n".join(receipts) if receipts else ""
+
+
 def _count_confirmed_creations(tool_results, item_type: str) -> int:
     ids = set()
     for result in tool_results:
@@ -941,6 +946,7 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
     if use_server_agent:
         completed_research = []
         prior_actions = []
+        current_actions = []
 
         def collect_research(result) -> None:
             if (result.success and result.content and result.metadata.get("_verified_web_source")
@@ -951,6 +957,10 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
         def collect_action(receipt) -> None:
             if len(prior_actions) < 32:
                 prior_actions.append(receipt)
+
+        def collect_item_result(result) -> None:
+            if len(current_actions) < 32:
+                current_actions.append(result)
 
         try:
             response = await asyncio.to_thread(
@@ -963,11 +973,13 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                 bus=getattr(request.app.state, "bus", None),
                 research_callback=collect_research,
                 action_callback=collect_action,
+                item_result_callback=collect_item_result,
                 direct_lookup_allowed=direct_lookup_allowed,
                 configured_timezone=getattr(getattr(config, "system_prompt", None), "timezone", ""),
             )
         except Exception as exc:
-            detail = _agent_error_message(exc) + _historical_action_summary(prior_actions)
+            detail = (_agent_error_message(exc) + _historical_action_summary(prior_actions)
+                      + _current_action_summary(current_actions))
             excerpts = _research_excerpts(completed_research)
             if excerpts:
                 detail += "\n\nExcerpts from completed web lookups (unverified source content):\n\n" + excerpts
@@ -1309,6 +1321,7 @@ def _handle_agent(
     progress_callback=None,
     research_callback=None,
     action_callback=None,
+    item_result_callback=None,
     direct_lookup_allowed=False,
     configured_timezone="",
 ) -> ChatCompletionResponse:
@@ -1390,6 +1403,7 @@ def _handle_agent(
         previous_cancel_event = getattr(executor, "_cancel_event", None)
         previous_progress_callback = getattr(executor, "_progress_callback", None)
         previous_research_callback = getattr(executor, "_research_callback", None)
+        previous_item_result_callback = getattr(executor, "_item_result_callback", None)
         previous_request_id = getattr(executor, "_request_id", None)
         previous_attempt_id = getattr(executor, "_request_attempt_id", None)
         previous_retry_state = getattr(executor, "_is_retry", False)
@@ -1431,6 +1445,8 @@ def _handle_agent(
             executor._progress_callback = progress_callback
         if executor is not None and hasattr(executor, "_research_callback"):
             executor._research_callback = research_callback
+        if executor is not None and hasattr(executor, "_item_result_callback"):
+            executor._item_result_callback = item_result_callback
         if executor is not None and hasattr(executor, "_request_id"):
             executor._request_id = operation_id
             executor._request_attempt_id = attempt_id
@@ -1527,6 +1543,8 @@ def _handle_agent(
                 executor._progress_callback = previous_progress_callback
             if executor is not None and hasattr(executor, "_research_callback"):
                 executor._research_callback = previous_research_callback
+            if executor is not None and hasattr(executor, "_item_result_callback"):
+                executor._item_result_callback = previous_item_result_callback
             if executor is not None and hasattr(executor, "_request_id"):
                 executor._request_id = previous_request_id
                 executor._request_attempt_id = previous_attempt_id
@@ -1642,6 +1660,7 @@ async def _handle_agent_stream(
         seen_outcomes: Counter[tuple[str, str, bool]] = Counter()
         completed_research = []
         prior_actions = []
+        current_actions = []
 
         def publish_progress(event: str, data: dict) -> None:
             if not cancel_event.is_set():
@@ -1670,7 +1689,14 @@ async def _handle_agent_stream(
                 loop.call_soon_threadsafe(record)
 
         def partial_actions() -> str:
-            return _historical_action_summary(prior_actions)
+            return _historical_action_summary(prior_actions) + _current_action_summary(current_actions)
+
+        def publish_item_result(result) -> None:
+            if not cancel_event.is_set():
+                def record() -> None:
+                    if len(current_actions) < 32:
+                        current_actions.append(result)
+                loop.call_soon_threadsafe(record)
 
         def progress_frame(event: str, data: dict) -> str:
             if event == "tool_result":
@@ -1690,6 +1716,7 @@ async def _handle_agent_stream(
                     progress_callback=publish_progress,
                     research_callback=publish_research,
                     action_callback=publish_action,
+                    item_result_callback=publish_item_result,
                     direct_lookup_allowed=direct_lookup_allowed,
                     configured_timezone=configured_timezone,
             )

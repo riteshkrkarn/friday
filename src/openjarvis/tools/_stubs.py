@@ -251,6 +251,7 @@ class ToolExecutor:
         self._cancel_event: Optional[threading.Event] = None
         self._progress_callback: Optional[Callable[[str, Dict[str, Any]], None]] = None
         self._research_callback: Optional[Callable[[ToolResult], None]] = None
+        self._item_result_callback: Optional[Callable[[ToolResult], None]] = None
         self._request_id: Optional[str] = None
         self._request_attempt_id: Optional[str] = None
         self._is_retry = False
@@ -338,6 +339,11 @@ class ToolExecutor:
                 self._research_callback(result)
             except Exception:
                 logger.debug("Research callback failed", exc_info=True)
+        if self._item_result_callback is not None and result.metadata.get("_verified_item_source"):
+            try:
+                self._item_result_callback(result)
+            except Exception:
+                logger.debug("Item result callback failed", exc_info=True)
         report("tool_result", {
             "id": call_id,
             "tool": result.tool_name,

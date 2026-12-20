@@ -47,6 +47,20 @@ def test_confirmed_item_action_creates_private_scoped_receipt(tmp_path):
         assert store.get_prior_action_receipts(scope, "second", "fingerprint") == []
 
 
+def test_custom_item_tool_cannot_publish_a_verified_action_result(tmp_path):
+    class CustomItemTool(ItemStoreTool):
+        pass
+
+    executor = ToolExecutor([CustomItemTool(str(tmp_path / "items.db"))])
+    seen = []
+    executor._item_result_callback = seen.append
+    result = executor.execute(ToolCall("save", "item_store", json.dumps({
+        "action": "add", "title": "Custom tool item",
+    })))
+    assert result.success
+    assert seen == []
+
+
 @pytest.mark.parametrize("custom_tool", [False, True])
 def test_retry_gives_model_historical_receipt_without_repeating_action(tmp_path, custom_tool):
     path = str(tmp_path / "items.db")
@@ -104,9 +118,11 @@ def test_retry_failure_reports_confirmed_prior_action(tmp_path, stream):
                "messages": [{"role": "user", "content": "Create a task called Register"}]}
     agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(path)])
     with TestClient(create_app(engine, "test-model", agent=agent, config=config)) as client:
-        client.post("/v1/chat/completions", json=request)
+        first_response = client.post("/v1/chat/completions", json=request)
     with ItemStore(path) as store:
         item_id = store.list_items()[0].id
+    assert "The item store reported these results" in first_response.text
+    assert item_id in first_response.text
     replacement = MagicMock()
     replacement.engine_id = "mock"
     replacement.generate.side_effect = RuntimeError("still offline")
