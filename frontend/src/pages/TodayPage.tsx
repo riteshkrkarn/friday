@@ -6,7 +6,7 @@ import { apiFetch } from '../lib/api';
 import { Kbd, PageHeader, SectionHeading } from '../components/transit';
 
 type ItemType = 'hackathon' | 'project' | 'task' | 'achievement';
-type ItemStatus = 'open' | 'done';
+type ItemStatus = 'open' | 'in_progress' | 'done';
 
 interface FridayItem {
   id: string;
@@ -130,7 +130,7 @@ function mapItem(it: Record<string, unknown>): FridayItem {
     type: (['hackathon', 'project', 'task', 'achievement'].includes(String(it.item_type))
       ? String(it.item_type) : 'task') as ItemType,
     dueDate: typeof it.due_date === 'string' && it.due_date ? it.due_date : undefined,
-    status: it.status === 'done' ? 'done' : 'open',
+    status: it.status === 'done' || it.status === 'in_progress' ? it.status : 'open',
     portfolioUpdated: typeof it.needs_update === 'boolean' ? !it.needs_update : undefined,
     notes: typeof it.notes === 'string' && it.notes ? it.notes : undefined,
     createdAt: typeof it.created_at === 'string' ? it.created_at.slice(0, 10) : new Date().toISOString().slice(0, 10),
@@ -203,12 +203,14 @@ export function TodayPage() {
       if (busyRef.current) return;
       const version = itemsVersion.current;
       try {
-        const res = await apiFetch('/v1/items?limit=1000');
+        const res = await apiFetch('/v1/items?today_view=true&limit=1000');
         if (!res.ok) throw new Error('Unable to load items');
         const data = await res.json();
         if (!Array.isArray(data.items)) throw new Error('Invalid items response');
         if (!cancelled && !busyRef.current && version === itemsVersion.current) {
-          const mapped: FridayItem[] = data.items.map(mapItem);
+          const mapped: FridayItem[] = data.items
+            .filter((it: Record<string, unknown>) => it.status !== 'archived')
+            .map(mapItem);
           // Preserve browser-only items created by older versions.
           const cached = loadItems();
           const next = [...cached.filter((it) => it.id.startsWith('item-')), ...mapped];
@@ -468,7 +470,7 @@ export function TodayPage() {
   const toggleItemStatus = async (id: string) => {
     const current = items.find((it) => it.id === id);
     if (!current) return;
-    const nextStatus: ItemStatus = current.status === 'open' ? 'done' : 'open';
+    const nextStatus: ItemStatus = current.status === 'done' ? 'open' : 'done';
     await runChange(async () => {
       await changeItem(id, nextStatus, {
         status: nextStatus,
@@ -528,11 +530,11 @@ export function TodayPage() {
     });
   }, [items, filterType, search]);
 
-  const upcomingCount = items.filter((i) => i.status === 'open' && i.dueDate).length;
+  const upcomingCount = items.filter((i) => i.status !== 'done' && i.dueDate).length;
   const needsUpdateCount = items.filter(
     (i) => i.status === 'done' && i.portfolioUpdated === false,
   ).length;
-  const openCount = items.filter((i) => i.status === 'open').length;
+  const openCount = items.filter((i) => i.status !== 'done').length;
 
   const pendingRules = rules.filter((r) => r.state === 'pending');
   const activeRules = rules.filter((r) => r.state === 'accepted' && r.supported);
@@ -573,6 +575,12 @@ export function TodayPage() {
           {itemsError && (
             <p role="alert" className="mt-4 text-sm" style={{ color: 'var(--fail)' }}>
               Friday could not load your items. Showing the last saved copy; changes are unavailable. Friday will retry shortly.
+            </p>
+          )}
+
+          {items.length >= 1000 && (
+            <p role="status" className="mt-4 text-sm">
+              Today shows up to 1,000 saved items. Active work appears first.
             </p>
           )}
 
@@ -744,7 +752,7 @@ export function TodayPage() {
                             {item.title}
                           </div>
                           <div className="text-[13px] mt-0.5" style={{ color: 'var(--color-text-tertiary)' }}>
-                            {meta.label}
+                            {meta.label}{item.status === 'in_progress' && ' (in progress)'}
                           </div>
 
                           {item.notes && (
@@ -943,7 +951,7 @@ function DateLine({ items }: { items: FridayItem[] }) {
   const overdue: FridayItem[] = [];
   let later = 0;
   for (const it of items) {
-    if (it.status !== 'open' || !it.dueDate) continue;
+    if (it.status === 'done' || !it.dueDate) continue;
     const target = new Date(it.dueDate + 'T00:00:00');
     const diff = Math.round((target.getTime() - start.getTime()) / 86400000);
     if (diff < 0) overdue.push(it);

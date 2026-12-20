@@ -18,6 +18,25 @@ def friday(path):
     return create_app(engine, "mock", agent=agent, config=cfg), engine
 
 
+def test_today_prioritizes_active_work_without_changing_general_search(tmp_path):
+    with TestClient(friday(tmp_path / "items.db")[0]) as c:
+        for status, day in [("archived", 1), ("done", 2), ("in_progress", 3)]:
+            c.post(
+                "/v1/items",
+                json={
+                    "title": status,
+                    "item_type": "task",
+                    "status": status,
+                    "due_date": f"2026-12-{day:02}",
+                },
+            ).raise_for_status()
+        assert c.get("/v1/items").json()["count"] == 3
+        view = c.get("/v1/items?today_view=true").json()
+        assert [i["status"] for i in view["items"]] == ["in_progress", "done"]
+        first = c.get("/v1/items?today_view=true&limit=1").json()
+        assert first["items"][0]["status"] == "in_progress"
+
+
 def test_each_app_shares_its_store_across_chat_today_brief_rules_and_reminders(
     tmp_path, monkeypatch
 ):

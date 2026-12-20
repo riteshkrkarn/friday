@@ -52,8 +52,9 @@ async def list_items(
     needs_update: Optional[bool] = Query(default=None),
     q: Optional[str] = Query(default=None),
     limit: int = Query(default=100, ge=1, le=1000),
+    today_view: bool = Query(default=False),
 ):
-    """List and filter personal items."""
+    """Today excludes archived items and prioritizes active work before the limit."""
     try:
         with open_store(request, _open_store) as store:
             items = store.list_items(
@@ -64,6 +65,7 @@ async def list_items(
                 needs_update=needs_update,
                 query=q,
                 limit=limit,
+                today_view=today_view,
             )
             return {"items": [i.to_dict() for i in items], "count": len(items)}
     except ValueError as exc:

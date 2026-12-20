@@ -949,6 +949,7 @@ class ItemStore:
         needs_update: Optional[bool] = None,
         query: Optional[str] = None,
         limit: int = 100,
+        today_view: bool = False,
     ) -> List[Item]:
         clauses: List[str] = []
         params: List[Any] = []
@@ -973,12 +974,16 @@ class ItemStore:
             clauses.append("(title LIKE ? COLLATE NOCASE OR notes LIKE ? COLLATE NOCASE)")
             params.extend([pattern, pattern])
 
+        priority = ""
+        if today_view:
+            clauses.append("status != 'archived'")
+            priority = "(status = 'done'), (status = 'done' AND needs_update) DESC,"
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         sql = f"""
             SELECT id, title, item_type, due_date, status, needs_update, notes, created_at, updated_at
             FROM items
             {where_sql}
-            ORDER BY (due_date IS NULL) ASC, due_date ASC, created_at DESC
+            ORDER BY {priority} (due_date IS NULL) ASC, due_date ASC, created_at DESC
             LIMIT ?
         """
         params.append(max(1, min(int(limit), 1000)))

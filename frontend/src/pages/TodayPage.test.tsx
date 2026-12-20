@@ -72,6 +72,25 @@ afterEach(async () => {
 });
 
 describe('Today item persistence', () => {
+  it('keeps in-progress deadlines actionable and archived work out of Today', async () => {
+    const live = { ...savedItem, status: 'in_progress', due_date: '2020-01-01' };
+    mockRequests([live, { ...live, id: 'old', status: 'archived', title: 'Archived exam' }]);
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((path, init) => init?.method === 'PATCH'
+      ? Promise.resolve(json({ ...live, status: 'done' })) : base(path, init));
+    await mount();
+    expect(fetchMock.mock.calls.some(([url]) => url.includes('today_view=true'))).toBe(true);
+    expect(container.textContent).not.toContain('Archived exam');
+    expect(container.textContent).toContain('in progress');
+    expect(container.textContent).toContain('1 dated deadline, 1 open item');
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('button[aria-label="Mark Submit demo done"]')!.click();
+    });
+    const patch = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH');
+    expect(JSON.parse(String(patch?.[1]?.body))).toEqual({ status: 'done' });
+    expect(container.textContent).toContain('0 dated deadlines, 0 open items');
+  });
+
   it('retries the same revision and refreshes after a concurrent chat change', async () => {
     const project = { ...savedItem, item_type: 'project', updated_at: 'version-1' };
     const attempted: RequestInit[] = [];
