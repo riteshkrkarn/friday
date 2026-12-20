@@ -53,7 +53,7 @@ A direct synthetic provider smoke test received HTTP 200 and the expected item-c
 
 After the pre-action retry checkpoint was added, another isolated agent-chat run with each model again saved one synthetic item and reused it on retry. The earlier NIM error remains unexplained.
 
-On 14 December 2026, the user reported successful web-app checks for basic chat, task creation and retrieval, multiple task creation, a negated request, and Today item persistence, filters, status changes, portfolio update and removal. Tool progress was not observed; its visibility remains unverified. The model/provider and detailed substeps were not recorded; see [test.md](test.md).
+On 14 December 2026, the user reported successful web-app checks for basic chat, task creation and retrieval, multiple task creation, a negated request, and Today item persistence, filters, status changes, portfolio update and removal. The user did not see tool progress. Phase VI added a persistent summary and automated rendering checks. The model/provider and detailed substeps were not recorded; see [test.md](test.md).
 
 The Phase III regression run passed 124 tests, with three opt-in cloud tests skipped in that run. A separate live run passed all three Groq `openai/gpt-oss-20b` scenarios: a task followed up across turns, clarification for duplicate titles, and a negated update. These use synthetic items and isolated databases. Scripted API tests also cover chat/Today shared storage and retry in streaming and non-streaming modes. The live checks do not establish general model reliability, UI progress visibility or installed desktop behavior.
 
@@ -106,14 +106,42 @@ The native chat prototype now uses a local, server-managed personal history. The
 
 The milestone run passed 799 selected backend tests across 47 files, including 30 Phase V tests. The legacy document-search checks ran with the Rust extension built locally. The personal-memory checks also passed without that extension. All 166 frontend tests and the TypeScript check passed. A separate API walkthrough verified private saves, corrections, recall after restart, summaries and forgetting.
 
-**Limits.** The service assumes a single user. Capture uses English patterns. Creating links and selecting project or conversation scopes require API calls. Deleting a record cannot erase the user's original messages or retract data already sent to providers. The benchmark uses simulated embeddings and fixed questions. Live memory-provider behavior and installed desktop builds still need validation. Phase VI is next.
+**Limits.** The service assumes a single user. Capture uses English patterns. Creating links and selecting project or conversation scopes require API calls. Deleting a record cannot erase the user's original messages or retract data already sent to providers. The benchmark uses simulated embeddings and fixed questions. Live memory-provider behavior and installed desktop builds still need validation.
 
-## 6. Unify Friday's existing features — planned
+## 6. Unify Friday's existing features — prototype milestone complete
 
-Connect supported items, briefs, reminders, capture and other configured capabilities into coherent assistant workflows. Distinguish features available in chat from those available elsewhere or requiring setup.
+The default native agent can capture an item, check the saved record, then show a personalized brief and a reminder preview in one request. Try “Capture task: Submit internship review tomorrow, then show my morning brief and reminders”. The preview sends nothing. If part of the report is unavailable, Friday shows the confirmed parts and identifies what failed.
 
-- [ ] Extend recovery, verification, idempotency and ambiguity handling to applicable action paths, and improve reconciliation when the order of model-generated actions changes. Earlier retry records without an attempt owner have weaker protection; users should check results before retrying.
-- [ ] Represent progress and incomplete results across supported integrations, and investigate the user's report that tool progress was not visible in web chat.
+### Records and recovery
+
+- [x] 6.1 — Match independent saves on a protected retry even if the model changes their order. Reject mismatched or missing originals. [Retry tests](tests/server/test_phase6_retry.py)
+- [x] 6.2 — Check item versions and store retry receipts atomically for updates and deletions. [Change tests](tests/server/test_phase6_changes.py)
+- [x] 6.3 — Send those checks from Today, verify responses and refresh after a conflict. [Today tests](frontend/src/pages/TodayPage.test.tsx)
+- [x] 6.4 — Recognize a keyed recording before repeating transcription or extraction. [Voice tests](tests/capture/test_phase6_voice.py)
+- [x] 6.5 — Share the configured item database across chat, Today, capture, reports, reminders, memory links and routines. Test two independent databases. [Store tests](tests/server/test_phase6_stores.py)
+
+### Delivery and daily workflows
+
+- [x] 6.6 — Record keyed reminder attempts before sending. Preserve confirmed channels and distinguish skipped, partial and unconfirmed delivery. [Delivery tests](tests/reminders/test_phase6_delivery.py)
+- [x] 6.7 — Guard each scheduled digest and accepted routine against duplicate delivery after a restart. Hold uncertain attempts for inspection.
+- [x] 6.8 — Show the morning brief, reminder preview, unread notifications and pending routines in chat. Report failures independently. [Report tests](tests/server/test_phase6_reports.py)
+- [x] 6.9 — Verify a single explicit capture by ID before running any requested reports. Ask for clarification on unsupported dates or follow-ups. [Capture tests](tests/server/test_phase6_capture.py)
+- [x] 6.10 — Explain what works here, elsewhere and after setup using the running configuration and memory settings. [Capability tests](tests/server/test_phase6_capabilities.py)
+
+### Progress and consistency
+
+- [x] 6.11 — Send known operation names in streaming progress events without including item arguments. Ask compatible proxies to avoid buffering. [Event tests](tests/server/test_phase6_progress.py)
+- [x] 6.12 — Show live activity and retain a step summary in the transcript, including reused, failed and unconfirmed steps. [Chat rendering test](frontend/src/components/Chat/ToolProgress.test.tsx)
+- [x] 6.13 — Apply brief preferences together. Reject conflicting changes and distinguish “with” from “without”. [Preference tests](tests/reports/test_phase6_preferences.py)
+- [x] 6.14 — Count identified brief requests once and protect later routine decisions from stale retries. [Routine tests](tests/server/test_phase6_routines.py)
+- [x] 6.15 — Verify the server's response before Today confirms preference changes, read notifications or routine decisions.
+- [x] 6.16 — Select eligible deadlines before display limits so completed history cannot hide active work. [History test](tests/reports/test_phase6_history.py)
+- [x] 6.17 — Prioritize active items in Today, preserve in-progress status and exclude archived records. General item search still includes the archive.
+- [x] 6.18 — Keep historical receipts when generated workflow descriptions change. Preserve caller instructions, prior turns and memory evidence in the retry comparison. [Receipt tests](tests/server/test_phase4_action_receipts.py)
+
+**Verification.** The milestone run passed 860 selected backend tests, all 171 frontend tests and TypeScript checking. See the [testing guide](test.md#phase-vi-workflows). The web test fed a controlled stream through the chat client and rendered messages in a simulated browser. It checked activity before the answer and results after reloading the transcript. Fast calls can finish before a person sees a live event. The saved summary makes the outcome visible afterward. The cause of the original web observation remains unknown.
+
+**Limits.** Direct commands recognize a limited set of English phrases. Today displays up to 1,000 saved items. Delivery checks used simulated channels. A missing response can still require inspecting the destination. Older records without attempt ownership, unkeyed requests and independent recordings have weaker retry protection. Custom tools and prompts, real cloud providers, microphone input, email, Telegram and installed desktop builds need separate validation. Phase VII is next.
 
 ## 7. Proactive assistance and learning — planned
 

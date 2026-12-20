@@ -181,7 +181,18 @@ Optional semantic search sends queries and eligible shared text to OpenAI and re
 
 ## Implementation Status & Roadmap
 
-Phases I and II established cloud failover, identity and runtime capability awareness. Phases III through V reached their prototype milestones for actions, working context and personal memory. Phase VI will connect more of Friday's existing features. Progress visibility, live memory-provider testing and installed desktop validation remain open. See the [eight-phase roadmap](AGENT_ROADMAP.md), [original scope](PLAN.md) and [project history](JOURNEY.md).
+Phases I through VI cover cloud failover, identity, actions, working context, personal memory and connected daily workflows. The next milestone is Phase VII, proactive assistance and learning. Live memory-provider testing and installed desktop validation remain open. See the [eight-phase roadmap](AGENT_ROADMAP.md), [original scope](PLAN.md) and [project history](JOURNEY.md).
+
+### Daily workflows
+
+Try these in the default native chat with the built-in item tool.
+
+- **“What can you do?”** shows the current chat tools, features on other screens and setup still needed. The same groups appear in the `workflows` field of `GET /v1/capabilities`.
+- **“What needs my attention today?”** combines the morning brief, a reminder preview and unread notifications. The preview sends nothing.
+- **“Capture task: Submit internship review tomorrow, then show my morning brief and reminders”** saves one task, reads it back and runs the reports. Use one short title and an optional trailing date such as `today`, `tomorrow` or `2027-01-05`.
+- **“Show my routine suggestions”** lists pending proposals. Review and decide in **Today**.
+
+Chat shows which tools are running and saves a step summary with the reply. If one report fails, Friday keeps the successful results and names the missing report. Use **Retry request** to preserve the original request identity. Sending a new message starts a new operation.
 
 ### Agent reliability
 
@@ -192,12 +203,15 @@ Phases I and II established cloud failover, identity and runtime capability awar
 | Multiple changes | Verify supported group commands by ID or title. For recognized requests to create two to five items of one type, count distinct saved IDs and report partial completion. |
 | Research and actions | Keep recognized source-only requests read-only. For a dependent action, require usable results from the requested links first. The automatic check handles up to four links at a time. |
 | Interrupted request | Stop queued work. A call already in progress may finish. Return confirmed receipts and eligible excerpts when available. Block blind replay of uncertain actions. |
-| Repeated save | Deduplicate identical creations in one run. On a protected retry, reject changed details at the same position and prevent new creations after a recorded save. A changed tool order can prevent recovery. |
+| Repeated save | Reconcile matching independent saves even if their order changes. On a protected retry, reject conflicting details and missing originals. Check Today when an outcome is uncertain. |
 | Chat without tools | Explain that a recognized item change or reminder request cannot be performed. Caller-supplied prompts and tools follow separate paths. |
 
-For direct saves through `POST /v1/items` or `POST /v1/items/capture`, send a unique `Idempotency-Key` header per operation and reuse it only for the same payload. Capture returns the original result on replay, `409` for different text and `410` if the original item was deleted. Telegram redelivery protection depends on stable channel, chat and message IDs.
+### Retry controls for API clients
 
-These checks cover specific request patterns. Voice capture, unkeyed requests, older retry records and other integrations can still repeat an action. Check **Today** or the external service when the outcome is uncertain.
+- Send a unique `Idempotency-Key` per operation for item creation, text capture, updates, deletion and manual reminder delivery. Reuse the key only for the same request. A replay of `POST /v1/items/capture` returns the original result, `409` for changed text or `410` after deletion.
+- For `PATCH` and `DELETE /v1/items/{id}`, also send the last `updated_at` value in `If-Match`. Refresh on a conflict. Brief preferences and routine decisions accept a `version` in the request body. Use the last preference timestamp or the rule's latest decision timestamp, falling back to its creation time.
+- Use `GET /v1/reminders/preview` for a dry run. **`POST /v1/reminders/run` can send real messages.** Check the returned status and channels. A repeated key with an outstanding or uncertain attempt can return `409`. Inspect the destination before deciding whether to send again.
+- Telegram redelivery protection requires stable channel, chat and message IDs. Voice capture can recognize the same keyed recording before transcription. Each new hotkey recording has a new identity. Older requests without an attempt owner, unkeyed operations and custom integrations can still produce duplicates.
 
 ### v1 Status
 1. **Cloud Model Setup & Tests:** Swappable NIM/Groq inference backed by [test_cloud_key_setup.py](tests/server/test_cloud_key_setup.py) and [test_cloud_endpoints.py](tests/engine/test_cloud_endpoints.py).

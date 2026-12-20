@@ -1,4 +1,4 @@
-# Friday: Phase III test checklist
+# Friday chat and Today checks
 
 The automated checks exercise the API; the manual checklist records the user's web results and can also be used with the desktop app. Use only test items, such as names starting with `TEST-`.
 
@@ -22,6 +22,24 @@ Remove-Item Env:FRIDAY_RUN_CLOUD_TESTS
 
 The live tests use synthetic data and a temporary database, but call Groq and may use provider quota. Without the opt-in flag they are skipped. `FRIDAY_TEST_MODEL` can select another supported cloud model; configure that provider's credentials in the environment too. Do not include keys in reports.
 
+## Phase VI workflows
+
+Run these commands from the repository root after installing the [development dependencies](README.md#quick-start). The backend tests use temporary data and simulated delivery channels. The frontend tests simulate a browser and a stream of tool events.
+
+```powershell
+$checks = Get-ChildItem tests/server, tests/reports, tests/reminders, tests/capture -Filter test_phase6_*.py
+uv run --extra dev --extra server --extra inference-cloud pytest -q $checks.FullName tests/server/test_phase4_action_receipts.py
+npm --prefix frontend test -- src/components/Chat/ToolProgress.test.tsx src/pages/TodayPage.test.tsx
+```
+
+For an optional live check, use the web app or the desktop app with a test profile.
+
+1. Ask “Show my Friday setup”. Check the separate lists for chat, other screens and features that need setup.
+2. Send “Capture task: TEST-Submit internship review tomorrow, then show my morning brief and reminders”. Check Today for one task due tomorrow. The preview should say nothing was sent. The brief respects your selected sections.
+3. Check the step summary under the answer, then reopen the conversation. A fast operation may have finished before the first screen refresh. Its result should still be visible.
+4. If a report failed, use **Retry request** for the same message. Confirm the saved task appears once. If the save itself is unconfirmed, check Today first.
+5. Remove the test task in Today. Skip real delivery calls unless you intend to contact the configured destinations.
+
 ## 1. Start Friday
 
 1. Open a **new PowerShell window**. A new window picks up the Rust installation.
@@ -42,7 +60,7 @@ If `cargo --version` still says the command is not found, close PowerShell, open
 
 For each step, check the box if it works. If it doesn't, note what happened.
 
-On 14 December 2026, the user reported these checks working in the web app. Tool progress was not seen, so its visibility remains unverified. The model/provider and any unmentioned substeps were not recorded.
+On 14 December 2026, the user reported these checks working in the web app. The user did not see live progress. The Phase VI checks above cover the updated display. The model/provider and any unmentioned substeps were not recorded.
 
 - [x] **Basic chat:** Ask `Say hello in one sentence.` Friday should reply without an error.
 - [x] **Chat creates a task:** Ask `Create a task called "TEST-Alpha".` Open **Today** and check that `TEST-Alpha` appears exactly once.

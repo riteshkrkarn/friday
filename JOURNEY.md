@@ -128,4 +128,12 @@ We started with a college and internship workload in mind. A project decision mi
 
 The first long-history experiment exposed a retrieval problem. A question about cycling sometimes missed the record about a bicycle. Too many unrelated entries shared the same vector buckets, and text matches could fill every candidate slot. We added stronger ways to locate similar vectors and reserved space for semantic matches. The [offline evaluation](CONTEXT_AND_MEMORY.md#phase-v-offline-evaluation) now finds that record at all three history sizes with a simulated provider.
 
-We also made “Remember that…” report what the database actually saved. The [Phase V prototype](AGENT_ROADMAP.md) is complete for native chat. Phase VI will connect more of Friday's features and make partial results easier to see. Live memory-provider testing and broader everyday examples remain open.
+We also made “Remember that…” report what the database actually saved. The [Phase V prototype](AGENT_ROADMAP.md) is complete for native chat. Live memory-provider testing and broader everyday examples remain open.
+
+### Phase VI — one request across chat and Today
+
+The web tests left us with a practical question. If a task is saved quickly and the next step fails, how can someone tell what Friday finished? We kept a summary with each reply and gave common actions readable names. A quick save can now be checked after the fact. A failed brief can be retried without saving another copy of the task when the original request ID is preserved.
+
+We also found two ways a growing history can mislead the assistant. Completed tasks could push current deadlines out of a report, and a retried brief could look like a new habit. We changed the database queries and how requests are counted. Another regression surfaced when a retry used a different item tool. The new setup description had changed the request comparison. We separated that description from the caller's instructions and memory evidence.
+
+The [Phase VI prototype](AGENT_ROADMAP.md) connects the existing daily workflows. It leaves sending reminders and approving proposed routines under separate controls. The next question for Phase VII is when Friday should offer help, especially after someone has dismissed a suggestion.
