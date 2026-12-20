@@ -1435,6 +1435,9 @@ def _handle_agent(
         router = _fallback_router(getattr(agent, "_engine", None))
         if router is not None:
             router.reset_active_model()
+        from openjarvis.engine.cancellation import set_inference_cancel_event, reset_inference_cancel_event
+
+        inference_cancel_token = set_inference_cancel_event(cancel_event)
         try:
             if trace_store is not None:
                 from openjarvis.traces.collector import TraceCollector
@@ -1451,6 +1454,7 @@ def _handle_agent(
             logger.error("[AGENT] Execution failed after %.2fs (model=%s): %s", elapsed, model, exc, exc_info=True)
             raise
         finally:
+            reset_inference_cancel_event(inference_cancel_token)
             if executor is not None and hasattr(executor, "_cancel_event"):
                 executor._cancel_event = previous_cancel_event
             if executor is not None and hasattr(executor, "_progress_callback"):

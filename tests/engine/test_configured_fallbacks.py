@@ -1,6 +1,7 @@
 """Configured failover must preserve output and respect provider boundaries."""
 
 from collections.abc import AsyncIterator
+import threading
 
 import httpx
 import pytest
@@ -122,6 +123,75 @@ def test_does_not_retry_bad_requests_or_unconfigured_models(engines):
     with pytest.raises(ValueError):
         router.generate([], model="other-model")
     assert not fallback.calls
+
+
+@pytest.mark.parametrize("failure", [False, True])
+def test_cancelled_inference_never_returns_or_starts_a_fallback(failure):
+    from openjarvis.engine.cancellation import set_inference_cancel_event, reset_inference_cancel_event
+
+    cancelled = threading.Event()
+
+    class CancelledPrimary(FakeEngine):
+        def generate(self, messages, *, model, **kwargs):
+            self.calls.append(model)
+            cancelled.set()
+            if failure:
+                raise EngineConnectionError("offline")
+            return {"content": "late answer", "usage": {}}
+
+    primary, fallback = CancelledPrimary("primary"), FakeEngine("fallback")
+    router = MultiEngine([("one", primary), ("two", fallback)],
+                         fallbacks=[("primary", "one"), ("fallback", "two")])
+    token = set_inference_cancel_event(cancelled)
+    try:
+        with pytest.raises(RuntimeError, match="stopped"):
+            router.generate([], model="primary")
+    finally:
+        reset_inference_cancel_event(token)
+    assert not fallback.calls
+
+
+def test_agent_timeout_does_not_start_another_provider_after_late_failure(tmp_path):
+    from openjarvis.agents.native_openhands import NativeOpenHandsAgent
+    from openjarvis.core.config import JarvisConfig
+    from openjarvis.tools.item_tools import ItemStoreTool
+
+    started, release, finished = threading.Event(), threading.Event(), threading.Event()
+
+    class SlowPrimary(FakeEngine):
+        def generate(self, messages, *, model, **kwargs):
+            self.calls.append(model)
+            started.set()
+            release.wait(timeout=5)
+            raise EngineConnectionError("offline")
+
+    primary, fallback = SlowPrimary("primary"), FakeEngine("fallback")
+    router = MultiEngine([("one", primary), ("two", fallback)],
+                         fallbacks=[("primary", "one"), ("fallback", "two")])
+    config = JarvisConfig()
+    config.capture.enabled = config.reminders.enabled = False
+    config.agent.context_from_memory = False
+    config.server.agent_stream_timeout_seconds = 0.2
+    agent = NativeOpenHandsAgent(router, "primary", tools=[ItemStoreTool(str(tmp_path / "items.db"))])
+    original_run = agent.run
+
+    def observed_run(*args, **kwargs):
+        try:
+            return original_run(*args, **kwargs)
+        finally:
+            finished.set()
+
+    agent.run = observed_run
+    try:
+        with TestClient(create_app(router, "primary", agent=agent, config=config)) as client:
+            response = client.post("/v1/chat/completions", json={"model": "primary", "stream": True,
+                                   "messages": [{"role": "user", "content": "Hello"}]})
+            assert started.is_set() and '"reason":"timeout"' in response.text
+            release.set()
+            assert finished.wait(timeout=5)
+        assert not fallback.calls
+    finally:
+        release.set()
 
 
 @pytest.mark.asyncio

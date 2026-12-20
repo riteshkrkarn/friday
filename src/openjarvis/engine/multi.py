@@ -17,6 +17,7 @@ from openjarvis.engine._base import (
     InferenceEngine,
 )
 from openjarvis.engine._stubs import StreamChunk
+from openjarvis.engine.cancellation import raise_if_inference_cancelled
 
 logger = logging.getLogger(__name__)
 
@@ -168,8 +169,10 @@ class MultiEngine(InferenceEngine):
         max_tokens: int = 1024,
         **kwargs: Any,
     ) -> Dict[str, Any]:
+        raise_if_inference_cancelled()
         routes = self._routes(model)
         for index, (candidate, engine) in enumerate(routes):
+            raise_if_inference_cancelled()
             self._active_model.set(candidate)
             try:
                 result = engine.generate(
@@ -179,10 +182,12 @@ class MultiEngine(InferenceEngine):
                     max_tokens=max_tokens,
                     **kwargs,
                 )
+                raise_if_inference_cancelled()
                 if self.uses_fallbacks(model):
                     result["model"] = candidate
                 return result
             except Exception as exc:
+                raise_if_inference_cancelled()
                 if index == len(routes) - 1 or not _can_retry(exc):
                     raise
                 logger.warning(
@@ -201,8 +206,10 @@ class MultiEngine(InferenceEngine):
         max_tokens: int = 1024,
         **kwargs: Any,
     ) -> AsyncIterator[str]:
+        raise_if_inference_cancelled()
         routes = self._routes(model)
         for index, (candidate, engine) in enumerate(routes):
+            raise_if_inference_cancelled()
             self._active_model.set(candidate)
             emitted = False
             try:
@@ -213,10 +220,13 @@ class MultiEngine(InferenceEngine):
                     max_tokens=max_tokens,
                     **kwargs,
                 ):
+                    raise_if_inference_cancelled()
                     emitted = True
                     yield token
+                raise_if_inference_cancelled()
                 return
             except Exception as exc:
+                raise_if_inference_cancelled()
                 if emitted or index == len(routes) - 1 or not _can_retry(exc):
                     raise
                 logger.warning(
@@ -233,18 +243,23 @@ class MultiEngine(InferenceEngine):
         **kwargs: Any,
     ) -> AsyncIterator["StreamChunk"]:
         """Delegate stream_full() to the engine that owns the model."""
+        raise_if_inference_cancelled()
         routes = self._routes(model)
         for index, (candidate, engine) in enumerate(routes):
+            raise_if_inference_cancelled()
             self._active_model.set(candidate)
             emitted = False
             try:
                 async for chunk in engine.stream_full(
                     messages, model=candidate, **kwargs
                 ):
+                    raise_if_inference_cancelled()
                     emitted = True
                     yield chunk
+                raise_if_inference_cancelled()
                 return
             except Exception as exc:
+                raise_if_inference_cancelled()
                 if emitted or index == len(routes) - 1 or not _can_retry(exc):
                     raise
                 logger.warning(
