@@ -40,6 +40,8 @@ from openjarvis.server.models import (
     UsageInfo,
 )
 
+from openjarvis.engine.multi import fallback_router as _fallback_router
+
 router = APIRouter()
 _AGENT_STREAM_TIMEOUT_SECONDS = 120.0
 _UNRESOLVED_ITEM_REFERENCE = re.compile(
@@ -1147,25 +1149,6 @@ def _engine_key_for_model(engine: Any, model: str) -> str | None:
             continue
         engine_id = getattr(current, "engine_id", None)
         return engine_id if isinstance(engine_id, str) else None
-    return None
-
-
-def _fallback_router(engine: Any):
-    """Find a MultiEngine behind the standard engine wrappers."""
-    from openjarvis.engine.multi import MultiEngine
-    from openjarvis.security.guardrails import GuardrailsEngine
-    from openjarvis.telemetry.instrumented_engine import InstrumentedEngine
-
-    current = engine
-    while current is not None:
-        if isinstance(current, MultiEngine):
-            return current
-        if isinstance(current, InstrumentedEngine):
-            current = current._inner
-        elif isinstance(current, GuardrailsEngine):
-            current = current._engine
-        else:
-            break
     return None
 
 

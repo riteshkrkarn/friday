@@ -311,7 +311,10 @@ class BaseAgent(ABC):
             if key in _ALLOWED_ENGINE_OPTION_KEYS
         }
         gen_kwargs.update(extra_kwargs)
-        result = self._engine.generate(
+        from openjarvis.engine.cancellation import generate_cancellable
+
+        result = generate_cancellable(
+            self._engine,
             messages,
             model=self._model,
             temperature=self._temperature,

@@ -291,3 +291,43 @@ def test_agent_chat_reports_fallback_model(engines):
     assert response.status_code == 200
     assert "fallback answer" in response.text
     assert '"model":"groq/model"' in response.text
+
+
+def test_late_provider_cannot_block_or_act_in_the_next_request(tmp_path):
+    from openjarvis.agents.native_openhands import NativeOpenHandsAgent
+    from openjarvis.core.config import JarvisConfig
+    from openjarvis.tools.item_store import ItemStore
+    from openjarvis.tools.item_tools import ItemStoreTool
+
+    release, started = threading.Event(), threading.Event()
+
+    class Primary(FakeEngine):
+        def generate(self, messages, **kwargs):
+            if messages[-1].text == "Slow request":
+                started.set()
+                release.wait(5)
+                return {"content": "", "tool_calls": [{"id": "late", "name": "item_store",
+                        "arguments": '{"action":"add","title":"Late"}'}]}
+            raise EngineConnectionError("offline")
+
+    router = MultiEngine([("one", Primary("primary")), ("two", FakeEngine("fallback"))],
+                         fallbacks=[("primary", "one"), ("fallback", "two")])
+    path = str(tmp_path / "items.db")
+    agent = NativeOpenHandsAgent(router, "primary", tools=[ItemStoreTool(path)])
+    config = JarvisConfig()
+    config.capture.enabled = config.reminders.enabled = config.agent.context_from_memory = False
+    config.server.agent_stream_timeout_seconds = 0.5
+    try:
+        with TestClient(create_app(router, "primary", agent=agent, config=config)) as client:
+            def send(text):
+                return client.post("/v1/chat/completions", json={"model": "primary", "stream": True,
+                    "messages": [{"role": "user", "content": text}]})
+
+            assert '"reason":"timeout"' in send("Slow request").text
+            assert started.is_set()
+            reply = send("Next request")
+            assert "fallback answer" in reply.text and '"model":"fallback"' in reply.text
+    finally:
+        release.set()
+    with ItemStore(path) as store:
+        assert not store.list_items()

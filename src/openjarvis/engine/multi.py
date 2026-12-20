@@ -39,6 +39,24 @@ def _can_retry(exc: Exception) -> bool:
     ) or type(exc).__name__ in ("APIConnectionError", "APITimeoutError")
 
 
+def fallback_router(engine: Any):
+    """Find a MultiEngine behind the standard engine wrappers."""
+    from openjarvis.security.guardrails import GuardrailsEngine
+    from openjarvis.telemetry.instrumented_engine import InstrumentedEngine
+
+    current = engine
+    while current is not None:
+        if isinstance(current, MultiEngine):
+            return current
+        if isinstance(current, InstrumentedEngine):
+            current = current._inner
+        elif isinstance(current, GuardrailsEngine):
+            current = current._engine
+        else:
+            break
+    return None
+
+
 class MultiEngine(InferenceEngine):
     """Wraps multiple engines and routes by model name.
 
@@ -73,6 +91,10 @@ class MultiEngine(InferenceEngine):
 
     def reset_active_model(self) -> None:
         self._active_model.set("")
+
+    def restore_active_model(self, context) -> None:
+        """Bring the provider choice back from a completed inference worker."""
+        self._active_model.set(context.get(self._active_model, ""))
 
     def _routes(self, model: str) -> list[tuple[str, InferenceEngine]]:
         """Resolve the requested model, then only explicitly configured fallbacks."""
