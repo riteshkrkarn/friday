@@ -803,41 +803,44 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
         and (not request_body.stream or bool(getattr(agent, "_tools", None)))
     )
     caller_supplied_system = any(m.role == "system" for m in request_body.messages)
+    from openjarvis.agents.context_sources import needs_memory
+
     personal = getattr(request.app.state, "personal_memory", None)
     personal_note = ""
     if (personal is not None and request_body.use_personal_memory and use_server_agent
             and not caller_supplied_system and request_body.messages
             and request_body.messages[-1].role == "user"):
-        from openjarvis.memory.capture import capture_turn, turn_scope
+        from openjarvis.memory.capture import capture_turn, remember, turn_scope
+        from openjarvis.memory.controls import record_use
+        from openjarvis.memory.recall import for_chat
 
         scope = turn_scope(personal, request_body)
         text = request_body.messages[-1].content or ""
-        from openjarvis.agents.context_sources import needs_memory
-        from openjarvis.memory.recall import for_chat
-
-        if scope and needs_memory(text):
+        capture_args = (personal, scope, text, request_body.conversation_id or "",
+                        request_body.request_id)
+        answer = await asyncio.to_thread(remember, *capture_args)
+        if not answer and scope and needs_memory(text):
             settings = request.app.state.config.memory
             evidence = await asyncio.to_thread(
                 for_chat, personal, text, scope, limit=settings.context_top_k,
                 budget=settings.context_max_tokens,
             )
-            if evidence.answer:
-                if request_body.stream:
-                    return _stream_unavailable_action(model, evidence.answer)
-                return ChatCompletionResponse(
-                    model=model, choices=[Choice(message=ChoiceMessage(role="assistant", content=evidence.answer))],
-                    usage=UsageInfo(),
-                )
-            from openjarvis.memory.controls import record_use
-
+            answer = evidence.answer
             if evidence.prompt and await asyncio.to_thread(
                 record_use, personal, evidence.records, scope, request_body.request_id,
                 request_body.conversation_id,
             ):
                 personal_note = evidence.prompt
+        if answer:
+            if request_body.stream:
+                return _stream_unavailable_action(model, answer)
+            return ChatCompletionResponse(
+                model=model,
+                choices=[Choice(message=ChoiceMessage(role="assistant", content=answer))],
+                usage=UsageInfo(),
+            )
         if scope and background_tasks is not None and personal.options()["capture"]:
-            background_tasks.add_task(capture_turn, personal, scope, request_body.messages[-1].content,
-                                      request_body.conversation_id or "", request_body.request_id)
+            background_tasks.add_task(capture_turn, *capture_args)
 
     if request_body.messages and request_body.messages[-1].role == "user":
         try:
@@ -852,7 +855,6 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
     # Inject memory context into messages before dispatching
     config = getattr(request.app.state, "config", None)
     memory_backend = getattr(request.app.state, "memory_backend", None)
-    from openjarvis.agents.context_sources import needs_memory
 
     select_sources = use_server_agent and not caller_supplied_system and not request_body.tools
     if (
