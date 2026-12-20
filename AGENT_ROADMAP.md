@@ -109,6 +109,8 @@ Phases IV and V share a [context and memory design](CONTEXT_AND_MEMORY.md). Buil
 
 The agent-backed chat stream has a configurable overall timeout. Retry can restore eligible web findings and historical item receipts, but it does not resume arbitrary integrations or preserve hidden reasoning. Either the application deadline, a provider limit, a tool or the network could contribute to a timeout; the cause of the user's reported request has not been established.
 
+Recent automated regression runs passed 168 cloud-provider and fallback tests and 98 API, clarification, retry and item-selection tests. These include mocked providers and isolated databases; they do not prove all live models, user phrasings or desktop builds behave reliably.
+
 **Completion check.** Test a follow-up after a link, a corrected instruction after compression and a mixed-success research request interrupted by a timeout. After restart, Friday should retain the objective and valid findings, resume unfinished work and avoid repeating uncertain writes.
 
 ## 5. Personal memory, retrieval and preference management — planned
