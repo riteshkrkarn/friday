@@ -52,3 +52,19 @@ def test_citations_are_rebuilt_from_original_page_and_bad_indexes_fail():
         research_lines(
             PLAN, replace(result, findings=(replace(finding, excerpt=-1),)), ledger
         )
+
+
+def test_comparison_orders_sources_and_keeps_conflicts_out_of_scheduling():
+    objective = replace(PLAN, urls=("https://a.com", "https://b.com", "https://c.com"))
+    pages = {
+        "1": "Deadline 2027-04-27.",
+        "2": "Due 2027-04-24.",
+        "3": "Deadline 2027-04-22. Deadline 2027-04-26.",
+    }
+    ledger = {key: Evidence(page=page) for key, page in pages.items()}
+    findings = tuple(Finding(key, 0, None, 0) for key in ledger)
+    lines, work = research_lines(objective, Research(findings, (), {}), ledger)
+    assert "Source 2 (2027-04-24) · Source 1 (2027-04-27)" in lines[-2]
+    assert "1 of the requested sources" in lines[-1]
+    assert work[2].due is None
+    assert "needs confirmation" in str(lines)

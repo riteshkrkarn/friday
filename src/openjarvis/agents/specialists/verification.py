@@ -8,7 +8,7 @@ from datetime import timedelta
 from urllib.parse import urlsplit
 
 from .planning import Proposal, Review
-from .research import Research, deadline_date, passages
+from .research import Research, passages, supported_deadline
 from .routing import Objective
 from .sources import Evidence, Record
 
@@ -77,6 +77,7 @@ def research_lines(plan: Objective, report: Research, ledger: dict[str, Evidence
         raise ValueError("Page coverage mismatch")
     lines = []
     candidates = []
+    deadlines = []
     for result in report.findings:
         key = result.source
         lines_for_page = passages(ledger[key].page)
@@ -96,15 +97,30 @@ def research_lines(plan: Objective, report: Research, ledger: dict[str, Evidence
                 raise ValueError("Invalid citation")
             quote = lines_for_page[number]
             if label == "Deadline":
-                due = deadline_date(quote)
+                due = supported_deadline(lines_for_page, number)
             if number not in seen:
                 lines.append(f"- {label} · {literal(quote)}")
                 seen.add(number)
+        if due is not None:
+            deadlines.append((due, key))
+        elif result.deadline is not None:
+            lines.append("- The deadline needs confirmation before planning.")
         if due is not None and due < plan.day:
             lines.append("- This date has passed. Check for an extension.")
         else:
             candidates.append(
                 Record(f"source-{key}", f"Review source {key}", "source", "open", due)
+            )
+    if len(plan.urls) > 1:
+        missing = len(plan.urls) - len(deadlines)
+        if deadlines:
+            ordered = sorted(deadlines)
+            dates = " · ".join(f"Source {key} ({due})" for due, key in ordered)
+            lines.append(f"**Reported deadlines, earliest first**\n{dates}")
+        if missing:
+            lines.append(
+                f"No single verifiable ISO deadline for {missing} "
+                "of the requested sources."
             )
     return lines, tuple(candidates)
 

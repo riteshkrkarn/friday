@@ -65,6 +65,16 @@ def deadline_date(line: str) -> date | None:
         return None
 
 
+def supported_deadline(lines: tuple[str, ...], index: int | None) -> date | None:
+    """Only use a consistent date from the quoted deadline passages."""
+    if index is None:
+        return None
+    deadlines = {deadline_date(s) for s in lines if _DEADLINE.search(s)}
+    if len(deadlines) != 1:
+        return None
+    return deadline_date(lines[index])
+
+
 def _select(pages, generate):
     response = generate(
         [
