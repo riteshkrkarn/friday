@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from openjarvis.agents.specialists.connected_intent import candidate
 from openjarvis.connectors import chat_sources
 from openjarvis.core.events import EventType
+from openjarvis.tools.connected_search import lookup_fallback
 from tests.server.test_phase6_reports import ask
 from tests.server.test_phase13_sources import (
     active,
@@ -78,3 +79,43 @@ def test_study_results_stay_out_of_automatic_records(request, stream):
         response = ask(client, "Where was I in my exercises?", stream)
         assert STUDY["title"] in response.text
         assert not events
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize(
+    "question,date,other",
+    [
+        (
+            "What's the submission date in my conference email?",
+            "2027-06-12",
+            "2027-06-09",
+        ),
+        ("Which deadline is in our conference notes?", "2027-06-09", "2027-06-12"),
+    ],
+)
+def test_skipped_lookup_requires_evidence(request, stream, question, date, other):
+    app, engine = request.getfixturevalue("app_pair")
+    active()
+    index("gmail")
+    index("notion")
+    engine.generate.return_value = {"content": "An unverified answer"}
+    with TestClient(app) as client:
+        result = ask(client, question, stream)
+        assert date in result.text and other not in result.text
+        assert "unverified answer" not in result.text
+        assert engine.generate.call_count == 1
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What should I write in my seminar email?",
+        "Who might be mentioned in our conference notes?",
+        "Write an invitation based on my event email.",
+        "What if I saved that in my conference notes?",
+        "What's in my notes?",
+        "Don't look in my conference email.",
+    ],
+)
+def test_no_speculative_reads(question):
+    assert lookup_fallback(question) is None

@@ -110,6 +110,42 @@ def scoped_call(question, call):
     )
 
 
+def lookup_fallback(question):
+    """Recover a direct factual question about a specific, user-named record.
+
+    A model can skip a tool and answer without evidence. Only infer the topic
+    from an explicit possessive reference. Never invent a source or search all.
+    """
+    scope = source_scope(question)
+    if scope not in SOURCE_PATTERNS or len(question) > 300:
+        return None
+    if not re.match(
+        r"^(?:who|what|which|when|where|how many|how much)\b", question, re.I
+    ):
+        return None
+    if re.search(
+        r"\b(?:if|would|could|should|might|can|write|draft|send|change|example|"
+        r"pretend|imagine|without|never|not|no|avoid|skip|ignore|instead|don't)\b"
+        r"|[\"“”<>\n:;!]|[.?](?!$)",
+        question,
+        re.I,
+    ):
+        return None
+    reference = re.search(
+        r"\b(?:in|from|according to) (?:my|our) ([\w'-]+(?: [\w'-]+){0,3}) "
+        r"(" + SOURCE_PATTERNS[scope].pattern + r")[.?]?$",
+        question,
+        re.I,
+    )
+    if not reference:
+        return None
+    return ToolCall(
+        id="verify_source",
+        name="connected_search",
+        arguments=json.dumps({"source": scope, "query": reference[1]}),
+    )
+
+
 def comparison_fallback(question):
     """Recover an explicit comparison if the model skipped both sources."""
     if source_scope(question) != "both" or not re.search(

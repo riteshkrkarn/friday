@@ -1219,9 +1219,13 @@ class NativeOpenHandsAgent(ToolUsingAgent):
 
             # No code or tool call -- this is the final answer
             if "connected_search" in offered and not all_tool_results:
-                from openjarvis.tools.connected_search import comparison_fallback
+                from openjarvis.tools.connected_search import comparison_fallback, lookup_fallback
 
                 fallback = comparison_fallback(input)
+                if (not fallback and context and context.metadata.get("direct_lookup_allowed")
+                        and not any(m.role == Role.USER for m in context.conversation.messages)
+                        and self._can_direct_lookup() and not load_system_prompt_override("native_openhands")):
+                    fallback = lookup_fallback(input)
                 if fallback:
                     return self._connected_answer(
                         input, [fallback], offered, turns, total_usage,
