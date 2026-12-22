@@ -175,6 +175,26 @@ npm test -- src/pages/SkillsPage.test.tsx src/components/Chat/InputArea.retry.te
 
 The optional [live model checks](tests/server/test_phase14_live_cloud.py) use the Phase IX environment settings and at most three requests per provider. They test selection and use of a synthetic photography guide plus an unrelated geography question. The separate legacy `tests/skills/test_integration_live.py` requires Ollama with `qwen3.5:4b` and sample skills in the home directory.
 
+## Phase XV tool execution
+
+The [Chat checks](tests/server/test_phase15_integrations.py) use fake dashboard and public responses plus the actual LearnHarness export handler on a synthetic host. The [worker checks](tests/server/test_phase15_worker.py) run the real worker entry point over subprocess pipes against stand-in CLI and MCP packages. They need Node and Python. They do not require Docker, accounts or external services.
+
+```powershell
+uv run --extra dev --extra server pytest -q tests/server/test_phase15_integrations.py tests/server/test_phase15_worker.py tests/server/test_phase14_skills.py tests/server/test_phase12_catalog.py
+cd frontend
+npm test -- src/pages/SkillsPage.test.tsx src/components/Chat/InputArea.retry.test.tsx
+```
+
+The optional [provider test](tests/server/test_phase15_live_cloud.py) uses the Phase IX opt-in settings and up to four synthetic requests per provider. It measures the first choice and strict argument validation independently of Friday's URL routing. No tools execute.
+
+With explicit permission to run Docker and the applications, use [the setup instructions](README.md#run-reviewed-tools-in-chat) in an isolated test profile.
+
+1. Start with each read off. Check that a missing image, stale dashboard or malformed export leaves that read unavailable. Verify that a guide alone never enables a tool.
+2. Use a test Sellbird dashboard with known pending counts. Verify the four totals against the dashboard and confirm that no messages, navigation passes or approvals are created. Restart the dashboard and verify that Friday requests reconnection.
+3. Read a public GitHub issue and a captioned video by URL. Check each source link, an unavailable caption track and a request that explicitly forbids opening a link. Confirm that no video audio is fetched and no credential follows a redirect.
+4. Export two LearnHarness sessions, one with an open exercise. Leave one other session unselected. Check that only selected summaries appear, the unfinished exercise takes priority and the transcript remains outside Friday.
+5. Revoke access during a read and restart the server. Check the tool list and confirm that expired answers and action requests embedded in excerpts cannot authorize a subsequent call.
+
 ## 1. Start Friday
 
 1. Open a **new PowerShell window**. A new window picks up the Rust installation.

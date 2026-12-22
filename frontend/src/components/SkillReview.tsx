@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import { Check, ChevronRight, GitCommitHorizontal } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 
@@ -22,6 +23,8 @@ type Candidate = {
 };
 
 export type Preview = {
+  integrations?: string[];
+  execution_status?: 'setup_required' | 'ready' | 'adapter_needed' | 'unsupported';
   preview_id: string;
   repo: string;
   description: string;
@@ -149,6 +152,15 @@ export function SkillReview({ preview, onInstall }: { preview: Preview; onInstal
         </span>
       </div>
       {onInstall && preview.description && <p className="mt-1">{preview.description}</p>}
+      {preview.integrations?.length ? (
+        <p className="mt-2"><Link className="tn-link" to={'/skills#connect-' + preview.integrations[0]}>
+          {preview.execution_status === 'ready' ? 'Manage tool access in Skills' : 'Set up tools in Skills'}
+        </Link> · Tool access is separate from guide approval.</p>
+      ) : preview.execution_status && (
+        <p className="mt-2">{preview.execution_status === 'unsupported'
+          ? 'This repository has no supported tool interface.'
+          : 'Running this project needs a reviewed adapter. You can still use supported guides below.'}</p>
+      )}
       <p className="my-3 text-[var(--color-text-secondary)]">
         Review each document before enabling it. Guides can shape answers. Friday skips repository
         scripts, packages and account connections. Some requirements may be missing.

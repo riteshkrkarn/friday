@@ -44,7 +44,11 @@ Friday should move the proposal to tomorrow, flag anything due sooner and leave 
 
   In [synthetic live checks](tests/server/test_phase14_live_cloud.py), NIM and Groq both selected the photography guide by meaning and skipped it for an unrelated question. One of the two answers matched the expected equipment wording. The other response was truncated in the test output. A subsequent prompt clarification and punctuation handling change were tested offline only.
 
-- [ ] **XV. Test each integration path.** Classify each capability as ready, setup required, adapter needed or unsupported. Run approved code in isolated processes with explicit file, network and credential grants. Test undeclared nested calls and failed setup. Keep unverified capabilities disabled.
+- [x] **XV. Add reviewed execution paths.** [Skills](frontend/src/components/SkillConnections.tsx) has separate session grants for four read operations. [Native Chat](src/openjarvis/skills/integrations.py) offers only verified bindings. The [Docker worker](deploy/skill-runtime/worker.py) runs offline with inputs supplied by Friday. LearnHarness has a [companion export](src/openjarvis/skills/learnharness). Other repositories show when they need an adapter or have no usable interface. [Setup](README.md#run-reviewed-tools-in-chat) covers the scope and limitations.
+
+  [Offline tests](tests/server/test_phase15_integrations.py) and [worker fixtures](tests/server/test_phase15_worker.py) passed. Both providers selected the intended operation in four synthetic cases. Groq passed four strict call checks. NIM passed two and added an undeclared query to both public reads. Friday binds these links directly from the user message. The later description clarification was tested offline only.
+
+- [ ] **XV live verification.** Run [the application checks](test.md#phase-xv-tool-execution) with the real container and trusted test accounts. Docker remained stopped for this implementation. No real application data was read.
 
 - [ ] **XVI. Connect the steps.** Try “Compare Gmail and Notion, plan around my available time and draft a reply.” Show sources, resolve conflicts and draft locally. Preview the exact destination and change before any external write. Recheck permissions at execution. Verify cancellation, expired access, partial failure and retries without duplicate writes or sends.
 

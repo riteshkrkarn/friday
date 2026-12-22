@@ -628,6 +628,11 @@ def _verified_agent_content(result, input_text: str = "", *, intent=None, unreso
         return _exact_history_value(result, input_text) or result.content
 
     names = sorted({item.tool_name or "unknown tool" for item in failures})
+    from openjarvis.skills.integrations import ReadFailure
+
+    if (not unresolved and len(result.tool_results) == 1 and failures
+            and type(failures[0]) is ReadFailure):
+        return failures[0].content
     successful = sum(1 for item in result.tool_results if item.success)
     if not successful and all(t.metadata.get("tool_unavailable") for t in failures):
         return (
@@ -823,10 +828,10 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
             previous.content = "I searched connected sources. Recheck for follow-ups."
         if (previous.role == "assistant" and isinstance(previous.content, str)
                 and previous.content.lstrip().startswith(
-                    ("**GitHub skill**", "**GitHub preview**")
+                    ("**GitHub skill**", "**GitHub preview**", "**Tool result**")
                 )):
             previous.content = (
-                "I reviewed a GitHub skill. Check enabled tools for follow-ups."
+                "I used a skill. Check enabled tools for follow-ups."
             )
     engine = request.app.state.engine
     agent = getattr(request.app.state, "agent", None)

@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 from openjarvis.security.file_utils import secure_write_json
+from openjarvis.skills.integrations import Integrations, application
 from openjarvis.skills.repository import RepositorySkill, inspect_file
 from openjarvis.skills.sources.github import GitHubResolver
 from openjarvis.skills.sources.public_github import ReviewError, Snapshot, parse_url
@@ -73,6 +74,7 @@ def _restore(document):
 class RepositorySkills:
     def __init__(self, agent, directory):
         self.agent = agent
+        self.integrations = Integrations(agent)
         self.file = Path(directory).expanduser() / ".github-chat.json"
         self.records = {}
         self.reviews = {}
@@ -217,8 +219,19 @@ class RepositorySkills:
                         )
                     else:
                         row["diff"] = "Large change. Check the full proposed document."
+            actions = application(source.repo)
             view = dict(
                 preview_id=token,
+                integrations=actions,
+                execution_status=(
+                    "ready"
+                    if actions and all(self.integrations.ready(k) for k in actions)
+                    else "setup_required"
+                    if actions
+                    else "adapter_needed"
+                    if source.paths
+                    else "unsupported"
+                ),
                 repo=source.repo,
                 commit=source.commit,
                 license=source.license,

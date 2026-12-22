@@ -239,7 +239,9 @@ export function InputArea() {
     const currentMessages = useAppStore.getState().messages;
     const apiMessages = retry?.messages ?? currentMessages.map((m) => ({
       role: m.role,
-      content: m.role === 'assistant' && m.content.trimStart().startsWith('**Connected sources**')
+      content: m.role === 'assistant' && m.content.trimStart().startsWith('**Tool result**')
+        ? 'I used a connected tool. Recheck access for follow-ups.'
+        : m.role === 'assistant' && m.content.trimStart().startsWith('**Connected sources**')
         ? 'I searched connected sources. Recheck them for follow-ups.'
         : m.content,
       timestamp_ms: m.timestamp,

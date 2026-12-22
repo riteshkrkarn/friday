@@ -2,12 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { GitBranch, ArrowUpRight } from 'lucide-react';
 import { PageHeader, SectionHeading } from '../components/transit';
 import { SkillReview, skillsRequest, type Preview } from '../components/SkillReview';
+import { SkillConnections, type Connection } from '../components/SkillConnections';
 
 type Installed = {
   id: string; repo: string; url: string; name: string; link: string; cue: string;
   commit: string; previous?: string; enabled: boolean; ready: boolean;
 };
-type Library = { available: boolean; skills: Installed[] };
+type Library = { available: boolean; skills: Installed[]; integrations?: Connection[] };
 
 export function SkillsPage() {
   const [library, setLibrary] = useState<Library>();
@@ -84,6 +85,7 @@ export function SkillsPage() {
               : 'Paste a public repository or folder here or directly in Chat. You approve each installation.'}
           </p>
           {review && <SkillReview key={review.preview_id} preview={review} onInstall={refresh} />}
+          <SkillConnections items={library?.integrations ?? []} refresh={refresh} />
           <SectionHeading as="h2" className="mt-10">Installed from GitHub</SectionHeading>
           {error && <p className="my-3 text-sm" role="alert">{error}</p>}
           {notice && <p className="my-3 text-sm" role="status">{notice}</p>}

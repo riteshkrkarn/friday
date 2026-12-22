@@ -145,6 +145,7 @@ class Capability:
 
 def read_only_tool(tool):
     """Only reviewed implementations can qualify for read-only retries."""
+    from openjarvis.skills.integrations import IntegrationTool
     from openjarvis.tools.calculator import CalculatorTool
     from openjarvis.tools.file_read import FileReadTool
     from openjarvis.tools.think import ThinkTool
@@ -158,7 +159,9 @@ def read_only_tool(tool):
         from openjarvis.agents.native_openhands import _ConversationHistoryTool
 
         return type(tool) is _ConversationHistoryTool
-    return type(tool) in (ThinkTool, CalculatorTool, FileReadTool, WebSearchTool)
+    return type(tool) in (
+        ThinkTool, CalculatorTool, FileReadTool, WebSearchTool, IntegrationTool,
+    )
 
 
 def _terms(text):
@@ -234,7 +237,9 @@ class ToolCatalog:
 
     def allows_nested(self, call, tool):
         """A second executor must have the same live binding and independent grants."""
-        if tool is None or not self.bound(call.name, tool):
+        if tool is None or getattr(tool, "direct_chat_only", False) is True:
+            return False
+        if not self.bound(call.name, tool):
             return False
         try:
             entry = self._describe(call.name, tool, session=True)

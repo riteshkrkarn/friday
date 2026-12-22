@@ -152,6 +152,31 @@ Friday reads `SKILL.md`, Markdown playbooks directly inside `skills/`, and simpl
 
 Repository scripts, CLI programs, packages, plugins, credentials and MCP servers stay outside this installer. A guide about an external app cannot connect to that app. Requirement detection is best effort. Public GitHub limits apply, including up to 40 documents per preview, 96 KiB per document and 768 KiB total in Friday. Installations are local to the server profile in `.github-chat.json` under the configured skills directory. The native Chat agent and `skills.enabled` must be active.
 
+### Run reviewed tools in Chat
+
+Open **Skills → Tools in Chat**, expand one operation and review its access. Choose **Test and enable**. Each operation stays off until its check succeeds. Access lasts until you disconnect it or restart the Friday server. Grant access only on a trusted, single-user server. Anyone allowed to use that server's Chat can use its enabled operations. The connections share no grants with downloaded guides.
+
+| Operation | Example request | Data and limits |
+| --- | --- | --- |
+| [Sellbird](https://github.com/ethanplusai/sellbird/blob/main/docs/agent-app.md) review queue | “Which leads and outreach drafts are waiting for me?” | Friday checks the local dashboard instance and uses the agent token for five read-only requests. Its offline MCP worker runs `show_needs_you` on redacted queue entries. Chat shows counts. Review, approval and sending stay in Sellbird. |
+| [Agent Reach](https://github.com/Panniantong/agent-reach) GitHub | “What fix is proposed in https://github.com/owner/repo/issues/12?” | One public repository with README or one issue or pull request with up to 50 comments. A bare repository link still opens the installation preview. |
+| Agent Reach YouTube | “Summarize the captions for this video” followed by a public link | One public player page and a matching timed-text track. English is preferred. Private, blocked or unavailable tracks can fail. Friday never downloads audio or uses transcription credits. |
+| [LearnHarness](https://github.com/amosblomqvist/learnharness/blob/main/docs/plugin-authoring.md) study recommendation | “What should I practice next?” | A user-selected snapshot of up to 30 session summaries. Friday prioritizes unfinished work and then the oldest activity. Re-export to refresh. |
+
+**Sellbird and Agent Reach.** Start Docker with Linux containers on the Friday server. From a trusted checkout, review the [build recipe](deploy/skill-runtime/Dockerfile) and [worker](deploy/skill-runtime/worker.py), then run the following once. The build downloads the two fixed, checksum-checked source archives, a Python base image and their dependencies. Build only from the supplied context. Dependency versions may change when rebuilding.
+
+```sh
+docker build -t friday-skills:v1 deploy/skill-runtime
+```
+
+Use a trusted local Docker daemon and image. Friday resolves this local tag to an image ID during setup and uses that ID until disconnected. It targets the default Windows Docker pipe or Linux socket. Each call starts a non-root, read-only container with a temporary scratch directory, CPU, memory, output and time limits, no host mounts and no direct network. Friday performs the approved reads outside the container. The Agent Reach CLI uses those cached responses. Public excerpts of up to 12,000 characters can go to the selected Chat model for a separate summary without tools.
+
+For Sellbird, run the local dashboard and select the absolute path to its data folder on the server. The folder must already contain `dashboard.json` and `agent-token`. Never paste a token into Chat. Friday verifies the dashboard identity before sending the token to loopback. Reconnect after the dashboard restarts. Setup checks read the queue. Counts and study recommendations are formatted locally. Your question still goes to the Chat model for tool selection. Previous replies remain visible in Chat.
+
+**LearnHarness.** Download the companion under Skills. Extract `friday-export/dist/` under `<learning data>/plugins/` in LearnHarness 0.9.3 or later. Review the [companion source](src/openjarvis/skills/learnharness) before enabling this trusted local plugin. Use **Export for Friday** in LearnHarness, choose sessions and download the JSON. Select that file in Skills and review the titles before enabling access. The companion uses read-only `ctx.learning.listSessions()`. It exports titles, last activity, session type and unfinished-work indicators. Friday stores the selected summaries in memory for this server session. This path does not require Docker.
+
+New GitHub repositories can still provide guides. Running arbitrary scripts, shell commands or MCP methods requires a separately reviewed adapter. See [integration verification](test.md#phase-xv-tool-execution) for offline coverage and live setup checks.
+
 ### How a chat request runs
 
 1. **Build context.** The [chat route](src/openjarvis/server/routes.py) reads the supplied messages and adds Friday's [runtime capabilities](src/openjarvis/server/capabilities.py). The [working context](src/openjarvis/agents/working_context.py) tracks the goal, constraints, corrections, candidate item IDs and last question. Under prompt pressure, the agent can shorten older turns and retrieve excerpts from the originals.

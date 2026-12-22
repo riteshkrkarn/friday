@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { apiFetch } from '../lib/api';
 import { ChatSkillPreview } from '../components/SkillReview';
 import { SkillsPage } from './SkillsPage';
+import { parseStudyFile } from '../components/SkillConnections';
 
 vi.mock('../lib/api', () => ({ apiFetch: vi.fn() }));
 
@@ -17,6 +18,14 @@ const item = {
   credentials: ['DEMO_KEY'], permissions: ['Chat'], dependencies: [], requested: ['Shell'],
 };
 const preview = { preview_id: token, repo: 'example/film', commit, notices: [], items: [item] };
+
+it('projects only session summaries and refuses non-export files', () => {
+  const session = { title: 'Graphs', kind: 'practice', pending: 'exercise', updated_at: '2026-11-10T00:00:00Z' };
+  expect(parseStudyFile(JSON.stringify({
+    format: 'friday-study-v1', sessions: [{ ...session, transcript: 'secret', token: 'hidden' }],
+  }))).toEqual([session]);
+  expect(() => parseStudyFile('{"sessions":[]}')).toThrow();
+});
 const fetch = vi.mocked(apiFetch);
 const respond = (value: unknown, status = 200) =>
   fetch.mockResolvedValueOnce(new Response(JSON.stringify(value), { status }));
@@ -89,5 +98,37 @@ it('shows the update diff and confirms removal before deleting', async () => {
     expect(fetch.mock.calls[2][0]).toBe('/v1/skills/a1?commit=' + commit);
     expect(fetch.mock.calls[2][1]?.method).toBe('DELETE');
     expect(container.textContent).not.toContain('Film guide');
+  } finally { await cleanup(); }
+});
+
+it('requires explicit tool permissions, explains failed checks and revokes access', async () => {
+  const entry = { id: 'public_repository', title: 'Agent Reach · GitHub', status: 'setup_required',
+    grants: ['api.github.com', 'isolated CLI'], purpose: 'Public issue read' };
+  const library = { available: true, skills: [], integrations: [entry] };
+  respond(library);
+  const { container, click, cleanup } = await mount(<SkillsPage />);
+  try {
+    const toggle = () => container.querySelector<HTMLInputElement>('input[type=checkbox]')!;
+    const enable = () => [...container.querySelectorAll('button')].find(b => b.textContent === 'Test and enable')!;
+    expect(enable().disabled).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await act(async () => toggle().click());
+    respond({ detail: 'Start Docker' }, 400);
+    respond(library);
+    await click('Test and enable');
+    expect(container.textContent).toContain('Start Docker');
+    expect(container.textContent).not.toContain('Ready in Chat');
+    respond({});
+    respond({ ...library, integrations: [{ ...entry, status: 'ready' }] });
+    await click('Test and enable');
+    expect(JSON.parse(fetch.mock.calls[3][1]?.body as string)).toMatchObject({
+      approved: true, grants: entry.grants,
+    });
+    expect(container.textContent).toContain('Ready in Chat');
+    respond({});
+    respond(library);
+    await click('Disconnect');
+    expect(JSON.parse(fetch.mock.calls[5][1]?.body as string)).toEqual({ approved: false, grants: [] });
+    expect(enable().disabled).toBe(true);
   } finally { await cleanup(); }
 });

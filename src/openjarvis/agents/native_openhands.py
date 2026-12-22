@@ -693,6 +693,19 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         )
 
         messages = self._build_messages(input, context, system_prompt=system_prompt)
+        # Prefer an explicitly granted reader for a single matching URL before
+        # the generic web prefetch. Never accept a model-supplied destination.
+        from openjarvis.skills.integrations import IntegrationTool, selected_link
+
+        selected = selected_link(input)
+        if selected and type(available.get(selected[0])) is IntegrationTool:
+            # Match the invocation to this exact request, even after truncation.
+            self._executor._session_user_text = input
+            call = ToolCall(id="public_read", name=selected[0], arguments="{}")
+            return self._repository_answer(
+                input, [call], {e.spec.name: e for e in entries}, 1,
+                dict(prompt_tokens=0, completion_tokens=0, total_tokens=0), [],
+            )
         from openjarvis.tools.item_tools import ItemStoreTool
 
         has_items = type(available.get("item_store")) is ItemStoreTool
@@ -1220,13 +1233,20 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         return result
 
     def _repository_answer(self, question, calls, offered, turns, usage, prior):
+        from openjarvis.skills.integrations import IntegrationTool
         from openjarvis.skills.repository import RepositorySkill
 
         for call in calls:
             entry = offered.get(call.name)
-            if entry and type(entry.tool) is RepositorySkill:
+            if entry and type(entry.tool) in (RepositorySkill, IntegrationTool):
                 # A skill gets a terminal answer. Never dispatch sibling actions or
                 # return its instructions to a model with access to other tools.
+                if type(entry.tool) is IntegrationTool and prior:
+                    self._emit_turn_end(turns=turns)
+                    return AgentResult(
+                        content="Ask for this connected read in a separate message.",
+                        tool_results=prior, turns=turns, metadata=usage,
+                    )
                 result = self._executor.execute(call, offered=offered)
                 content = entry.tool.answer(self, question, result, usage)
                 self._emit_turn_end(turns=turns)

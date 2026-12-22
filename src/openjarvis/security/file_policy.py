@@ -60,7 +60,7 @@ def is_sensitive_file(path: Union[str, Path]) -> bool:
     for candidate in _paths_for_policy(Path(path)):
         # Only explicit GitHub review and lifecycle actions may modify approvals.
         alias = candidate.name.lower().partition(":")[0].rstrip(" .")
-        if alias == ".github-chat.json":
+        if alias in {".github-chat.json", "dashboard-token", "agent-token"}:
             return True
         if check(str(candidate)):
             return True

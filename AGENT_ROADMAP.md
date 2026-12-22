@@ -238,6 +238,10 @@ The [catalog](src/openjarvis/tools/catalog.py) supplies Chat, function schemas a
 
 The [review screen](frontend/src/components/SkillReview.tsx) presents a pinned document and its detected requirements. An [approved skill](src/openjarvis/skills/repository.py) joins the live catalog and can be selected by purpose. The [local library](src/openjarvis/server/repository_skills.py) retains one previous revision. [Verification](test.md#phase-xiv-github-skills) covers the review lifecycle, a new domain, safe arithmetic and isolated guide responses. External applications and executable adapters remain in Phase XV.
 
+## 15. Reviewed tool execution in Chat
+
+[Skills](frontend/src/components/SkillConnections.tsx) grants four independent reads for one server session. [Source checks](src/openjarvis/skills/approved_sources.py) bind public links to the current question and verify the Sellbird dashboard before using its agent token. The [isolated worker](deploy/skill-runtime/worker.py) uses offline inputs. The [LearnHarness companion](src/openjarvis/skills/learnharness) exports selected summaries. [Tests](test.md#phase-xv-tool-execution) cover revocation, denied nested calls, failed checks, cancellation, bounded protocol responses and Chat answers. Real upstream execution still needs verification with Docker and the installed apps.
+
 ## Working practice
 
 Implement one focused change at a time, run checks appropriate to that change, and commit it separately so it can be reviewed or reverted. Update this document as acceptance criteria are completed or the roadmap changes. Cloud-model and desktop smoke tests remain distinct from mocked tests.
