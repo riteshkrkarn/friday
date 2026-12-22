@@ -380,3 +380,12 @@ def test_model_invocation_cannot_reenable_disabled_skill(setup):
         assert not any(r.success for r in response.tool_results)
         assert "light-table" not in str(engine.generate.call_args_list)
         assert tool not in offered(client)
+
+
+def test_live_check_handles_typographic_hyphens_and_rejects_generic_advice():
+    from tests.server.test_phase14_live_cloud import mentions_light_table
+
+    for term in ("light table", "light-table", "light‑table", "Light–Table"):
+        assert mentions_light_table(f"Start with a **{term}** check.")
+    assert not mentions_light_table("Inspect exposure and the lighting.")
+    assert not mentions_light_table("Inspect the highlight table.")

@@ -42,6 +42,8 @@ Friday should move the proposal to tomorrow, flag anything due sooner and leave 
 
   A temporary profile loaded and restored 17 Sellbird playbooks, one Agent Reach guide and two LearnHarness guides. Their application integrations still need Phase XV.
 
+  In [synthetic live checks](tests/server/test_phase14_live_cloud.py), NIM and Groq both selected the photography guide by meaning and skipped it for an unrelated question. One of the two answers matched the expected equipment wording. The other response was truncated in the test output. A subsequent prompt clarification and punctuation handling change were tested offline only.
+
 - [ ] **XV. Test each integration path.** Classify each capability as ready, setup required, adapter needed or unsupported. Run approved code in isolated processes with explicit file, network and credential grants. Test undeclared nested calls and failed setup. Keep unverified capabilities disabled.
 
 - [ ] **XVI. Connect the steps.** Try “Compare Gmail and Notion, plan around my available time and draft a reply.” Show sources, resolve conflicts and draft locally. Preview the exact destination and change before any external write. Recheck permissions at execution. Verify cancellation, expired access, partial failure and retries without duplicate writes or sends.

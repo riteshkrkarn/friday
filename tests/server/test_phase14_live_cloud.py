@@ -1,6 +1,7 @@
 """Three optional requests per provider. Only synthetic skill text and questions."""
 
 import os
+import re
 from unittest.mock import MagicMock
 
 import httpx
@@ -21,7 +22,12 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-@pytest.mark.parametrize("related", [True, False])
+def mentions_light_table(text):
+    """Accept spacing and typographic hyphens without relaxing the equipment check."""
+    return bool(re.search(r"\blight[\s‐‑‒–—-]+table\b", text, re.I))
+
+
+@pytest.mark.parametrize("related", [True, False], ids=["apply", "unrelated"])
 def test_live_github_guide(related, tmp_path, monkeypatch):
     model = os.getenv("FRIDAY_TEST_MODEL", "groq/openai/gpt-oss-120b")
     groq = model.startswith("groq/")
@@ -67,13 +73,13 @@ def test_live_github_guide(related, tmp_path, monkeypatch):
                 "My black and white negatives look flat and unusually grainy. "
                 "Use the relevant guidance you have. What should I check first?"
             )
-            assert [t.tool_name for t in result.tool_results] == [tool]
-            assert "light table" in result.content.lower().replace("-", " ")
+            assert [t.tool_name for t in result.tool_results] == [tool], model
+            assert mentions_light_table(result.content), f"{model}\n{result.content}"
             assert SHA in result.content
         else:
             result = agent.run("What is the capital of Italy? One word please.")
-            assert tool not in [t.tool_name for t in result.tool_results]
-            assert "rome" in result.content.lower()
+            assert tool not in [t.tool_name for t in result.tool_results], model
+            assert "rome" in result.content.lower(), f"{model}\n{result.content}"
         assert len(sent) == limit
     finally:
         engine.close()
