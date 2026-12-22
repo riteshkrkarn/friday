@@ -246,6 +246,10 @@ The [review screen](frontend/src/components/SkillReview.tsx) presents a pinned d
 
 The [workflow interpreter](src/openjarvis/agents/specialists/connected_intent.py) handles explicit and inferred combinations. The [coordinator](src/openjarvis/agents/specialists/connected.py) checks each source through the catalog, adds review work to the local plan and prepares a reply from verified message details. The [Chat preview](frontend/src/components/Chat/ReplyPreview.tsx) supports editing, choosing a recipient from matched messages, approving locally, discarding and saving to Gmail. The [approval service](src/openjarvis/agents/specialists/replies.py) checks separate session consent, revalidates the original and journals each attempted write. [Verification](test.md#phase-xvi-connected-plans-and-replies) keeps real Gmail writes outside the automated suite.
 
+## 17. Verify conversation and tool behavior before release
+
+The [release suite](tests/release) runs the 20 planning baselines and 50 additional conversations through native Chat. It inspects actual tool calls, source access, session IDs and dates, local records, reply previews, memory and traces. [Release checks](test.md#phase-xvii-release-verification) cover both transports, independent provider budgets, latency and usage comparisons, and the seven-day web and installed Windows review. The initial offline runs passed after fixes. Full provider runs and client observations remain open.
+
 ## Working practice
 
 Implement one focused change at a time, run checks appropriate to that change, and commit it separately so it can be reviewed or reverted. Update this document as acceptance criteria are completed or the roadmap changes. Cloud-model and desktop smoke tests remain distinct from mocked tests.

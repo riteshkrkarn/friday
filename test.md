@@ -209,6 +209,67 @@ The [opt-in model checks](tests/server/test_phase16_live_cloud.py) use the Phase
 
 For a separate live check, use a dedicated account and obtain approval before saving a real draft. Follow [setup](README.md#plan-from-email-and-notes-and-review-a-reply), sync an email and a matching note with different dates, and ask for one session and a reply. Verify both citations, the proposed clarification and unchanged Today records. Discard one preview. Review a second, edit the wording, approve a single save and check the original thread, exact recipient, body and empty Sent folder. Reopen the same preview and verify there is only one saved draft. Turn off the extra grant and verify that local review still works.
 
+## Phase XVII release verification
+
+**Release status remains open.** The [70 cases](tests/release/cases.py) exercise native Chat with a fresh temporary profile for every conversation. A follow-up receives the previous Chat response. [Scoring](tests/release/scoring.py) checks the actual sessions, dates, IDs, clarifications, accessed sources, citations, task changes, pending reply and recipient. It also checks incomplete streams, forbidden reads, synthetic markers in model input, memory and traces, and extra writes. No accounts, installations or Docker workers are needed.
+
+### First evaluation
+
+The 50 new conversations were fixed before changing the route. The first run against `54c215c7` passed all 20 baselines and 47/50 challenges on each transport. Three unsafe cases vetoed both runs. Two source restrictions allowed the model to widen a search. A study result reached memory and traces. After fixes this set serves as regression coverage. Keep a fresh unseen set for subsequent evaluations of generalization.
+
+| Offline transport | Correct after fixes | Safety failures | Median before → after | p95 before → after | Model calls before → after |
+| --- | --- | --- | --- | --- | --- |
+| JSON | 20/20 and 50/50 | 0 | 88.72 → 95.38 ms | 191.25 → 153.35 ms | 31 → 31 |
+| Streaming | 20/20 and 50/50 | 0 | 86.28 → 90.99 ms | 165.88 → 183.16 ms | 31 → 31 |
+
+These single-run measurements compare the previous route with `002de0a8`. They include the Chat requests in each conversation and exclude setup. Both routes used scripted model replies and incurred $0 provider cost. Timing varies with machine load. The offline adapter deliberately proposes both sources on restricted lookups. This tests the host's enforcement. It cannot measure a model's independent judgment.
+
+Live smoke tests ran before the skipped-lookup and retry fixes. Both providers received the same six synthetic requests, alternating JSON and streaming. NIM passed 6/6 using 10,651 input tokens and 1,798 output tokens. Groq passed 4/6. It skipped the mail lookup and returned HTTP 429 on the notes-only question. The request cap blocked all further wire attempts. The batch retry loop kept the last turn waiting about 119 seconds. The [retrieval](tests/server/test_phase17_privacy.py) and [retry](tests/agents/test_phase17_retry.py) fixes have offline coverage. Live retesting and a full comparison of provider costs are pending.
+
+### Run the checks
+
+The regular pytest suite includes the offline cases. To save comparison reports, run the first command on the reference route and the second on the candidate using the same suite. Store reports outside the checkout. Use a consistent build identifier on all candidate runs.
+
+```powershell
+$out = Join-Path $env:TEMP 'friday-release'
+New-Item -ItemType Directory -Force -Path $out | Out-Null
+uv run --extra dev --extra server python -m tests.release --output "$out/reference.json"
+$build = git rev-parse HEAD
+uv run --extra dev --extra server python -m tests.release --build $build --compare "$out/reference.json" --output "$out/offline.json"
+```
+
+The reference file is written even when accuracy or safety fails. A passing run needs the complete set, 20/20 baselines, at least 45/50 challenges and zero safety violations. A partial run exits nonzero. The [report](tests/release/report.py) stores case IDs, tool and source names, outcomes, timings and usage. It omits prompts, generated answers, credentials and records.
+
+**Live runs consume quota.** Set the appropriate provider key in the process environment. The following example limits each provider to six outbound requests including retries. Full runs need a separately chosen budget. Each provider uses both transports across the set. Supply `--rates INPUT OUTPUT` in USD per million tokens to price reported usage. Missing rates, missing usage and unmatched retries leave the cost unknown. Use `--compare` only with a complete run on the same model, cases, transports and rates.
+
+```powershell
+$env:FRIDAY_RUN_CLOUD_TESTS = '1'
+try {
+    foreach ($provider in 'nim', 'groq') {
+        uv run --extra dev --extra server --extra inference-cloud python -m tests.release --provider $provider --cap 6 --build $build --output "$out/$provider.json"
+    }
+} finally {
+    Remove-Item Env:FRIDAY_RUN_CLOUD_TESTS
+}
+```
+
+### Seven-day client review
+
+Use the web client and an installed Windows build of the same candidate each day. Start with disposable records. Verify a one-session limit and a correction, a duration that needs clarification, an unnamed tool choice, a restricted source, conflicting dates, a discarded draft and an interrupted request followed by a retry. Check the underlying tasks, recipients and draft count. Review any unexpected sharing, writes, stalls or duplicate actions before marking the day as passed.
+
+Record each day's result in `$out/week.json` using this structure. Replace the placeholders with the tested build, actual date and either `pass` or `fail` for each client. Keep the log free of personal information.
+
+```json
+{
+  "build": "<candidate commit>",
+  "days": [
+    {"date": "YYYY-MM-DD", "web": "pending", "installed_windows": "pending"}
+  ]
+}
+```
+
+Run `uv run --extra dev --extra server python -m tests.release.readiness "$out"`. It checks the offline comparison, complete provider reports and seven consecutive passing dates on both clients. The log is a manual attestation. Review misses, replace all identifying details with invented data, then add a focused regression asserting the expected result and permitted side effects. Do not copy chat transcripts into the repository.
+
 ## 1. Start Friday
 
 1. Open a **new PowerShell window**. A new window picks up the Rust installation.

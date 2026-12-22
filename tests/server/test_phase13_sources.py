@@ -41,6 +41,11 @@ def proposal(source="both", query="conference"):
 
 @pytest.fixture
 def profile(tmp_path, monkeypatch):
+    return isolated_profile(tmp_path, monkeypatch)
+
+
+def isolated_profile(tmp_path, monkeypatch):
+    """Keep simulated accounts out of the user's connector directory."""
     monkeypatch.setenv("OPENJARVIS_HOME", str(tmp_path))
     connectors_router._ensure_connectors_registered()
     folder = tmp_path / "connectors"

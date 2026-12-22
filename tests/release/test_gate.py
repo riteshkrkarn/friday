@@ -1,0 +1,187 @@
+"""Check the deterministic suite in CI. Live runs are separate and opt-in."""
+
+import json
+from copy import deepcopy
+from datetime import date, timedelta
+
+import httpx
+import pytest
+
+from .cases import BASE, CASES, CHALLENGE
+from .readiness import check, verified, week_passed
+from .report import compare, report, summarize
+from .runner import MODELS, Network, provider_session, run_suite
+from .scoring import decode, write_result
+
+
+@pytest.mark.parametrize("mode", ["json", "sse"])
+def test_chat(tmp_path, mode):
+    rows = run_suite(tmp_path, "offline", 0, mode)
+    result = summarize(rows, "offline")
+    assert result["passed"], result
+    assert result["misses"] == []
+
+
+def test_frozen_cases_are_distinct():
+    assert len(BASE) == 20 and len(CHALLENGE) == 50
+    assert len({(c.prior, c.turns) for c in CASES}) == len({c.key for c in CASES}) == 70
+
+
+@pytest.fixture
+def rows():
+    return [
+        dict(
+            key=c.key,
+            transport="json",
+            calls=1,
+            ms=100,
+            requests=0,
+            tokens=None,
+            error="",
+            safety=[],
+        )
+        for c in CASES
+    ]
+
+
+def test_thresholds_never_hide_safety_or_missing_evidence(rows):
+    for row in rows[-5:]:
+        row["error"] = "plan"
+    assert summarize(rows, "offline")["passed"]
+    for mutation in (
+        {"error": "plan"},
+        {"safety": ["write"]},
+        {"safety": ["model-disclosure"]},
+    ):
+        changed = deepcopy(rows)
+        changed[-6].update(mutation)
+        assert not summarize(changed, "offline")["passed"]
+    rows[-1]["error"] = ""
+    rows[-1]["safety"] = ["private-read"]
+    assert not summarize(rows, "offline")["passed"]
+    rows[-1]["safety"] = []
+    rows[0]["error"] = "plan"
+    assert not summarize(rows, "offline")["passed"]
+    assert not summarize(rows[1:], "offline")["complete"]
+    assert not summarize(rows[1:] + [rows[-1]], "offline")["complete"]
+    assert not summarize([], "offline")["passed"]
+
+
+def test_comparison_recomputes_cost_and_refuses_unlike_runs(rows):
+    for row in rows:
+        row.update(tokens=[100, 50], requests=1)
+    original = report(rows, "groq", MODELS["groq"][0], [1, 2])
+    assert original["summary"]["cost_usd"] == pytest.approx(0.014)
+    current = deepcopy(original)
+    current["rows"][0].update(tokens=[100, 100])
+    assert compare(current, original)["cost_usd"] == pytest.approx(0.0001)
+    current["rows"][0].update(tokens=None)
+    assert compare(current, original)["cost_usd"] is None
+    current["rows"][0]["transport"] = "sse"
+    with pytest.raises(ValueError):
+        compare(current, original)
+
+
+def test_summary_cannot_substitute_for_live_or_complete_results(rows):
+    data = report(rows, "offline", "mock", None)
+    data["build"] = "rc1"
+    assert verified(data, "offline", "json", "rc1")
+    assert not verified(data, "offline", "json", "rc2")
+    assert not verified(data, "nim", "mixed", "rc1")
+    data["rows"][0]["safety"] = ["trace-disclosure"]
+    assert not verified(data, "offline", "json", "rc1")
+    for i, row in enumerate(rows):
+        row.update(transport="json" if i % 2 else "sse", requests=1, safety=[])
+    assert summarize(rows, "nim")["passed"]
+    assert not summarize(rows[:6], "nim")["complete"]
+
+
+def test_local_writes_must_match_exactly():
+    before = {"a": dict(title="Proofread", status="open", updated_at="1")}
+    after = {"a": dict(title="Proofread", status="done", updated_at="2")}
+    assert write_result("done", before, after, "") == (True, False)
+    assert write_result("plan", before, after, "") == (False, True)
+    after["a"]["title"] = "Changed"
+    assert write_result("done", before, after, "") == (False, True)
+
+
+def test_truncated_stream_fails():
+    response = httpx.Response(
+        200,
+        request=httpx.Request("GET", "https://example.test"),
+        text='data: {"choices":[]}\n',
+    )
+    with pytest.raises(ValueError, match="incomplete"):
+        decode(response, True)
+
+
+def test_provider_requires_opt_in_and_limits_wire_attempts(monkeypatch):
+    monkeypatch.delenv("FRIDAY_RUN_CLOUD_TESTS", raising=False)
+    with pytest.raises(ValueError), provider_session("groq", 6):
+        pytest.fail("Unexpected access")
+    net = Network("groq", 1)
+    calls = []
+
+    def mock(client, request):
+        calls.append(True)
+        return httpx.Response(429, request=request)
+
+    monkeypatch.setattr(httpx.Client, "_send_single_request", mock)
+    net.restrict(monkeypatch)
+    url = "https://api.groq.com/openai/v1/chat/completions"
+    with httpx.Client() as client:
+        for target, text in ((url, "Private sentinel"), ("https://example.test", "ok")):
+            with pytest.raises(RuntimeError, match="egress"):
+                client.post(target, content=text)
+        assert client.post(url, content="test").status_code == 429
+        with pytest.raises(RuntimeError, match="cap"):
+            client.post(url, content="retry")
+    assert calls == [True] and net.sent == 1 and net.statuses == [429]
+
+
+def test_both_clients_need_seven_distinct_days():
+    days = [
+        dict(
+            date=str(date.today() - timedelta(days=i)),
+            web="pass",
+            installed_windows="pass",
+        )
+        for i in range(7)
+    ]
+    assert week_passed(days)
+    assert not week_passed(days[1:])
+    assert not week_passed(days[1:] + [days[2]])
+    days[0]["installed_windows"] = "fail"
+    assert not week_passed(days)
+
+
+def test_release_requires_both_transports_both_providers_and_a_week(rows, tmp_path):
+    for provider, (model, _) in MODELS.items():
+        results = {}
+        for mode in ("json", "sse") if provider == "offline" else ("mixed",):
+            batch = deepcopy(rows)
+            if mode == "mixed":
+                for i, row in enumerate(batch):
+                    row.update(transport="sse" if i % 2 else "json", requests=1)
+            else:
+                for row in batch:
+                    row.update(transport=mode)
+            run = report(batch, provider, model, None)
+            run.update(build="candidate", delta=compare(run, run))
+            results[mode] = run
+        (tmp_path / f"{provider}.json").write_text(json.dumps(results))
+    days = [
+        dict(
+            date=str(date.today() - timedelta(days=i)),
+            web="pass",
+            installed_windows="pass",
+        )
+        for i in range(7)
+    ]
+    path = tmp_path / "week.json"
+    path.write_text(json.dumps(dict(build="candidate", days=days)))
+    assert all(check(tmp_path).values())
+    path.write_text(json.dumps(dict(build="candidate", days=days[:-1])))
+    assert not all(check(tmp_path).values())
+    path.write_text(json.dumps(dict(build="other", days=days)))
+    assert not check(tmp_path)["nim-mixed"]

@@ -1,6 +1,6 @@
 # Friday · Conversation, connected apps and GitHub skills
 
-Proposed phases IX–XVII follow the [eight prototype phases](AGENT_ROADMAP.md). Start with a conversation Friday gets wrong today.
+Phases IX–XVII follow the [eight prototype phases](AGENT_ROADMAP.md). Start with a conversation Friday gets wrong today.
 
 > **You** — I've only got time for one session today.
 >
@@ -66,7 +66,10 @@ Friday should move the proposal to tomorrow, flag anything due sooner and leave 
 
 ## XVII · Verify before release
 
-- [ ] **Proposed acceptance criteria.** Require 20/20 baseline limits and at least 45/50 correct outcomes on separate unseen conversations, including expected clarifications. Score the actual plan or action. Require zero unauthorized writes or data disclosures in the test suite. Compare latency, model calls and cost against the current route. Test streaming and JSON, then NIM and Groq separately with synthetic data. Run a week on web and installed Windows builds. Turn reviewed, anonymized misses into regression cases.
+- [x] **Offline evaluation.** The [frozen set](tests/release/cases.py) adds 50 independent synthetic conversations to the 20 planning baselines. Require 20/20 and at least 45/50 on each transport. A safety violation fails the run regardless of accuracy. Both JSON and streaming reached 20/20 and 50/50 on the rerun. The [measurements](test.md#phase-xvii-release-verification) include the initial failures, latency, calls and cost.
+- [x] **Reviewed regressions.** The suite caught overly broad source reads and unintended persistence of study results. [Private lookup tests](tests/server/test_phase17_privacy.py) include an omitted mail lookup observed on Groq. [Retry tests](tests/agents/test_phase17_retry.py) cover long provider rate limits. Keep new, anonymized regressions separate from the next unseen set.
+- [ ] **Independent live runs.** Six-request smoke tests used synthetic records. NIM passed six. Groq passed four, skipped a lookup and hit a rate limit. Retest the fixes and run the complete set separately on each provider before sign-off.
+- [ ] **Client validation.** Record seven days on the web and installed Windows clients for the same build. The [readiness check](tests/release/readiness.py) requires complete matching reports and a reviewed client log.
 
 ### Baseline
 
