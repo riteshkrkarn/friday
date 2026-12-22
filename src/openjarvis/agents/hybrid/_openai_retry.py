@@ -224,6 +224,11 @@ def _wrap_create(orig: Callable[..., Any]) -> Callable[..., Any]:
     def wrapped(self: Any, *args: Any, **kwargs: Any) -> Any:
         client = getattr(self, "_client", None)
         local = client is not None and _is_local_endpoint(client)
+        # The patch also reaches Friday's interactive CloudEngine clients.
+        # They explicitly disable SDK retries so the agent can honor its own
+        # short deadline and Retry-After policy without a second retry loop.
+        if not local and getattr(client, "max_retries", None) == 0:
+            return meter.hybrid_create("openai", orig, self, *args, **kwargs)
         # Local vLLM calls bypass the per-org throttle (no rate limit) and
         # the long retry loop (vLLM is mostly either up or down — a 60s
         # backoff just delays surfacing the failure). But brief
