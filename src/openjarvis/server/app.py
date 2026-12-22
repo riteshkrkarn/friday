@@ -289,6 +289,15 @@ def create_app(
     app.state.engine = engine
     app.state.model = model
     app.state.agent = agent
+    app.state.repository_skills = None
+    if getattr(getattr(config, "skills", None), "enabled", False) is True:
+        from openjarvis.agents.native_openhands import NativeOpenHandsAgent
+        from openjarvis.server.repository_skills import RepositorySkills
+
+        if type(agent) is NativeOpenHandsAgent:
+            app.state.repository_skills = RepositorySkills(
+                agent, config.skills.skills_dir,
+            )
     if getattr(getattr(config, "server", None), "connected_sources", False) is True:
         from openjarvis.agents.native_openhands import NativeOpenHandsAgent
         from openjarvis.tools.connected_search import ConnectedSearchTool

@@ -234,6 +234,10 @@ The [catalog](src/openjarvis/tools/catalog.py) supplies Chat, function schemas a
 
 [Source controls](frontend/src/pages/ChatSourceAccess.tsx) limit indexing to selected Gmail labels and Notion pages or data sources. [Search](src/openjarvis/tools/connected_search.py) reads local snapshots, checks grants again before returning results and supplies verified links. Optional model summaries use a separate turn without tools. [Verification](test.md#phase-xiii-connected-sources) covers selection, account changes, blocked writes and disconnects.
 
+## 14. GitHub skills in native Chat
+
+The [review screen](frontend/src/components/SkillReview.tsx) presents a pinned document and its detected requirements. An [approved skill](src/openjarvis/skills/repository.py) joins the live catalog and can be selected by purpose. The [local library](src/openjarvis/server/repository_skills.py) retains one previous revision. [Verification](test.md#phase-xiv-github-skills) covers the review lifecycle, a new domain, safe arithmetic and isolated guide responses. External applications and executable adapters remain in Phase XV.
+
 ## Working practice
 
 Implement one focused change at a time, run checks appropriate to that change, and commit it separately so it can be reviewed or reverted. Update this document as acceptance criteria are completed or the roadmap changes. Cloud-model and desktop smoke tests remain distinct from mocked tests.

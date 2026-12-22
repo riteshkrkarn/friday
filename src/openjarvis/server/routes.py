@@ -224,7 +224,9 @@ def _unavailable_direct_action(input_text: str) -> str:
     return ""
 
 
-def _stream_unavailable_action(model: str, content: str) -> StreamingResponse:
+def _stream_unavailable_action(
+    model: str, content: str, *, skill_preview: str | None = None,
+) -> StreamingResponse:
     """Return an OpenAI-compatible stream without invoking the model."""
     chunk_id = f"chatcmpl-{uuid.uuid4().hex[:12]}"
 
@@ -237,7 +239,12 @@ def _stream_unavailable_action(model: str, content: str) -> StreamingResponse:
             chunk = ChatCompletionChunk(
                 id=chunk_id, model=model, choices=[StreamChoice(delta=delta, finish_reason=finish)]
             )
-            yield f"data: {chunk.model_dump_json()}\n\n"
+            if skill_preview and delta.content:
+                data = chunk.model_dump(mode="json")
+                data["skill_preview"] = skill_preview
+                yield f"data: {json.dumps(data)}\n\n"
+            else:
+                yield f"data: {chunk.model_dump_json()}\n\n"
         yield "data: [DONE]\n\n"
 
     return StreamingResponse(generate(), media_type="text/event-stream")
@@ -814,6 +821,13 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
         if (previous.role == "assistant" and isinstance(previous.content, str)
                 and previous.content.lstrip().startswith("**Connected sources**")):
             previous.content = "I searched connected sources. Recheck for follow-ups."
+        if (previous.role == "assistant" and isinstance(previous.content, str)
+                and previous.content.lstrip().startswith(
+                    ("**GitHub skill**", "**GitHub preview**")
+                )):
+            previous.content = (
+                "I reviewed a GitHub skill. Check enabled tools for follow-ups."
+            )
     engine = request.app.state.engine
     agent = getattr(request.app.state, "agent", None)
     model = request_body.model
@@ -826,6 +840,30 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
         and (not request_body.stream or bool(getattr(agent, "_tools", None)))
     )
     caller_supplied_system = any(m.role == "system" for m in request_body.messages)
+    skills = getattr(request.app.state, "repository_skills", None)
+    if (skills and not caller_supplied_system and not request_body.tools
+            and request_body.messages and request_body.messages[-1].role == "user"
+            and isinstance(request_body.messages[-1].content, str)):
+        from openjarvis.server.repository_skills import describe_review
+        from openjarvis.skills.sources.public_github import ReviewError, requested_repo
+
+        url = requested_repo(request_body.messages[-1].content)
+        if url:
+            token = None
+            try:
+                view = await asyncio.to_thread(skills.preview, url)
+                token = view["preview_id"]
+                answer = describe_review(view)
+            except ReviewError as exc:
+                answer = f"**GitHub preview** · {exc}"
+            if request_body.stream:
+                return _stream_unavailable_action(model, answer, skill_preview=token)
+            return ChatCompletionResponse(
+                model=model, skill_preview=token, usage=UsageInfo(),
+                choices=[
+                    Choice(message=ChoiceMessage(role="assistant", content=answer))
+                ],
+            )
     from openjarvis.agents.context_sources import needs_memory
     from openjarvis.agents.specialists.followups import prepare
     from openjarvis.server.capabilities import capability_snapshot

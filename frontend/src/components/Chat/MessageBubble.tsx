@@ -16,6 +16,7 @@ import { rehypeCitations } from '../../lib/rehype-citations';
 import { RouteStrip } from './RouteStrip';
 import { PlanSummary } from './PlanSummary';
 import { reviewText, validReview, type PlanReview } from '../../lib/plan-review';
+import { ChatSkillPreview } from '../SkillReview';
 import { SpeakMessageButton } from './SpeakMessageButton';
 import type { ChatMessage } from '../../types';
 import { stripThinkTags } from '../../lib/message-text';
@@ -225,6 +226,9 @@ export function MessageBubble({ message, isLive = false, previousReview, latest 
           {details}
         </PlanSummary>
       ) : details}
+      {!isUser && !isLive && !message.interrupted && message.skillPreview && (
+        <ChatSkillPreview key={message.skillPreview} token={message.skillPreview} />
+      )}
       {/* Actions: copy + read aloud */}
       {cleanContent && (
         <div className="flex flex-wrap items-center gap-1 mt-2 -ml-2.5">

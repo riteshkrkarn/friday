@@ -20,6 +20,8 @@ from fastapi import (
 )
 from pydantic import BaseModel
 
+from openjarvis.server.skill_routes import router as skills_router
+
 logger = logging.getLogger(__name__)
 
 # ---- Request/Response models ----
@@ -545,44 +547,6 @@ async def telemetry_energy(request: Request):
             agg.close()
     except Exception as exc:
         return {"error": str(exc)}
-
-
-# ---- Skills routes ----
-
-skills_router = APIRouter(prefix="/v1/skills", tags=["skills"])
-
-
-@skills_router.get("")
-async def list_skills(request: Request):
-    """List installed skills."""
-    try:
-        from openjarvis.core.registry import SkillRegistry
-
-        skills = []
-        for key in sorted(SkillRegistry.keys()):
-            skills.append({"name": key})
-        return {"skills": skills}
-    except Exception as exc:
-        logger.warning("Failed to list skills: %s", exc)
-        return {"skills": []}
-
-
-@skills_router.post("")
-async def install_skill(request: Request):
-    """Install a skill (placeholder)."""
-    return {
-        "status": "not_implemented",
-        "message": "Use TOML files in ~/.openjarvis/skills/",
-    }
-
-
-@skills_router.delete("/{skill_name}")
-async def remove_skill(skill_name: str, request: Request):
-    """Remove a skill (placeholder)."""
-    return {
-        "status": "not_implemented",
-        "message": "Skill removal not yet supported via API",
-    }
 
 
 # ---- Sessions routes ----

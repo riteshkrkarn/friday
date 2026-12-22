@@ -159,6 +159,22 @@ For an account smoke test, follow [setup](README.md#ask-about-gmail-and-notion) 
 
 The optional [live suite](tests/server/test_phase13_live_cloud.py) uses the Phase IX environment settings and up to four requests per provider. It tests three first choices and one synthetic comparison with execution intercepted. This consumes provider quota.
 
+## Phase XIV GitHub skills
+
+Run the offline checks with temporary skill libraries, synthetic model responses and mocked GitHub endpoints.
+
+```powershell
+uv run --extra dev --extra server pytest -q -m "not live" tests/server/test_phase14_skills.py tests/skills tests/server/test_phase12_catalog.py
+cd frontend
+npm test -- src/pages/SkillsPage.test.tsx src/components/Chat/InputArea.retry.test.tsx
+```
+
+1. In a test profile, paste a public repository URL into Chat. Check that no skill appears in the live catalog before approval. Inspect the revision, full text, requirements and proposed use description.
+2. Enable a guide and ask a related question without naming the guide. Check its GitHub citation. Disable it and try again. Restart Friday and confirm the disabled state persists.
+3. For a repository with a new revision, review the text changes, approve the update, roll back and remove the skill. Try an expired preview and a manifest that requests a shell step. Both should leave the library unchanged.
+
+The optional [live model checks](tests/server/test_phase14_live_cloud.py) use the Phase IX environment settings and at most three requests per provider. They test selection and use of a synthetic photography guide plus an unrelated geography question. The separate legacy `tests/skills/test_integration_live.py` requires Ollama with `qwen3.5:4b` and sample skills in the home directory.
+
 ## 1. Start Friday
 
 1. Open a **new PowerShell window**. A new window picks up the Rust installation.

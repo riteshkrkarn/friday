@@ -13,6 +13,7 @@ const NAV_GROUPS: Array<{ label: string; items: Array<{ path: string; label: str
       { path: '/today', label: 'Today' },
       { path: '/agents', label: 'Agents' },
       { path: '/data-sources', label: 'Data Sources' },
+      { path: '/skills', label: 'Skills' },
     ],
   },
   {

@@ -1098,6 +1098,11 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                     if sig is not None:
                         _thought_sigs[call.id] = sig
                     native_calls.append(call)
+                skill_result = self._repository_answer(
+                    input, native_calls, offered, turns, total_usage, all_tool_results,
+                )
+                if skill_result is not None:
+                    return skill_result
                 if any(tc.name == "connected_search" for tc in native_calls):
                     # Never run an action alongside a private lookup, or pass
                     # its result to the ordinary tool loop.
@@ -1161,6 +1166,11 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 tool_call = ToolCall(
                     id=f"tool_{turns}", name=action, arguments=action_input
                 )
+                skill_result = self._repository_answer(
+                    input, [tool_call], offered, turns, total_usage, all_tool_results,
+                )
+                if skill_result is not None:
+                    return skill_result
                 if action == "connected_search":
                     return self._connected_answer(
                         input, [tool_call], offered, turns, total_usage,
@@ -1208,6 +1218,23 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         result = self._max_turns_result(all_tool_results, turns, content=final)
         result.metadata.update(total_usage)
         return result
+
+    def _repository_answer(self, question, calls, offered, turns, usage, prior):
+        from openjarvis.skills.repository import RepositorySkill
+
+        for call in calls:
+            entry = offered.get(call.name)
+            if entry and type(entry.tool) is RepositorySkill:
+                # A skill gets a terminal answer. Never dispatch sibling actions or
+                # return its instructions to a model with access to other tools.
+                result = self._executor.execute(call, offered=offered)
+                content = entry.tool.answer(self, question, result, usage)
+                self._emit_turn_end(turns=turns)
+                return AgentResult(
+                    content=content, tool_results=[*prior, result], turns=turns,
+                    metadata=usage,
+                )
+        return None
 
     def _connected_answer(self, question, calls, offered, turns, usage, prior):
         from openjarvis.tools.connected_search import (

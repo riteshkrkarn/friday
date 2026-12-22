@@ -76,6 +76,7 @@ def capability_snapshot(
             "repetition_rules": "/v1/repetitions/rules" in routes,
             "deep_research": "/api/research" in routes,
             "data_sources": "/v1/connectors" in routes,
+            "github_skills": getattr(state, "repository_skills", None) is not None,
             "managed_agents": getattr(state, "agent_manager", None) is not None,
             "voice_capture": bool(
                 getattr(state, "friday_capture_status", {}).get("active", False)
@@ -196,6 +197,9 @@ def workflow_access(snapshot, choices):
         elsewhere.append("Deep Research · research mode")
     if features["data_sources"]:
         elsewhere.append("Settings · configure data sources")
+    if features.get("github_skills"):
+        chat.append("Paste a public GitHub repository link to review skills")
+        elsewhere.append("Skills · approve, test, update or disable GitHub skills")
     if features["managed_agents"]:
         elsewhere.append("Managed agents interface")
     return {"chat": chat, "elsewhere": elsewhere, "setup": setup}

@@ -221,20 +221,38 @@ class SkillImporter:
 
     def _read_skill_md(self, path: Path) -> tuple[dict, str]:
         """Parse a SKILL.md file into (frontmatter dict, markdown body)."""
-        raw = path.read_text(encoding="utf-8")
+        return self.parse_markdown(path.read_text(encoding="utf-8"))
+
+    @staticmethod
+    def parse_markdown(raw: str, *, strict: bool = False) -> tuple[dict, str]:
+        """Read a document without checking out repository-controlled paths."""
+        raw = raw.replace("\r\n", "\n")
         if not raw.startswith("---"):
             return {}, raw
         rest = raw[3:].lstrip("\n")
         end = rest.find("\n---")
         if end == -1:
+            if strict:
+                raise ValueError("Unclosed frontmatter")
             return {}, raw
         fm_text = rest[:end]
         body = rest[end + 4 :].lstrip("\n")
         try:
+            if strict and (
+                len(fm_text) > 16384
+                or any(
+                    isinstance(t, yaml.tokens.AliasToken) for t in yaml.scan(fm_text)
+                )
+            ):
+                raise ValueError("Unsupported frontmatter")
             fm = yaml.safe_load(fm_text)
             if not isinstance(fm, dict):
+                if strict:
+                    raise ValueError("Expected a mapping")
                 fm = {}
         except yaml.YAMLError:
+            if strict:
+                raise
             fm = {}
         return fm, body
 

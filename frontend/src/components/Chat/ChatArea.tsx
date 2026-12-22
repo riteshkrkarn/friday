@@ -160,6 +160,7 @@ export function ChatArea() {
   const places: Array<{ label: string; onClick: () => void }> = [
     { label: 'Today', onClick: () => navigate('/today') },
     { label: 'Data Sources', onClick: () => navigate('/data-sources') },
+    { label: 'Skills', onClick: () => navigate('/skills') },
     {
       label: 'Messaging channels',
       onClick: () => { navigate('/data-sources'); setTimeout(() => window.dispatchEvent(new CustomEvent('switch-tab', { detail: 'messaging' })), 100); },

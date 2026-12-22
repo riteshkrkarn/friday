@@ -113,6 +113,7 @@ class SpecialistOutcome(BaseModel):
 
 
 class ChatCompletionResponse(BaseModel):
+    skill_preview: Optional[str] = None
     review: Optional[ReviewView] = None
     specialists: Optional[List[SpecialistOutcome]] = None
     id: str = Field(default_factory=lambda: f"chatcmpl-{uuid.uuid4().hex[:12]}")

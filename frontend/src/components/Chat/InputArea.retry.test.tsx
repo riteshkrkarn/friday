@@ -7,6 +7,12 @@ const sent = vi.hoisted(() => ({ requests: [] as any[], reason: 'timeout' }));
 vi.mock('../../lib/sse', () => ({
   async *streamChat(request: any) {
     sent.requests.push(request);
+    if (sent.reason === 'github') {
+      yield { data: JSON.stringify({ skill_preview: 'x'.repeat(32),
+        choices: [{ delta: { content: '**GitHub preview**' }, finish_reason: null }] }) };
+      yield { data: '{"choices":[{"delta":{},"finish_reason":"stop"}]}' };
+      return;
+    }
     if (sent.requests.length === 1) {
       yield { event: 'request_interrupted', data: JSON.stringify({ reason: sent.reason }) };
     }
@@ -37,6 +43,29 @@ afterEach(() => {
 });
 
 describe('chat retry control', () => {
+  it('keeps the server review token with the completed GitHub preview', async () => {
+    sent.reason = 'github';
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    useAppStore.setState({ selectedModel: 'demo', modelLoading: false, deepResearch: false });
+    useAppStore.getState().createConversation('demo');
+    try {
+      await act(async () => root.render(<InputArea />));
+      await act(async () => {
+        window.dispatchEvent(new CustomEvent('friday:compose', { detail: 'https://github.com/example/demo' }));
+      });
+      await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Send message"]')!.click());
+      const messages = useAppStore.getState().messages;
+      expect(messages[messages.length - 1].skillPreview).toBe('x'.repeat(32));
+      expect(sent.requests).toHaveLength(1);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
   it.each(['timeout', 'step_limit', 'unverified_action'])('retains the retry after %s', async (reason) => {
     sent.reason = reason;
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;

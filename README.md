@@ -141,6 +141,17 @@ The model sees your question. By default, Friday displays matching excerpts and 
 
 You can connect one account or workspace per source at a time. Disconnect and reconnect to switch accounts or upgrade a legacy connection. **Turn off Chat access** removes the local Chat index while keeping the account connected. Disconnect also clears the local credentials. Existing answers stay visible in your chat history. Friday omits those excerpts from later Chat requests and automatic memory capture. To revoke access at the provider, remove the connection there too.
 
+### Add a skill from GitHub
+
+1. Paste a public GitHub repository link into **Chat** or **Skills → Add from GitHub**. For a smaller selection, paste a GitHub folder link with a single-segment branch name, tag or commit. Friday reads selected text from a pinned revision. Review links expire after 15 minutes or a server restart.
+2. Expand a skill. Check its source, license, requested tools, detected dependencies and credential names. Check **When should Friday use this?** too. The Chat model can see this description on future requests. Only approve content and descriptions you trust.
+3. Choose **Approve, test and enable**. Friday checks the selected document locally and adds it to native Chat without restarting. Ask for the result in your own words. For example, enable the lead qualification playbook from [Sellbird](https://github.com/ethanplusai/sellbird) and ask “A prospect wants pricing but has no budget owner yet. What should I ask on the next call?”
+4. Use **Skills** to test, disable, re-enable or remove an installation. **Review update** checks the original URL and lets you compare document changes before approval. One previous version is kept for rollback. A link pinned to a commit stays on that commit.
+
+Friday reads `SKILL.md`, Markdown playbooks directly inside `skills/`, and simple `skill.toml` calculator workflows. When no skill is found, a supported README can be installed as a reference. An approved guide goes to the selected Chat model with the current question in a separate turn without tools. Long guides use the first 20,000 characters. Answers link to the reviewed revision. The local test checks that a guide loads or that a calculator workflow runs with sample inputs. It cannot verify the model’s answer quality.
+
+Repository scripts, CLI programs, packages, plugins, credentials and MCP servers stay outside this installer. A guide about an external app cannot connect to that app. Requirement detection is best effort. Public GitHub limits apply, including up to 40 documents per preview, 96 KiB per document and 768 KiB total in Friday. Installations are local to the server profile in `.github-chat.json` under the configured skills directory. The native Chat agent and `skills.enabled` must be active.
+
 ### How a chat request runs
 
 1. **Build context.** The [chat route](src/openjarvis/server/routes.py) reads the supplied messages and adds Friday's [runtime capabilities](src/openjarvis/server/capabilities.py). The [working context](src/openjarvis/agents/working_context.py) tracks the goal, constraints, corrections, candidate item IDs and last question. Under prompt pressure, the agent can shorten older turns and retrieve excerpts from the originals.

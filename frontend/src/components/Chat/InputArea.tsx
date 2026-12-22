@@ -281,6 +281,7 @@ export function InputArea() {
 
     let accumulatedContent = '';
     let review: ChatMessage['review'];
+    let skillPreview: string | undefined;
     let usage: TokenUsage | undefined;
     let complexity: { score: number; tier: string; suggested_max_tokens: number } | undefined;
     let routedEngine: string | undefined;
@@ -544,13 +545,16 @@ export function InputArea() {
             if (typeof data.model === 'string' && data.model) routedModel = data.model;
             if (delta?.content) {
               if (validReview(data.review)) review = data.review;
+              if (typeof data.skill_preview === 'string' && /^[\w-]{32}$/.test(data.skill_preview)) {
+                skillPreview = data.skill_preview;
+              }
               if (!ttftMs) ttftMs = Date.now() - startTime;
               accumulatedContent += delta.content;
               setStreamState({ content: accumulatedContent, phase: '' });
 
               const now = Date.now();
               // Commit the full report and its verified summary together.
-              if (!review && now - lastFlush >= 80) {
+              if (!review && !skillPreview && now - lastFlush >= 80) {
                 updateLastAssistant(
                   convId,
                   accumulatedContent,
@@ -648,6 +652,7 @@ export function InputArea() {
         researchSourcesByRef.size > 0 ? flushSources() : undefined,
         uncertainOutcome,
         uncertainOutcome ? undefined : review,
+        uncertainOutcome ? undefined : skillPreview,
       );
       if (timerRef.current) {
         clearInterval(timerRef.current);

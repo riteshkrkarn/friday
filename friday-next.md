@@ -38,7 +38,9 @@ Friday should move the proposal to tomorrow, flag anything due sooner and leave 
 
   [Synthetic model checks](tests/server/test_phase13_live_cloud.py) passed 3 of 4 on each provider. Both compared the conflicting dates. NIM requested both sources for a notes-only question and Groq omitted a comparison lookup. The subsequent [offline checks](tests/server/test_phase13_sources.py) cover narrowing a proposal and recovering an omitted comparison. Provider tests were not repeated after these changes. No personal accounts were accessed.
 
-- [ ] **XIV. Paste a GitHub URL.** Add **Skills → Add from GitHub** and a chat preview using the [resolver](src/openjarvis/skills/sources/github.py), [importer](src/openjarvis/skills/importer.py) and [skills API](src/openjarvis/server/api_routes.py). Inspect a pinned revision without executing code. Show available skills, dependencies, license, required credentials and permissions. Select, approve, test and enable each skill. Support update review, rollback, disable and removal. Verify an unrelated skill works by natural request without editing Friday.
+- [x] **XIV. Paste a GitHub URL.** [Skills](frontend/src/pages/SkillsPage.tsx) and Chat share a [pinned review](frontend/src/components/SkillReview.tsx). The [GitHub resolver](src/openjarvis/skills/sources/public_github.py) reads bounded text. The [skills API](src/openjarvis/server/skill_routes.py) handles individual approvals, local checks, updates, rollback, disable and removal. [Tests](tests/server/test_phase14_skills.py) cover a photography guide, a unit conversion workflow and blocked actions. See [setup and limits](README.md#add-a-skill-from-github).
+
+  A temporary profile loaded and restored 17 Sellbird playbooks, one Agent Reach guide and two LearnHarness guides. Their application integrations still need Phase XV.
 
 - [ ] **XV. Test each integration path.** Classify each capability as ready, setup required, adapter needed or unsupported. Run approved code in isolated processes with explicit file, network and credential grants. Test undeclared nested calls and failed setup. Keep unverified capabilities disabled.
 

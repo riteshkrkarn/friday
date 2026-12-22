@@ -23,6 +23,13 @@ class GitHubResolver(SourceResolver):
 
     name = "github"
 
+    @staticmethod
+    def preview(url: str):
+        """Inspect a public revision without running git or populating the CLI cache."""
+        from openjarvis.skills.sources.public_github import inspect_public
+
+        return inspect_public(url)
+
     def __init__(self, cache_root: Path, repo_url: str) -> None:
         self._cache_root = Path(cache_root)
         self._repo_url = repo_url

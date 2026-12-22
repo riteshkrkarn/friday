@@ -77,6 +77,17 @@ def load_skill(
     with open(path, "rb") as fh:
         data = tomllib.load(fh)
 
+    return parse_skill_data(
+        data, default_name=path.stem, verify_signature=verify_signature,
+        public_key=public_key, scan_for_injection=scan_for_injection,
+    )
+
+
+def parse_skill_data(
+    data: dict, *, default_name: str = "", verify_signature: bool = False,
+    public_key: Optional[bytes] = None, scan_for_injection: bool = False,
+) -> SkillManifest:
+    """Parse a TOML document using the same rules for disk and pinned imports."""
     skill_data = data.get("skill", {})
 
     steps = []
@@ -91,7 +102,7 @@ def load_skill(
         )
 
     manifest = SkillManifest(
-        name=skill_data.get("name", path.stem),
+        name=skill_data.get("name", default_name),
         version=skill_data.get("version", "0.1.0"),
         description=skill_data.get("description", ""),
         author=skill_data.get("author", ""),

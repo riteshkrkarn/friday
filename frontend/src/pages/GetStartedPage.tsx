@@ -187,11 +187,12 @@ function Section({
   );
 }
 
-/** Letters match the sidebar bullets (C T A D O L S W). */
+/** Quick links to the main sections of the workspace. */
 const WORKSPACE_MAP = [
   { letter: 'C', label: 'Chat', desc: 'Talk to Friday, run tools & Deep Research', path: '/' },
   { letter: 'T', label: 'Today', desc: 'Morning brief, Item Store & learned rules', path: '/today' },
   { letter: 'D', label: 'Data Sources', desc: 'Local folders, Email & Telegram channels', path: '/data-sources' },
+  { letter: 'S', label: 'Skills', desc: 'Review and enable GitHub skills for Chat', path: '/skills' },
   { letter: 'O', label: 'Overview', desc: 'Energy, cost savings & execution traces', path: '/dashboard' },
 ];
 
