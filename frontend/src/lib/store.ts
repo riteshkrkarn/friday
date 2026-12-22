@@ -255,6 +255,7 @@ interface AppState {
     interrupted?: boolean,
     review?: ChatMessage['review'],
     skillPreview?: string,
+    replyPreview?: string,
   ) => void;
   setStreamState: (state: Partial<StreamState>) => void;
   resetStream: () => void;
@@ -538,6 +539,7 @@ export const useAppStore = create<AppState>((set, get) => {
       interrupted?: boolean,
       review?: ChatMessage['review'],
       skillPreview?: string,
+      replyPreview?: string,
     ) => {
       const store = loadConversations();
       const conv = store.conversations[conversationId];
@@ -547,6 +549,7 @@ export const useAppStore = create<AppState>((set, get) => {
         lastMsg.content = content;
         if (review) lastMsg.review = review;
         if (skillPreview) lastMsg.skillPreview = skillPreview;
+        if (replyPreview) lastMsg.replyPreview = replyPreview;
         if (toolCalls) lastMsg.toolCalls = toolCalls;
         if (interrupted !== undefined) lastMsg.interrupted = interrupted;
         if (usage) lastMsg.usage = usage;

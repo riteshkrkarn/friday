@@ -146,6 +146,12 @@ def workflow_access(snapshot, choices):
             ]
         )
     specialists = snapshot.get("specialists", {})
+    if any(tool["id"] == "connected_search" for tool in snapshot.get("chat_tools", [])):
+        chat.append(
+            "Combine synced email and notes with a day plan and a reply for review. "
+            "Draft saving requires separate Gmail access and approval in Chat. "
+            "Friday cannot send the reply."
+        )
     if "workload" in specialists:
         chat.append(
             "Use read-only specialists for workload, planning and "

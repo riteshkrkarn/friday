@@ -145,12 +145,13 @@ def _excerpt(content, query):
 class SearchResult(ToolResult):
     """Keep excerpts outside serializable tool results, events, and retry journals."""
 
-    __slots__ = ("grants", "hits", "missing")
+    __slots__ = ("envelopes", "grants", "hits", "missing")
 
     def __init__(self):
         super().__init__("connected_search", "Finished searching the selected sources.")
         self.grants = {}
         self.hits = []
+        self.envelopes = {}
         self.missing = []
 
 
@@ -241,6 +242,15 @@ class ConnectedSearchTool(BaseTool):
                 if meta["doc_id"] in seen:
                     continue
                 seen.add(meta["doc_id"])
+                if name == "gmail":
+                    # Keep addressing data separate from evidence sent to a model.
+                    result.envelopes[_link(name, meta)] = {
+                        key: meta.get(key)
+                        for key in (
+                            "author", "reply_to", "title", "thread_id",
+                            "source_id", "labels", "rfc_message_id",
+                        )
+                    }
                 result.hits.append(
                     {
                         "source": name,
@@ -309,7 +319,18 @@ def _summary(agent, question, hits, usage):
     return text[:1400]
 
 
-def answer_search(agent, question, results, usage, binding):
+def current_grants(executor, binding, grants):
+    catalog = executor.catalog
+    return (
+        catalog.bound("connected_search", binding)
+        and not catalog.denied("connected_search", ["memory:read"])
+        and all(chat_sources.state(name) == saved for name, saved in grants.items())
+    )
+
+
+def answer_search(
+    agent, question, results, usage, binding, *, summarize=True, flag_conflict=True
+):
     """Render host-verified links and timestamps even if synthesis is disabled."""
     grants = {}
     hits = []
@@ -323,18 +344,13 @@ def answer_search(agent, question, results, usage, binding):
         missing.update(result.missing)
 
     def valid():
-        catalog = agent._executor.catalog
-        return (
-            catalog.bound("connected_search", binding)
-            and not catalog.denied("connected_search", ["memory:read"])
-            and all(chat_sources.state(name) == saved for name, saved in grants.items())
-        )
+        return current_grants(agent._executor, binding, grants)
 
     missing.difference_update(h["source"] for h in hits)
     if not valid():
         return expired
     lines = [HEADING]
-    if hits and all(g["cloud"] for g in grants.values()):
+    if hits and summarize and all(g["cloud"] for g in grants.values()):
         try:
             summary = _summary(agent, question, hits, usage)
         except Exception:
@@ -342,11 +358,11 @@ def answer_search(agent, question, results, usage, binding):
         lines.append(
             summary or "I couldn’t summarize these matches. Here are the excerpts."
         )
-    elif hits:
+    elif hits and not all(g["cloud"] for g in grants.values()):
         lines.append(
             "Showing local excerpts. Model sharing is off for at least one source."
         )
-    if _conflict(hits):
+    if flag_conflict and _conflict(hits):
         lines.append(
             "**Possible deadline conflict.** The dates differ. Confirm which applies."
         )

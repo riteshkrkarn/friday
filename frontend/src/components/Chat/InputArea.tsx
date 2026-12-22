@@ -284,6 +284,8 @@ export function InputArea() {
     let accumulatedContent = '';
     let review: ChatMessage['review'];
     let skillPreview: string | undefined;
+    let replyPreview: string | undefined;
+    let replyComplete = false;
     let usage: TokenUsage | undefined;
     let complexity: { score: number; tier: string; suggested_max_tokens: number } | undefined;
     let routedEngine: string | undefined;
@@ -547,6 +549,8 @@ export function InputArea() {
             if (typeof data.model === 'string' && data.model) routedModel = data.model;
             if (delta?.content) {
               if (validReview(data.review)) review = data.review;
+              if (typeof data.reply_preview === 'string' && /^[\w-]{32}$/.test(data.reply_preview)
+                && delta.content.startsWith('**Connected sources**')) replyPreview = data.reply_preview;
               if (typeof data.skill_preview === 'string' && /^[\w-]{32}$/.test(data.skill_preview)) {
                 skillPreview = data.skill_preview;
               }
@@ -556,7 +560,7 @@ export function InputArea() {
 
               const now = Date.now();
               // Commit the full report and its verified summary together.
-              if (!review && !skillPreview && now - lastFlush >= 80) {
+              if (!review && !skillPreview && !replyPreview && now - lastFlush >= 80) {
                 updateLastAssistant(
                   convId,
                   accumulatedContent,
@@ -565,7 +569,10 @@ export function InputArea() {
                 lastFlush = now;
               }
             }
-            if (data.choices?.[0]?.finish_reason === 'stop') break;
+            if (data.choices?.[0]?.finish_reason === 'stop') {
+              replyComplete = true;
+              break;
+            }
           } catch {}
         }
       }
@@ -655,6 +662,7 @@ export function InputArea() {
         uncertainOutcome,
         uncertainOutcome ? undefined : review,
         uncertainOutcome ? undefined : skillPreview,
+        !replyComplete || uncertainOutcome ? undefined : replyPreview,
       );
       if (timerRef.current) {
         clearInterval(timerRef.current);

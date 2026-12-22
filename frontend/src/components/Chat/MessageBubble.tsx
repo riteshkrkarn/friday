@@ -17,6 +17,7 @@ import { RouteStrip } from './RouteStrip';
 import { PlanSummary } from './PlanSummary';
 import { reviewText, validReview, type PlanReview } from '../../lib/plan-review';
 import { ChatSkillPreview } from '../SkillReview';
+import { ReplyPreview } from './ReplyPreview';
 import { SpeakMessageButton } from './SpeakMessageButton';
 import type { ChatMessage } from '../../types';
 import { stripThinkTags } from '../../lib/message-text';
@@ -228,6 +229,10 @@ export function MessageBubble({ message, isLive = false, previousReview, latest 
       ) : details}
       {!isUser && !isLive && !message.interrupted && message.skillPreview && (
         <ChatSkillPreview key={message.skillPreview} token={message.skillPreview} />
+      )}
+      {!isUser && !isLive && !message.interrupted && message.replyPreview &&
+        /^[\w-]{32}$/.test(message.replyPreview) && (
+        <ReplyPreview key={message.replyPreview} token={message.replyPreview} />
       )}
       {/* Actions: copy + read aloud */}
       {cleanContent && (

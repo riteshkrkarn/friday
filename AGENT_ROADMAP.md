@@ -242,6 +242,10 @@ The [review screen](frontend/src/components/SkillReview.tsx) presents a pinned d
 
 [Skills](frontend/src/components/SkillConnections.tsx) grants four independent reads for one server session. [Source checks](src/openjarvis/skills/approved_sources.py) bind public links to the current question and verify the Sellbird dashboard before using its agent token. The [isolated worker](deploy/skill-runtime/worker.py) uses offline inputs. The [LearnHarness companion](src/openjarvis/skills/learnharness) exports selected summaries. [Tests](test.md#phase-xv-tool-execution) cover revocation, denied nested calls, failed checks, cancellation, bounded protocol responses and Chat answers. Real upstream execution still needs verification with Docker and the installed apps.
 
+## 16. Combine connected sources, a work plan and a reviewed reply
+
+The [workflow interpreter](src/openjarvis/agents/specialists/connected_intent.py) handles explicit and inferred combinations. The [coordinator](src/openjarvis/agents/specialists/connected.py) checks each source through the catalog, adds review work to the local plan and prepares a reply from verified message details. The [Chat preview](frontend/src/components/Chat/ReplyPreview.tsx) supports editing, choosing a recipient from matched messages, approving locally, discarding and saving to Gmail. The [approval service](src/openjarvis/agents/specialists/replies.py) checks separate session consent, revalidates the original and journals each attempted write. [Verification](test.md#phase-xvi-connected-plans-and-replies) keeps real Gmail writes outside the automated suite.
+
 ## Working practice
 
 Implement one focused change at a time, run checks appropriate to that change, and commit it separately so it can be reviewed or reverted. Update this document as acceptance criteria are completed or the roadmap changes. Cloud-model and desktop smoke tests remain distinct from mocked tests.

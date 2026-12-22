@@ -49,6 +49,7 @@ export interface SyncStatus {
   chat_selected?: number;
   chat_enabled?: boolean;
   chat_cloud?: boolean;
+  draft_access?: boolean;
   account?: string;
   partial?: boolean;
   state: "idle" | "syncing" | "stopping" | "paused" | "error";

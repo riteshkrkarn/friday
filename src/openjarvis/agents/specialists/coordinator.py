@@ -52,19 +52,21 @@ def _emit(callback, step):
             logging.getLogger(__name__).debug("Specialist progress unavailable")
 
 
-def coordinate(plan: Objective, executor, generate) -> AgentResult:
+def coordinate(
+    plan: Objective, executor, generate, *, connected_work=()
+) -> AgentResult:
     if plan.clarification:
         return DelegatedResult(content=plan.clarification, metadata={"delegation": []})
 
     previous = executor._source_read_only
     executor._source_read_only = True
     try:
-        return _run(plan, executor, generate)
+        return _run(plan, executor, generate, connected_work)
     finally:
         executor._source_read_only = previous
 
 
-def _run(plan, executor, generate):
+def _run(plan, executor, generate, connected_work=()):
     def cancelled():
         return executor._cancel_event is not None and executor._cancel_event.is_set()
 
@@ -74,7 +76,7 @@ def _run(plan, executor, generate):
     work = ()
     updates = ()
     proposal = None
-    opportunity = ()
+    opportunity = connected_work
     eligible = True
     sections = []
     if "planner" in plan.roles:
@@ -207,7 +209,7 @@ def _run(plan, executor, generate):
 
     incomplete = any(step.status != "complete" for step in steps)
     review = None
-    if not incomplete and not cancelled():
+    if not incomplete and not cancelled() and not connected_work:
         try:
             review = review_view(plan, work, updates, proposal)
         except (ValueError, KeyError):

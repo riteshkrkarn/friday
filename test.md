@@ -195,6 +195,20 @@ With explicit permission to run Docker and the applications, use [the setup inst
 4. Export two LearnHarness sessions, one with an open exercise. Leave one other session unselected. Check that only selected summaries appear, the unfinished exercise takes priority and the transcript remains outside Friday.
 5. Revoke access during a read and restart the server. Check the tool list and confirm that expired answers and action requests embedded in excerpts cannot authorize a subsequent call.
 
+## Phase XVI connected plans and replies
+
+Run the [offline workflow suite](tests/server/test_phase16_workflows.py) with temporary profiles, invented source records and mocked Gmail requests. The tests cover both Chat transports, session limits, source disagreement, multiple recipients, missing selections, stale permissions, cancellation during verification and an ambiguous save across a retry.
+
+```powershell
+uv run --extra dev --extra server pytest -q tests/server/test_phase16_workflows.py tests/server/test_phase13_sources.py tests/server/test_phase11_reviews.py
+cd frontend
+npm test -- src/components/Chat/ReplyPreview.test.tsx src/components/Chat/InputArea.retry.test.tsx src/lib/connectors-api.auth.test.ts
+```
+
+The [opt-in model checks](tests/server/test_phase16_live_cloud.py) use the Phase IX environment variables and up to four synthetic requests per provider. They measure interpretation independently from the local shortcuts. They never grant access or run a tool.
+
+For a separate live check, use a dedicated account and obtain approval before saving a real draft. Follow [setup](README.md#plan-from-email-and-notes-and-review-a-reply), sync an email and a matching note with different dates, and ask for one session and a reply. Verify both citations, the proposed clarification and unchanged Today records. Discard one preview. Review a second, edit the wording, approve a single save and check the original thread, exact recipient, body and empty Sent folder. Reopen the same preview and verify there is only one saved draft. Turn off the extra grant and verify that local review still works.
+
 ## 1. Start Friday
 
 1. Open a **new PowerShell window**. A new window picks up the Rust installation.

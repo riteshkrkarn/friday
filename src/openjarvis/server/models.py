@@ -33,6 +33,8 @@ class ChatCompletionRequest(BaseModel):
     _planning_limits: tuple = PrivateAttr(default=())
     _planning_interpreter: bool = PrivateAttr(default=False)
     _prepared_turn: Any = PrivateAttr(default=None)
+    _workflow: Any = PrivateAttr(default=None)
+    _reply_reviews: Any = PrivateAttr(default=None)
     _offer_plan_preference: bool = PrivateAttr(default=False)
 
     def retry_messages(self) -> List[Dict[str, Any]]:
@@ -113,6 +115,7 @@ class SpecialistOutcome(BaseModel):
 
 
 class ChatCompletionResponse(BaseModel):
+    reply_preview: Optional[str] = None
     skill_preview: Optional[str] = None
     review: Optional[ReviewView] = None
     specialists: Optional[List[SpecialistOutcome]] = None

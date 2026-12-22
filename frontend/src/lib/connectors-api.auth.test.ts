@@ -164,6 +164,33 @@ describe('connectors-api sends the Bearer auth header', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('polls Gmail draft permission separately from read access', async () => {
+    vi.useFakeTimers();
+    const open = vi.fn(() => ({ opener: null }));
+    vi.stubGlobal('window', { open });
+    try {
+      fetchMock.mockResolvedValueOnce(okJson({ url: 'https://accounts.google.com/test' }))
+        .mockResolvedValueOnce(okJson({ enabled: false, connected: true }))
+        .mockResolvedValueOnce(okJson({ enabled: true }))
+        .mockResolvedValueOnce(okJson({ enabled: false }));
+      const { startServerOAuth, gmailDraftAccess } = await freshConnectorsApi();
+      const flow = startServerOAuth('gmail', undefined, true);
+      await vi.advanceTimersByTimeAsync(4500);
+      await flow;
+      expect(await gmailDraftAccess(true)).toBe(false);
+      expect(authHeaderSent()).toBe('Bearer sk-local-123');
+      expect(fetchMock.mock.calls.map(([url, init]) => [url, init?.method])).toEqual([
+        ['/v1/connectors/gmail/oauth/start?drafts=true', 'POST'],
+        ['/v1/connectors/gmail/drafts/access', 'GET'],
+        ['/v1/connectors/gmail/drafts/access', 'GET'],
+        ['/v1/connectors/gmail/drafts/access', 'DELETE'],
+      ]);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('getSyncStatus', async () => {
     fetchMock.mockResolvedValue(okJson({}));
     const { getSyncStatus } = await freshConnectorsApi();

@@ -40,14 +40,18 @@ export async function connectSource(id: string, req: ConnectRequest): Promise<Co
   return res.json();
 }
 
-/** Open the server-side OAuth consent flow in a popup and resolve once the
- *  connector reports connected (or reject on timeout). Reused for any OAuth
- *  connector whose /connect returned `oauth_required` (issue #512). */
-export async function startServerOAuth(id: string, oauthStartPath?: string): Promise<void> {
+export async function gmailDraftAccess(revoke = false): Promise<boolean> {
+  const res = await apiFetch('/v1/connectors/gmail/drafts/access', { method: revoke ? 'DELETE' : 'GET' });
+  if (!res.ok) throw new Error('Could not check Gmail draft access.');
+  return (await res.json()).enabled === true;
+}
+
+/** Open consent and poll the requested grant, including optional Gmail draft access. */
+export async function startServerOAuth(id: string, oauthStartPath?: string, drafts = false): Promise<void> {
   const path = oauthStartPath || `/v1/connectors/${encodeURIComponent(id)}/oauth/start`;
   if (id === 'gmail') {
     // Start with the local API key, then open only Google's URL in the browser.
-    const res = await apiFetch('/v1/connectors/gmail/oauth/start', { method: 'POST' });
+    const res = await apiFetch('/v1/connectors/gmail/oauth/start' + (drafts ? '?drafts=true' : ''), { method: 'POST' });
     if (!res.ok) throw new Error('Check your Google OAuth client and try again.');
     const url = new URL((await res.json()).url);
     if (url.origin !== 'https://accounts.google.com') throw new Error('Unexpected sign-in address.');
@@ -65,8 +69,8 @@ export async function startServerOAuth(id: string, oauthStartPath?: string): Pro
   return new Promise((resolve, reject) => {
     const interval = setInterval(async () => {
       try {
-        const info = await getConnector(id);
-        if (info.connected) {
+        const connected = drafts ? await gmailDraftAccess() : (await getConnector(id)).connected;
+        if (connected) {
           clearInterval(interval);
           clearTimeout(timer);
           resolve();

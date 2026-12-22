@@ -290,6 +290,7 @@ def create_app(
     app.state.model = model
     app.state.agent = agent
     app.state.repository_skills = None
+    app.state.reply_reviews = None
     if getattr(getattr(config, "skills", None), "enabled", False) is True:
         from openjarvis.agents.native_openhands import NativeOpenHandsAgent
         from openjarvis.server.repository_skills import RepositorySkills
@@ -303,6 +304,9 @@ def create_app(
         from openjarvis.tools.connected_search import ConnectedSearchTool
 
         if type(agent) is NativeOpenHandsAgent:
+            from openjarvis.agents.specialists.replies import ReplyReviews
+
+            app.state.reply_reviews = ReplyReviews(agent._executor)
             tool = ConnectedSearchTool()
             # Attach to the Chat instance only. The CLI and channel bridge
             # can share the original list of configured tools.
@@ -638,7 +642,11 @@ def create_app(
     app.include_router(router)
     app.include_router(dashboard_router)
     app.include_router(comparison_router)
-    app.include_router(create_connectors_router())
+    app.include_router(create_connectors_router(app.state.reply_reviews))
+    if app.state.reply_reviews is not None:
+        from openjarvis.server.reply_routes import router as reply_router
+
+        app.include_router(reply_router)
     app.include_router(create_digest_router())
     app.include_router(upload_router)
     app.include_router(research_router)

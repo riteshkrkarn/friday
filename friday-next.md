@@ -50,7 +50,11 @@ Friday should move the proposal to tomorrow, flag anything due sooner and leave 
 
 - [ ] **XV live verification.** Run [the application checks](test.md#phase-xv-tool-execution) with the real container and trusted test accounts. Docker remained stopped for this implementation. No real application data was read.
 
-- [ ] **XVI. Connect the steps.** Try “Compare Gmail and Notion, plan around my available time and draft a reply.” Show sources, resolve conflicts and draft locally. Preview the exact destination and change before any external write. Recheck permissions at execution. Verify cancellation, expired access, partial failure and retries without duplicate writes or sends.
+- [x] **XVI. Connect the steps.** Try “Compare Gmail and Notion, plan around my available time and draft a reply.” [Chat](frontend/src/components/Chat/ReplyPreview.tsx) cites the selected records, flags conflicting dates and combines review work with Today. [Approval](src/openjarvis/agents/specialists/replies.py) supports local drafts and optional Gmail draft saving with separate consent. [Setup](README.md#plan-from-email-and-notes-and-review-a-reply) explains the scope and [tests](test.md#phase-xvi-connected-plans-and-replies) cover retries, access changes and partial results.
+
+  The first four [synthetic interpreter checks](tests/server/test_phase16_live_cloud.py) per provider passed 3/4 on NIM and 2/4 on Groq. Both missed the broad request above. Groq used availability as a search term and also missed the mail-only reply case. A subsequent local path handles these requests without a model call. These changes were verified offline only.
+
+- [ ] **XVI live verification.** Check OAuth and a single explicitly approved draft in a dedicated Gmail test account, including thread placement and revocation. The automated suite uses simulated messages and endpoints.
 
 | Repository interface | First useful result |
 | --- | --- |

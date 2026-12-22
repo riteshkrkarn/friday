@@ -592,6 +592,24 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         catalog = self._executor.catalog
         entries = catalog.for_request(input)
         available = {entry.spec.name: entry.tool for entry in entries}
+        if (type(self) is NativeOpenHandsAgent and context
+                and context.metadata.get("workflow")
+                and context.metadata.get("allow_source_selection")
+                and self._can_direct_lookup()
+                and not load_system_prompt_override("native_openhands")):
+            from openjarvis.agents.specialists.budget import specialist_budget
+            from openjarvis.agents.specialists.connected import run_workflow
+
+            with specialist_budget(
+                self._executor,
+                context.metadata.get("specialist_deadline"),
+                self._generate,
+            ) as select:
+                outcome = run_workflow(
+                    self, context, {e.spec.name: e for e in entries}, select,
+                )
+            self._emit_turn_end(turns=outcome.turns)
+            return outcome
         due_lookup = DUE.fullmatch(input)
         if (context and context.metadata.get("direct_lookup_allowed")
                 and self._can_direct_lookup()

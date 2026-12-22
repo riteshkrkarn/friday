@@ -7,6 +7,12 @@ const sent = vi.hoisted(() => ({ requests: [] as any[], reason: 'timeout' }));
 vi.mock('../../lib/sse', () => ({
   async *streamChat(request: any) {
     sent.requests.push(request);
+    if (sent.reason.startsWith('draft')) {
+      yield { data: JSON.stringify({ reply_preview: 'r'.repeat(32),
+        choices: [{ delta: { content: '**Connected sources** private' }, finish_reason: null }] }) };
+      if (sent.reason === 'draft') yield { data: '{"choices":[{"delta":{},"finish_reason":"stop"}]}' };
+      return;
+    }
     if (sent.reason === 'github') {
       yield { data: JSON.stringify({ skill_preview: 'x'.repeat(32),
         choices: [{ delta: { content: '**GitHub preview**' }, finish_reason: null }] }) };
@@ -43,6 +49,30 @@ afterEach(() => {
 });
 
 describe('chat retry control', () => {
+  it.each(['draft', 'draft-cut'])('stores a reply token only with the completed response (%s)', async reason => {
+    sent.reason = reason;
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    useAppStore.setState({ selectedModel: 'demo', modelLoading: false, deepResearch: false });
+    useAppStore.getState().createConversation('demo');
+    try {
+      await act(async () => root.render(<InputArea />));
+      for (const detail of ['Check the email and draft a reply', 'What next?']) {
+        await act(async () => { window.dispatchEvent(new CustomEvent('friday:compose', { detail })); });
+        await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Send message"]')!.click());
+      }
+      const messages = useAppStore.getState().messages;
+      expect(messages[messages.length - 1]?.replyPreview).toBe(reason === 'draft' ? 'r'.repeat(32) : undefined);
+      expect(JSON.stringify(sent.requests[1])).not.toContain('private');
+      expect(JSON.stringify(sent.requests[1])).not.toContain('r'.repeat(32));
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
   it('keeps the server review token with the completed GitHub preview', async () => {
     sent.reason = 'github';
     (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;

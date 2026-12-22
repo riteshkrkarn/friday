@@ -128,6 +128,7 @@ export interface SpecialistStep {
 export interface ChatMessage {
   review?: import('../lib/plan-review').PlanReview;
   skillPreview?: string;
+  replyPreview?: string;
   specialists?: SpecialistStep[];
   interrupted?: boolean;
   id: string;

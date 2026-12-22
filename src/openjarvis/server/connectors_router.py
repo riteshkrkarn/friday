@@ -120,7 +120,7 @@ except ImportError:
     ConnectRequest = None  # type: ignore[assignment,misc]
 
 
-def create_connectors_router():
+def create_connectors_router(replies=None):
     """Return an APIRouter with /connectors endpoints.
 
     Importing FastAPI inside the factory avoids a hard import-time
@@ -141,7 +141,7 @@ def create_connectors_router():
     from openjarvis.core.registry import ConnectorRegistry
 
     router = APIRouter(prefix="/v1/connectors", tags=["connectors"])
-    pending_gmail: dict[str, tuple[float, str, str]] = {}
+    pending_gmail: dict[str, tuple[float, str, str, str]] = {}
     offered: dict[str, set[str]] = {}
 
     def _scoped(instance):
@@ -584,6 +584,9 @@ def create_connectors_router():
     def disable_chat_access(connector_id: str):
         if connector_id not in chat_sources.SOURCES:
             raise HTTPException(404, "Unknown chat source")
+        if connector_id == "gmail" and replies:
+            pending_gmail.clear()
+            replies.revoke()
         chat_sources.clear(connector_id)
         # The version check also rejects work already in flight.
         cancel = _sync_cancel_events.get(connector_id)
@@ -765,6 +768,8 @@ def create_connectors_router():
         instance = _get_or_create(connector_id)
         if connector_id == "gmail":
             pending_gmail.clear()
+            if replies:
+                replies.revoke()
         if _scoped(instance):
             offered.pop(chat_sources.state(connector_id).get("link"), None)
             chat_sources.clear(connector_id)
@@ -855,9 +860,21 @@ def create_connectors_router():
             "status": "disconnected",
         }
 
+    @router.get("/gmail/drafts/access")
+    def draft_access():
+        return {"enabled": bool(replies and replies.enabled())}
+
+    @router.delete("/gmail/drafts/access")
+    @_serialized_sync
+    def disable_drafts():
+        pending_gmail.clear()
+        if replies:
+            replies.revoke()
+        return {"enabled": False}
+
     @router.post("/{connector_id}/oauth/start")
     @router.get("/{connector_id}/oauth/start")
-    async def oauth_start(connector_id: str, request: Request):
+    async def oauth_start(connector_id: str, request: Request, drafts: bool = False):
         """Redirect to the OAuth provider's consent page.
 
         The callback will come back to /v1/connectors/{id}/oauth/callback.
@@ -898,9 +915,24 @@ def create_connectors_router():
             **provider.extra_auth_params,
         }
         if connector_id == "gmail":
+            link = ""
+            if drafts:
+                from openjarvis.agents.specialists.replies import SCOPES
+
+                access = chat_sources.state("gmail")
+                if (request.method != "POST" or not replies
+                        or not access.get("synced_at")):
+                    raise HTTPException(409, "Enable and sync Gmail in Chat first.")
+                link = access["link"]
+                params.update(
+                    scope=" ".join(SCOPES), access_type="online",
+                    include_granted_scopes="false", login_hint=access["account"],
+                )
             pending_gmail.clear()
             nonce = secrets.token_urlsafe(32)
-            pending_gmail[nonce] = (time.monotonic() + 300, callback_url, client_id)
+            pending_gmail[nonce] = (
+                time.monotonic() + 300, callback_url, client_id, link,
+            )
             params["state"] = nonce
         auth_url = f"{provider.auth_endpoint}?{urlencode(params)}"
         if request.method == "POST":
@@ -940,7 +972,7 @@ def create_connectors_router():
             if (not pending or pending[0] < time.monotonic()
                     or pending[1] != str(request.url).split("?")[0]):
                 raise HTTPException(400, "Invalid or expired Gmail authorization.")
-            if _get_or_create("gmail").is_connected():
+            if not pending[3] and _get_or_create("gmail").is_connected():
                 raise HTTPException(409, "Disconnect the current Gmail account first.")
         if error:
             _style = "font-family:system-ui;text-align:center;padding:60px"
@@ -980,13 +1012,20 @@ def create_connectors_router():
             if connector_id == "gmail":
                 from openjarvis.connectors.oauth import GMAIL_READONLY
 
+                if pending[3]:
+                    replies.allow(tokens, pending[3])
+                    return HTMLResponse(
+                        "<p>Draft saving enabled. Return to Friday.</p>"
+                        "<script>setTimeout(()=>window.close(),1500)</script>"
+                    )
                 if tokens.get("scope") != GMAIL_READONLY:
                     raise ValueError("Expected Gmail read-only access.")
                 account = chat_sources.gmail_account(access_token)
         except Exception as exc:
             if connector_id == "gmail":
                 raise HTTPException(
-                    400, "Could not verify read-only Gmail access."
+                    400, "Could not verify Gmail draft access for this account."
+                    if pending[3] else "Could not verify read-only Gmail access."
                 ) from None
             _style = "font-family:system-ui;text-align:center;padding:60px"
             return HTMLResponse(
@@ -1084,6 +1123,9 @@ def create_connectors_router():
                 "chat_selected": len(saved.get("selection", [])),
                 "chat_enabled": "connected_search" in getattr(executor, "_tools", {}),
                 "chat_cloud": saved.get("cloud", False),
+                "draft_access": bool(
+                    connector_id == "gmail" and replies and replies.enabled()
+                ),
                 "account": saved.get("account", ""),
                 "partial": saved.get("partial", False),
                 "items_total": 0, "last_sync": saved.get("synced_at"),

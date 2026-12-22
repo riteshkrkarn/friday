@@ -886,7 +886,8 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
         and getattr(config.server, "planning_interpreter", False) is True
     )
     turn = None
-    if (planner is not None and request_body.messages
+    reviews = getattr(request.app.state, "reply_reviews", None)
+    if ((planner is not None or (reviews and snapshot)) and request_body.messages
             and request_body.messages[-1].role == "user"):
         from openjarvis.prompt.time_context import resolve_timezone
 
@@ -896,8 +897,19 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
         now = datetime.now(zone)
         turns = _to_messages(request_body.messages)
         turn = prepare(turns[-1].text, turns[:-1], now)
+        if reviews:
+            from openjarvis.agents.specialists.connected_intent import prepare_workflow
+
+            request_body._workflow, turn = prepare_workflow(turn)
+            if request_body._workflow:
+                request_body._reply_reviews = reviews
+        if not planner and not request_body._workflow:
+            turn = None
         request_body._prepared_turn = turn
-    candidate = turn is not None and turn.handled
+    combined_plan = bool(
+        request_body._workflow and request_body._workflow.plan != "none"
+    )
+    candidate = bool(turn and (turn.handled or request_body._workflow))
 
     personal = getattr(request.app.state, "personal_memory", None)
     personal_note = ""
@@ -937,7 +949,7 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                 usage=UsageInfo(),
             )
         if (scope and background_tasks is not None and personal.options()["capture"]
-                and not (turn and turn.planning)):
+                and not request_body._workflow and not (turn and turn.planning)):
             background_tasks.add_task(capture_turn, *capture_args)
 
     if (not request_body.tools and not caller_supplied_system
@@ -1048,7 +1060,7 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
         )
         from openjarvis.server.models import ChatMessage
 
-        if planning_scope and turn and turn.planning:
+        if planning_scope and turn and (turn.planning or combined_plan):
             from openjarvis.agents.specialists.availability import (
                 permits_recall,
                 saved_limits,
@@ -1606,6 +1618,8 @@ def _handle_agent(
     ctx.metadata["planning_limits"] = req._planning_limits
     ctx.metadata["planning_interpreter"] = req._planning_interpreter
     ctx.metadata["prepared_turn"] = req._prepared_turn
+    ctx.metadata["workflow"] = req._workflow
+    ctx.metadata["reply_reviews"] = req._reply_reviews
     ctx.metadata["allow_source_selection"] = allow_source_selection
     ctx.metadata["direct_lookup_allowed"] = direct_lookup_allowed
     ctx.metadata["configured_timezone"] = configured_timezone
@@ -1853,6 +1867,10 @@ def _handle_agent(
         reason = "unverified_action"
     return ChatCompletionResponse(
         review=review,
+        reply_preview=(
+            result.metadata.get("reply_preview")
+            if delegated and not reason else None
+        ),
         specialists=result.metadata["delegation"] if delegated else None,
         model=_actual_model(getattr(agent, "_engine", None), model),
         interruption_reason=reason,
@@ -2115,9 +2133,12 @@ async def _handle_agent_stream(
                 model=response.model,
                 choices=[StreamChoice(delta=DeltaMessage(content=content))],
             )
-            if response.review:
+            if response.review or response.reply_preview:
                 chunk = content_chunk.model_dump(mode="json")
-                chunk["review"] = response.review.model_dump(mode="json")
+                if response.review:
+                    chunk["review"] = response.review.model_dump(mode="json")
+                if response.reply_preview:
+                    chunk["reply_preview"] = response.reply_preview
                 payload = json.dumps(chunk, ensure_ascii=False, separators=(",", ":"))
                 yield f"data: {payload}\n\n"
             else:

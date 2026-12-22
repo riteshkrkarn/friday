@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { chatAccess, type ChatAccess, type ChatSource } from '../lib/connectors-api';
+import { chatAccess, gmailDraftAccess, startServerOAuth, type ChatAccess, type ChatSource } from '../lib/connectors-api';
 import type { SyncStatus } from '../types/connectors';
 
 interface Props {
@@ -17,6 +17,22 @@ export function ChatSourceAccess({ source, status, disabled, onChange }: Props) 
   const [notice, setNotice] = useState('');
   const unit = source === 'gmail' ? 'labels' : 'pages';
   const selected = status?.chat_selected ?? 0;
+
+  const changeDraftAccess = async () => {
+    setError('');
+    setNotice('');
+    setBusy(true);
+    try {
+      if (status?.draft_access) await gmailDraftAccess(true);
+      else await startServerOAuth('gmail', undefined, true);
+      setNotice(status?.draft_access ? 'Draft saving is off.' : 'You can now approve Gmail drafts in Chat.');
+      onChange();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not change Gmail draft access.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const update = async (action: 'open' | 'save' | 'off') => {
     setBusy(true);
@@ -65,6 +81,18 @@ export function ChatSourceAccess({ source, status, disabled, onChange }: Props) 
         )}
       </div>
       {status?.partial && <p>Some pages were unavailable. Check the connection in Notion.</p>}
+      {source === 'gmail' && !!selected && status?.chat_enabled && status.last_sync && (
+        <div className="mt-3 max-w-xl">
+          <strong className="text-[var(--color-text)]">Gmail drafts · {status.draft_access ? 'Enabled' : 'Optional'}</strong>
+          <p>Google’s separate permission allows reading, managing drafts and sending mail.
+            Friday uses it to verify the original message and save drafts you approve in Chat.
+            Friday never sends the reply. Access lasts up to one hour or until the server restarts.</p>
+          <button type="button" className="tn-btn tn-btn-sm mt-2" disabled={busy || disabled}
+            onClick={() => void changeDraftAccess()}>
+            {status.draft_access ? 'Turn off draft saving' : 'Allow draft saving with Google'}
+          </button>
+        </div>
+      )}
       {notice && <p role="status" className="mt-1">{notice}</p>}
       {error && <p role="alert" className="mt-1" style={{ color: 'var(--fail)' }}>{error}</p>}
       {draft && (

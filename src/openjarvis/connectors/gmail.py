@@ -544,6 +544,7 @@ class GmailConnector(BaseConnector):
                     metadata={
                         "message_id": msg_id,
                         "rfc_message_id": rfc_message_id,
+                        "reply_to": _extract_header(headers, "Reply-To"),
                         "labels": label_ids,
                         "snippet": msg.get("snippet", ""),
                         "history_id": msg.get("historyId", ""),
