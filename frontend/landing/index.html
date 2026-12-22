@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Friday — Your personal AI assistant</title>
+  <meta name="description" content="Meet Friday, an open-source personal AI assistant. Bring your email, notes, and tasks into one conversation, from your morning plan to a reply you can review.">
+  <meta name="theme-color" content="#8bcfff">
+  <link rel="icon" type="image/svg+xml" href="./friday.svg">
+  <link rel="stylesheet" href="./landing.css">
+  <script type="module" src="./landing.ts"></script>
+</head>
+<body id="top">
+  <svg class="symbols" width="0" height="0" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="out" viewBox="0 0 24 24">
+      <path d="M5 19 19 5M5 5h14v14" />
+    </symbol>
+    <symbol id="next" viewBox="0 0 24 24">
+      <path d="M3 12h18m-7-7 7 7-7 7" />
+    </symbol>
+    <symbol id="github" viewBox="0 0 24 24">
+      <path fill="currentColor" stroke="none" d="M12 .7a11.6 11.6 0 0 0-3.67 22.6c.58.1.79-.25.79-.56v-2.17c-3.23.7-3.91-1.37-3.91-1.37-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.71.08-.71 1.16.09 1.78 1.2 1.78 1.2 1.03 1.78 2.72 1.26 3.38.97.1-.75.4-1.26.73-1.55-2.57-.29-5.28-1.28-5.28-5.73 0-1.27.45-2.3 1.19-3.11-.12-.3-.52-1.48.12-3.07 0 0 .97-.31 3.19 1.19a11.05 11.05 0 0 1 5.81 0c2.22-1.5 3.19-1.19 3.19-1.19.64 1.59.24 2.77.12 3.07.74.81 1.19 1.84 1.19 3.11 0 4.46-2.71 5.43-5.3 5.72.42.36.79 1.07.79 2.15v3.19c0 .31.21.67.8.56A11.6 11.6 0 0 0 12 .7Z"/>
+    </symbol>
+    <symbol id="route" viewBox="0 0 62 16">
+      <path d="M7 8h48" stroke="currentColor" stroke-width="2.5"/>
+      <circle cx="7" cy="8" r="5" fill="currentColor"/>
+      <circle cx="31" cy="8" r="4.5" stroke="currentColor" stroke-width="2.5" fill="var(--station)"/>
+      <circle cx="55" cy="8" r="6.2" fill="var(--orange)"/>
+    </symbol>
+    <symbol id="burst" viewBox="0 0 40 40">
+      <path d="M20 0C22 16 24 18 40 20 24 22 22 24 20 40 18 24 16 22 0 20 16 18 18 16 20 0" fill="currentColor"/>
+    </symbol>
+  </svg>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="mast frame">
+    <a href="#top" aria-label="Friday home" class="brand">
+      <img src="./friday.svg" width="42" height="42" alt="">Friday
+    </a>
+    <nav id="navigation" aria-label="Main">
+      <a href="#how-it-works">How it works</a>
+      <a href="#features">Features</a>
+      <a href="#integrations">Integrations</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <a class="github button" href="https://github.com/riteshkrkarn/friday">
+      <svg class="icon" aria-hidden="true"><use href="#github"/></svg>
+      GitHub <svg class="icon small" aria-hidden="true"><use href="#out"/></svg>
+    </a>
+    <button type="button" class="menu" aria-label="Menu" aria-expanded="false" aria-controls="navigation">
+      <span></span><span></span>
+    </button>
+  </header>
+  <main id="main">
+    <section class="hero" aria-labelledby="intro">
+      <img class="coast" src="./art/coast.webp" width="1672" height="941" fetchpriority="high" alt="">
+      <div class="hero-inner frame">
+        <div class="hero-copy">
+          <div class="eyebrow"><svg aria-hidden="true"><use href="#route"/></svg>Open-source AI assistant</div>
+          <h1 id="intro">Meet Friday<span>.</span></h1>
+          <p>Your personal AI assistant that connects your tools, remembers what matters, and helps you plan your day.</p>
+          <div class="actions">
+            <a class="button primary" href="https://github.com/riteshkrkarn/friday#quick-start">
+              Get started <svg class="icon" aria-hidden="true"><use href="#out"/></svg>
+            </a>
+            <a href="#how-it-works" class="watch">
+              <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14.8" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M13 10.8a.7.7 0 0 1 1-.6l8 5.2q.7.6 0 1.2l-8 5.2a.7.7 0 0 1-1-.6Z" fill="currentColor"/></svg>
+              See it in action
+            </a>
+          </div>
+        </div>
+        <div class="traveler" aria-hidden="true">
+          <div class="float">
+            <img src="./art/friday.webp" width="1254" height="1254" fetchpriority="high" alt="">
+            <svg class="hello" viewBox="0 0 74 72" fill="none" stroke="currentColor" stroke-width="5.5" stroke-linecap="round">
+              <path d="m6 53 23 8M21 19l22 24M56 5l6 25"/>
+            </svg>
+          </div>
+          <svg class="spark spark-a"><use href="#burst"/></svg>
+          <svg class="spark spark-b"><use href="#burst"/></svg>
+          <svg class="spark spark-c"><use href="#burst"/></svg>
+        </div>
+      </div>
+      <button type="button" class="motion-toggle" aria-label="Pause animation" title="Pause animation">
+        <svg viewBox="0 0 20 20" aria-hidden="true" fill="currentColor">
+          <path class="pause" d="M5 4h3v12H5zm7 0h3v12h-3z"/>
+          <path class="play" d="m6 3 11 7-11 7z"/>
+        </svg>
+      </button>
+    </section>
+
+    <section class="tour section" id="how-it-works" aria-labelledby="tour-title">
+      <div class="frame tour-layout">
+        <div class="tour-intro">
+          <div class="eyebrow"><svg aria-hidden="true"><use href="#route"/></svg>How it works</div>
+          <h2 id="tour-title">One conversation. <br>Room to change <br>your mind<span>.</span></h2>
+        </div>
+        <div class="steps" aria-label="Walkthrough steps" role="group">
+          <button type="button" aria-pressed="true" aria-controls="example" data-step="0">Check the details</button>
+          <button type="button" aria-pressed="false" aria-controls="example" data-step="1">Adjust the plan</button>
+          <button type="button" aria-pressed="false" aria-controls="example" data-step="2">Review the reply</button>
+        </div>
+        <div class="example" id="example">
+          <div class="example-bar">
+            <span><img src="./friday.svg" width="27" height="27" alt=""> Friday</span>
+            <span class="caption">Chat preview</span>
+          </div>
+          <div class="dialogue" aria-live="polite" aria-atomic="true">
+            <div class="exchange">
+              <p class="question">Check my inbox and notes. When is the conference proposal due?</p>
+              <div class="response">
+                <h3>Two dates came up.</h3>
+                <p>The email and your notes disagree. I’d check with the organizer before committing.</p>
+                <div class="evidence">
+                  <div><b>Gmail</b> From Kai <time datetime="06-12">June 12</time></div>
+                  <div><b>Notion</b> Conference notes <time datetime="06-09">June 9</time></div>
+                </div>
+              </div>
+            </div>
+            <div class="exchange" aria-hidden="true">
+              <p class="question">Actually, I only have one session today. What should I tackle first?</p>
+              <div class="response">
+                <h3>Start with the proposal.</h3>
+                <p>Use your one session for the outline. You can make progress while you wait for the confirmed date.</p>
+                <div class="evidence">
+                  <div><b>Today</b> Outline the proposal</div>
+                  <div><b>Later</b> Polish the slides</div>
+                </div>
+              </div>
+            </div>
+            <div class="exchange" aria-hidden="true">
+              <p class="question">Draft a quick reply asking Kai to confirm.</p>
+              <div class="response">
+                <h3>Ready for your review.</h3>
+                <blockquote>Hi Kai, could you confirm the submission deadline for the conference proposal? Thanks!</blockquote>
+                <span class="caption">Local draft · Nothing sent</span>
+              </div>
+            </div>
+          </div>
+          <div class="example-controls">
+            <span class="caption" id="progress">01 / 03</span>
+            <button type="button" id="advance"><span>Next step</span> <svg class="icon" aria-hidden="true"><use href="#next"/></svg></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="features section" id="features" aria-labelledby="features-title">
+      <div class="frame">
+        <div class="eyebrow"><svg aria-hidden="true"><use href="#route"/></svg>Features</div>
+        <h2 id="features-title">Built around your day<span>.</span></h2>
+        <div class="feature-list">
+          <article>
+            <img src="./art/agenda.svg" loading="lazy" width="224" height="164" alt="">
+            <h3>See what fits</h3>
+            <p>Start with a morning brief or plan your whole week. Friday checks deadlines, suggests what to tackle first, and flags what won’t fit.</p>
+          </article>
+          <article>
+            <img src="./art/memory.svg" loading="lazy" width="224" height="164" alt="">
+            <h3>Decide what sticks</h3>
+            <p>Save a project name or a focus limit. Choose what Friday can recall in future chats, what stays on your device, and what to forget.</p>
+          </article>
+          <article>
+            <img src="./art/switch.svg" loading="lazy" width="224" height="164" alt="">
+            <h3>Pick a model for the task</h3>
+            <p>Choose a model for a quick question or a longer review. Connect a cloud provider like Groq or NVIDIA NIM, or use a local runtime.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="integrations section" id="integrations" aria-labelledby="integrations-title">
+      <div class="frame network">
+        <div>
+          <div class="eyebrow"><svg aria-hidden="true"><use href="#route"/></svg>Integrations</div>
+          <h2 id="integrations-title">Your tools, <br>one chat<span>.</span></h2>
+          <p>Ask for the outcome you want. Friday picks from the tools you’ve enabled and checks the sources you’ve shared.</p>
+          <a class="text-link" href="https://github.com/riteshkrkarn/friday#add-a-skill-from-github">How to add a skill <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
+        </div>
+        <svg class="rails" viewBox="0 0 164 600" preserveAspectRatio="none" fill="none" stroke-width="5" aria-hidden="true">
+          <path stroke="var(--sky)" d="M0 284h34l29-29V91l41-41h60M63 184l34-34h67"/>
+          <path stroke="var(--orange)" d="M0 300h48l50-50h66M48 300l50 50h66"/>
+          <path stroke="var(--mint)" d="M0 316h34l29 29v164l41 41h60M63 416l34 34h67"/>
+        </svg>
+        <dl>
+          <div><dt>Gmail</dt><dd>Check selected mail and prepare replies for review.</dd></div>
+          <div><dt>Notion</dt><dd>Find details in the pages you’ve shared.</dd></div>
+          <div><dt>GitHub</dt><dd>Paste a repo link to review and add compatible skills.</dd></div>
+          <div><dt>Agent Reach</dt><dd>Read public GitHub issues and available video captions.</dd></div>
+          <div><dt>Sellbird</dt><dd>See how many leads and drafts need review.</dd></div>
+          <div><dt>LearnHarness</dt><dd>Pick up an unfinished exercise from a study summary.</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="section" id="faq" aria-labelledby="faq-title">
+      <div class="frame questions">
+        <div>
+          <div class="eyebrow"><svg aria-hidden="true"><use href="#route"/></svg>FAQ</div>
+          <h2 id="faq-title">Good to know<span>.</span></h2>
+        </div>
+        <div class="answers">
+          <details>
+            <summary>Where can I use Friday?</summary>
+            <p>Run Friday on your computer and open it in a browser, or use the Windows desktop app. The <a href="https://github.com/riteshkrkarn/friday#quick-start">setup guide</a> walks you through starting from source.</p>
+          </details>
+          <details>
+            <summary>Is Friday open source?</summary>
+            <p>Yes. Friday builds on OpenJarvis and is available under the Apache 2.0 license. You bring your own provider keys. Providers may charge for usage or apply rate limits.</p>
+          </details>
+          <details>
+            <summary>What stays on my device?</summary>
+            <p>Friday stores tasks and saved memories locally. When you use a cloud model, your messages and permitted context can go to that provider. You can control memory, recall, and sharing separately.</p>
+          </details>
+          <details>
+            <summary>Can I use my voice?</summary>
+            <p>On Windows, capture a task with a keyboard shortcut and your microphone. Choose local transcription with Whisper or connect Deepgram for cloud transcription.</p>
+          </details>
+          <details>
+            <summary>How do reminders work?</summary>
+            <p>Review tasks and suggested routines in Today. You can approve a recurring reminder, set quiet hours, and choose web, email, or Telegram delivery. Friday needs to be running to deliver reminders.</p>
+          </details>
+          <details>
+            <summary>Will Friday send a reply for me?</summary>
+            <p>Friday drafts a reply for you to review. Saving a draft to Gmail needs separate permission and your approval. You send it yourself from Gmail.</p>
+          </details>
+          <details>
+            <summary>Can I add any GitHub repository?</summary>
+            <p>Paste a public repository link to see which guides and skills Friday can use. You review what to add. Running code requires a supported tool with its own permissions.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+    <section class="dusk" aria-labelledby="closing-title">
+      <img src="./art/dusk.webp" loading="lazy" alt="" width="2022" height="778">
+      <div class="frame">
+        <h2 id="closing-title">Make Friday yours<span>.</span></h2>
+        <a class="button primary" href="https://github.com/riteshkrkarn/friday#quick-start">Get started <svg class="icon" aria-hidden="true"><use href="#out"/></svg></a>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <div class="frame footer-inner">
+      <a href="#top" class="brand" aria-label="Friday, back to top"><img src="./friday.svg" width="36" height="36" alt="">Friday</a>
+      <span>Built on <a href="https://github.com/open-jarvis/OpenJarvis">OpenJarvis</a></span>
+      <a href="https://github.com/riteshkrkarn/friday">GitHub</a>
+      <a href="https://github.com/riteshkrkarn/friday/blob/main/LICENSE">Apache 2.0</a>
+      <a href="#top" class="back" aria-label="Back to top"><svg class="icon" aria-hidden="true"><use href="#next"/></svg></a>
+    </div>
+  </footer>
+</body>
+</html>

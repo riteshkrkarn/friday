@@ -10,6 +10,9 @@
   },
   "scripts": {
     "dev": "vite",
+    "dev:landing": "vite landing --port 5174",
+    "build:landing": "tsc --noEmit -p landing && vite build landing --base ./",
+    "preview:landing": "vite preview landing --port 4174",
     "build": "tsc -b && vite build",
     "build:tauri": "tsc -b && vite build --outDir dist",
     "preview": "vite preview",

@@ -98,6 +98,14 @@ The [memory evaluation](src/openjarvis/memory/evaluate.py) uses temporary databa
 
 ---
 
+## Standalone landing page
+
+The [landing page](frontend/landing/index.html) uses local artwork and a scripted Chat preview. It runs without the backend, provider keys or connected accounts.
+
+From `frontend`, run `npm install` if needed, then `npm run dev:landing` and open [localhost:5174](http://localhost:5174/). Use `npm run build:landing` to create the static site in `frontend/landing/dist/` and `npm run preview:landing` to check it on port 4174. The app and desktop builds stay separate.
+
+---
+
 ## Technical architecture
 
 The [React and TypeScript client](frontend/src/components/Chat/InputArea.tsx) runs in a browser through Vite or in the [Tauri desktop shell](frontend/src-tauri). Both use the same local FastAPI server. The Python package and configuration variables retain the `openjarvis` name inherited from the base project.
