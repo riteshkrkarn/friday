@@ -10,6 +10,7 @@ from typing import Any, Dict, List
 
 import httpx
 
+from openjarvis.core import ai_metering as meter
 from openjarvis.core.types import Message
 from openjarvis.engine._base import (
     EngineConnectionError,
@@ -182,6 +183,7 @@ class MultiEngine(InferenceEngine):
             f"Check that the expected backend (e.g. vLLM server) is reachable."
         )
 
+    @meter.scope()
     def generate(
         self,
         messages: Sequence[Message],
@@ -219,6 +221,7 @@ class MultiEngine(InferenceEngine):
                 )
         raise AssertionError("unreachable")
 
+    @meter.stream_run
     async def stream(
         self,
         messages: Sequence[Message],
@@ -257,6 +260,7 @@ class MultiEngine(InferenceEngine):
                     routes[index + 1][0],
                 )
 
+    @meter.stream_run
     async def stream_full(
         self,
         messages: Sequence[Message],

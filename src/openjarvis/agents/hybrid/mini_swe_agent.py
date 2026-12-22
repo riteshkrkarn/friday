@@ -59,6 +59,7 @@ from openjarvis.agents.hybrid._prices import (
     is_gpt5_family,
     supports_temperature,
 )
+from openjarvis.core import ai_metering as meter
 from openjarvis.core.registry import AgentRegistry
 
 # Gemini's FunctionDeclaration.parameters expects a Schema-shaped dict (or
@@ -576,7 +577,7 @@ def _loop_cloud_anthropic(
         if supports_temperature(model):
             kwargs["temperature"] = 0.0
         t0 = time.time()
-        msg = client.messages.create(**kwargs)
+        msg = meter.invoke("anthropic", client.messages.create, **kwargs)
         _bump_cloud_calls()
         latency = time.time() - t0
         tokens_in += msg.usage.input_tokens
@@ -729,7 +730,7 @@ def _loop_cloud_openai(
             kwargs["max_tokens"] = turn_max_tokens
             kwargs["temperature"] = 0.0
         t0 = time.time()
-        resp = client.chat.completions.create(**kwargs)
+        resp = meter.invoke("openai", client.chat.completions.create, **kwargs)
         _bump_cloud_calls()
         latency = time.time() - t0
         u = resp.usage
@@ -944,7 +945,9 @@ def _loop_cloud_gemini(
             ),
         )
         t0 = time.time()
-        resp = client.models.generate_content(
+        resp = meter.invoke(
+            "gemini",
+            client.models.generate_content,
             model=model,
             contents=contents,
             config=cfg,
@@ -1299,7 +1302,9 @@ def _compact_local_messages(
     summary = ""
     try:
         if client is not None:
-            resp = client.chat.completions.create(
+            resp = meter.invoke(
+                "local",
+                client.chat.completions.create,
                 model=model,
                 messages=summary_input,
                 temperature=0.0,
@@ -1386,7 +1391,9 @@ def _loop_local(
             )
         t0 = time.time()
         try:
-            resp = client.chat.completions.create(
+            resp = meter.invoke(
+                "local",
+                client.chat.completions.create,
                 model=model,
                 messages=messages,
                 temperature=0.0,
@@ -1426,7 +1433,9 @@ def _loop_local(
                 trace_prefix=trace_prefix,
                 compact_at_tokens=max(8_000, compact_at_tokens // 2),
             )
-            resp = client.chat.completions.create(
+            resp = meter.invoke(
+                "local",
+                client.chat.completions.create,
                 model=model,
                 messages=messages,
                 temperature=0.0,

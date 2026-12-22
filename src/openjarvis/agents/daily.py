@@ -40,9 +40,9 @@ def reports_for(text):
     return actions
 
 
-def run_reports(executor, actions, timezone, results):
+def run_reports(executor, actions, timezone, results, *, report_day=""):
     _, zone = resolve_timezone(timezone)
-    day = datetime.now(zone).date().isoformat()
+    day = report_day or datetime.now(zone).date().isoformat()
     parts = []
     failed = []
     for action in actions:

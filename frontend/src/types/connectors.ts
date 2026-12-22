@@ -27,6 +27,7 @@ export interface ConnectorMeta {
 }
 
 export interface OAuthSetupInfo {
+  redirect_uri?: string;
   provider: string;
   setup_url: string;
   setup_hint: string;
@@ -45,6 +46,11 @@ export interface ConnectorInfo {
 }
 
 export interface SyncStatus {
+  chat_selected?: number;
+  chat_enabled?: boolean;
+  chat_cloud?: boolean;
+  account?: string;
+  partial?: boolean;
   state: "idle" | "syncing" | "stopping" | "paused" | "error";
   items_synced: number;
   items_total: number;
@@ -110,16 +116,35 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
   },
   // ── Communication ──────────────────────────────────────────────────
   {
-    // Unified Gmail card. Defaults to the IMAP (app-password) flow because
-    // it needs no Google Cloud setup; the OAuth path is offered as an
-    // "Advanced" disclosure rendered in DataSourcesPage.
-    connector_id: 'gmail_imap',
+    connector_id: 'gmail',
     display_name: 'Gmail',
     auth_type: 'oauth',
     category: 'communication',
     icon: 'Mail',
     color: 'text-red-400',
-    description: 'Email messages and threads',
+    description: 'Ask Chat about email from selected labels. Read-only access through Google.',
+    unitLabel: 'emails',
+    steps: [
+      {
+        label: 'Enable the Gmail API in Google Cloud and create a Web application OAuth client. Add the redirect address below.',
+        url: 'https://console.cloud.google.com/apis/credentials',
+        urlLabel: 'Google Cloud credentials',
+      },
+      { label: 'Enter the client details and sign in with the account you want to search. Then choose labels for Chat.' },
+    ],
+    inputFields: [
+      { name: 'email', placeholder: 'Client ID', type: 'text' },
+      { name: 'password', placeholder: 'Client secret', type: 'password' },
+    ],
+  },
+  {
+    connector_id: 'gmail_imap',
+    display_name: 'Gmail via IMAP',
+    auth_type: 'oauth',
+    category: 'communication',
+    icon: 'Mail',
+    color: 'text-red-400',
+    description: 'General knowledge index using an app password. For selected labels in Chat, use Gmail.',
     unitLabel: 'emails',
     steps: [
       {
@@ -227,11 +252,11 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
     category: 'documents',
     icon: 'FileText',
     color: 'text-gray-300',
-    description: 'Pages and databases',
+    description: 'Ask Chat about selected pages and database entries.',
     unitLabel: 'pages',
     steps: [
       {
-        label: 'Go to notion.so/profile/integrations → click "+ New integration". Name it "Friday", select your workspace, and click Submit',
+        label: 'Create an internal integration for the workspace you want to search. Enable only Read content.',
         url: 'https://www.notion.so/profile/integrations',
         urlLabel: 'Open Notion Integrations',
       },
@@ -239,10 +264,7 @@ export const SOURCE_CATALOG: ConnectorMeta[] = [
         label: 'Copy the "Internal Integration Secret" (starts with ntn_) and paste it below',
       },
       {
-        label: 'To share ALL your pages at once: open any top-level page → click "..." (top right) → "Connections" → "Add connections" → search "Friday" → click it. This shares the page and all its sub-pages. Repeat for each top-level page, or share your entire workspace by doing this on every root page',
-      },
-      {
-        label: 'Tip: if you have a single top-level page that contains everything, sharing just that one page will share all nested sub-pages automatically',
+        label: 'In Notion, add your connection to the pages you need. After connecting, select which pages or data sources to use in Chat.',
       },
     ],
     inputFields: [

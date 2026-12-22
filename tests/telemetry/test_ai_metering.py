@@ -1,0 +1,576 @@
+"""Offline contract tests against real provider adapters and a fake MetricAI sink."""
+
+import asyncio
+import json
+import threading
+import time
+from types import SimpleNamespace
+
+import httpx
+import pytest
+
+from openjarvis.core import ai_metering as meter
+from openjarvis.core.types import Message, Role
+from openjarvis.engine.cloud import CloudEngine
+from openjarvis.engine.multi import MultiEngine
+from openjarvis.engine.nim import NIMEngine
+from openjarvis.telemetry.metricai_export import Outbox
+
+MESSAGES = [Message(role=Role.USER, content="sensitive user message")]
+NIM = "https://nim.test/v1/chat/completions"
+GROQ = "https://api.groq.com/openai/v1/chat/completions"
+USAGE = {"prompt_tokens": 120, "completion_tokens": 30, "total_tokens": 150}
+ANSWER = {
+    "model": "openai/gpt-oss-120b",
+    "usage": USAGE,
+    "choices": [
+        {
+            "message": {"role": "assistant", "content": "private answer"},
+            "finish_reason": "stop",
+            "index": 0,
+        },
+    ],
+}
+
+
+class Events(list):
+    def put(self, record):
+        self.append(record)
+
+    @property
+    def calls(self):
+        return [e for e in self if not e.get("event_type")]
+
+
+@pytest.fixture
+def events():
+    with meter.scope(sink=(sink := Events())):
+        yield sink
+
+
+@pytest.fixture
+def router(monkeypatch):
+    import openai
+
+    monkeypatch.setattr(CloudEngine, "_init_clients", lambda self: None)
+    cloud = CloudEngine()
+    cloud._groq_client = openai.OpenAI(
+        api_key="private-key",
+        base_url=GROQ.removesuffix("/chat/completions"),
+        max_retries=0,
+        http_client=httpx.Client(trust_env=False),
+    )
+    nim = NIMEngine(host="https://nim.test")
+    monkeypatch.setattr(nim, "list_models", lambda: ["nim"])
+    monkeypatch.setattr(cloud, "list_models", lambda: ["groq/openai/gpt-oss-120b"])
+    engine = MultiEngine(
+        [("nim", nim), ("cloud", cloud)],
+        fallbacks=[
+            ("nim", "nim"),
+            ("groq/openai/gpt-oss-120b", "cloud"),
+        ],
+    )
+    yield engine
+    engine.close()
+
+
+def test_fallback_is_two_attempts_one_run(router, respx_mock):
+    respx_mock.post(NIM).respond(429, json={"detail": "private provider error"})
+    respx_mock.post(GROQ).respond(200, json=ANSWER)
+    events = Events()
+    with meter.scope("planner", sink=events):
+        assert router.generate(MESSAGES, model="nim")["content"] == "private answer"
+    assert len(events) == 3 and events[-1]["event_type"] == "session_close"
+    failed, success = events.calls
+    assert failed["provider"] == "nvidia" and not failed["success"]
+    assert failed["extra"]["provider_status"] == 429
+    assert "input_tokens" not in failed
+    assert success["provider"] == "groq" and success["success"]
+    assert success["model"] == "openai/gpt-oss-120b"
+    assert success["input_tokens"] + success["output_tokens"] == 150
+    assert success["agent_id"] == "planner"
+    assert len({e["session_id"] for e in events}) == 1
+    assert len({e["idempotency_key"] for e in events}) == 3
+    for text in ("private", "sensitive", "https://", "Bearer"):
+        assert text not in json.dumps(events)
+
+
+def test_sdk_retries_are_real_attempts(events):
+    import openai
+
+    count = 0
+
+    def reply(request):
+        nonlocal count
+        count += 1
+        if count == 1:
+            raise httpx.ConnectError("private", request=request)
+        if count == 2:
+            return httpx.Response(503, json={"error": "private"})
+        return httpx.Response(200, json=ANSWER)
+
+    with openai.OpenAI(
+        api_key="fake",
+        max_retries=2,
+        http_client=httpx.Client(transport=httpx.MockTransport(reply)),
+    ) as client:
+        for _ in range(2):
+            meter.invoke(
+                "openai", client.chat.completions.create, model="gpt", messages=[]
+            )
+    assert count == 4
+    assert [e["success"] for e in events.calls] == [False, False, True, True]
+    assert len({e["idempotency_key"] for e in events.calls}) == count
+
+
+def test_nim_preserves_real_counts_before_estimation(events, respx_mock):
+    respx_mock.post(NIM).respond(200, json={**ANSWER, "usage": {"prompt_tokens": 1}})
+    engine = NIMEngine(host="https://nim.test")
+    try:
+        engine.generate(MESSAGES, model="nim")
+        assert events.calls[0]["input_tokens"] == 1
+        assert "output_tokens" not in events.calls[0]
+    finally:
+        engine.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["stream", "stream_full"])
+@pytest.mark.parametrize("fallback", [False, True])
+async def test_usage_only_last_frame(
+    router, method, fallback, respx_mock, events, monkeypatch
+):
+    monkeypatch.setenv("GROQ_API_KEY", "private-key")
+    body = "\n\n".join(
+        [
+            'data: {"choices":[{"index":0,"delta":{"content":"private"}}]}',
+            'data: {"choices":[],"usage":{"prompt_tokens":120,"completion_tokens":30}}',
+            "data: [DONE]",
+            "",
+        ]
+    )
+    if fallback:
+        respx_mock.post(NIM).respond(429)
+    route = respx_mock.post(GROQ if fallback else NIM).respond(200, text=body)
+    chunks = [c async for c in getattr(router, method)(MESSAGES, model="nim")]
+    assert len(chunks) == 1
+    assert len(events.calls) == 1 + int(fallback)
+    assert json.loads(route.calls[0].request.content)["stream_options"]["include_usage"]
+    record = events.calls[-1]
+    assert record["input_tokens"] == 120 and record["output_tokens"] == 30
+    assert record["first_token_latency_ms"] >= 0
+    assert record["success"] and not record["stream_interrupted"]
+    assert "private" not in json.dumps(events)
+
+
+@pytest.mark.asyncio
+async def test_partial_stream_closes_once(events, respx_mock):
+    respx_mock.post(NIM).respond(
+        200, text='data: {"choices":[{"delta":{"content":"a"}}]}\n'
+    )
+    engine = NIMEngine(host="https://nim.test")
+    it = engine.stream(MESSAGES, model="nim")
+    assert await anext(it) == "a"
+    await it.aclose()
+    await it.aclose()
+    engine.close()
+    assert len(events.calls) == 1
+    assert events.calls[0]["stream_interrupted"]
+    assert "output_tokens" not in events.calls[0]
+
+
+@pytest.mark.asyncio
+async def test_concurrent_sessions_and_late_worker():
+    events = Events()
+    barrier = threading.Barrier(2)
+    release = threading.Event()
+
+    def perform():
+        with meter.Attempt("groq", "gpt"):
+            barrier.wait(timeout=5)
+            release.wait(timeout=5)
+
+    async def run(role):
+        with meter.scope(role, sink=events):
+            task = asyncio.create_task(asyncio.to_thread(perform))
+            await asyncio.sleep(0.05)
+        return task
+
+    workers = await asyncio.gather(run("planning"), run("research"))
+    release.set()
+    await asyncio.gather(*workers)
+    assert {e["agent_id"] for e in events.calls} == {"planning", "research"}
+    assert len({e["session_id"] for e in events.calls}) == 2
+    for call in events.calls:
+        assert [
+            e.get("event_type") for e in events if e["session_id"] == call["session_id"]
+        ] == [None, "session_close"]
+
+
+def test_outbox_ack_replay_and_privacy(tmp_path, monkeypatch, respx_mock):
+    pytest.importorskip("metricai")
+    monkeypatch.setenv("OPENAI_API_KEY", "must-never-leave")
+    monkeypatch.setenv("METRICAI_PROXY_URL", "https://metricai.test")
+    path = str(tmp_path / "usage.db")
+    route = respx_mock.post("https://metricai.test/v1/sdk/events").mock(
+        side_effect=[httpx.Response(503), httpx.Response(200), httpx.Response(200)]
+    )
+    box = Outbox(path, "fake")
+    with meter.scope("research", sink=box):
+        with meter.Attempt("nvidia", "sample") as call:
+            call.observe(ANSWER)
+    assert box.status()["queued"] == 2
+    assert not box.send_one()
+    assert len(route.calls) == 1
+    assert box._client.config.active_providers == ()
+    assert box.status()["retrying"] == 1
+    box.close()
+    other = Outbox(path, "new-project")
+    assert not other.send_one()
+    other.close()
+    box = Outbox(path, "fake")
+    monkeypatch.setattr(time, "time", lambda: 2500000000)
+    assert box.send_one() and box.send_one() and not box.send_one()
+    assert box.status()["queued"] == 0
+    first, replay, close = [r.request for r in route.calls]
+    assert first.headers["Idempotency-Key"] == replay.headers["Idempotency-Key"]
+    assert json.loads(first.content) == json.loads(replay.content)
+    assert b"private" not in first.content and "must-never-leave" not in str(
+        first.headers
+    )
+    assert json.loads(close.content)["event_type"] == "session_close"
+    box.close()
+
+
+def test_queue_bound_and_disabled_path(tmp_path):
+    events = Events()
+    with meter.scope(sink=events):
+        with meter.scope("no-ai-here"):
+            pass
+    assert not events
+    box = Outbox(str(tmp_path / "test.db"), "fake", capacity=2)
+    with meter.scope(sink=box):
+        for _ in range(2):
+            with meter.Attempt("ollama", "local"):
+                pass
+    assert box.status()["queued"] == 2
+    assert box.status()["dropped"] == 1
+    box.close()
+    assert (
+        meter.acquire(SimpleNamespace(metricai=SimpleNamespace(enabled=False))) is None
+    )
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_app_sends_ai_only(tmp_path, monkeypatch, stream):
+    from unittest.mock import MagicMock
+
+    from fastapi.testclient import TestClient
+
+    from openjarvis.agents.native_openhands import NativeOpenHandsAgent
+    from openjarvis.core.config import JarvisConfig
+    from openjarvis.server.app import create_app
+    from openjarvis.tools.item_tools import ItemStoreTool
+
+    monkeypatch.setenv("METRICAI_API_KEY", "synthetic-only")
+    monkeypatch.setattr(Outbox, "start", lambda self: None)
+    config = JarvisConfig()
+    config.metricai.enabled = True
+    config.metricai.db_path = str(tmp_path / "events.db")
+    config.metricai.pricing = {"groq:gpt": "unpriced"}
+    config.agent.context_from_memory = False
+    config.capture.enabled = config.reminders.enabled = False
+    engine = MagicMock(engine_id="mock")
+    agent = NativeOpenHandsAgent(
+        engine, "mock", tools=[ItemStoreTool(str(tmp_path / "items.db"))]
+    )
+    app = create_app(engine, "mock", agent=agent, config=config)
+
+    @app.post("/test-ai")
+    def ai_only():
+        with meter.scope("research"):
+            with meter.Attempt("groq", "gpt") as attempt:
+                attempt.observe(ANSWER | {"model": "gpt"})
+
+    with TestClient(app) as client:
+        client.get("/health")
+        client.get("/route-that-does-not-exist")
+        client.post("/v1/chat/completions", json={})
+        response = client.post(
+            "/v1/chat/completions",
+            json={
+                "model": "mock",
+                "stream": stream,
+                "messages": [
+                    {"role": "user", "content": "List my tasks with status open"}
+                ],
+            },
+        )
+        assert response.status_code == 200
+        assert client.get("/v1/telemetry/ai").json()["queued"] == 0
+        assert client.post("/test-ai").status_code == 200
+        status = client.get("/v1/telemetry/ai").json()
+        assert status["queued"] == 2
+        assert len(status["calls"]) == 1
+        assert status["calls"][0]["pricing"] == "unpriced"
+        assert "synthetic-only" not in json.dumps(status)
+    assert meter.current() is None
+
+
+def test_tool_worker_and_ai_services(events, monkeypatch, respx_mock):
+    import sys
+    from unittest.mock import MagicMock
+
+    from openjarvis.core.types import ToolCall
+    from openjarvis.memory.search import CloudVectors
+    from openjarvis.speech.deepgram import DeepgramSpeechBackend
+    from openjarvis.tools._stubs import ToolExecutor
+    from openjarvis.tools.web_search import WebSearchTool
+
+    monkeypatch.setenv("OPENAI_API_KEY", "private")
+    respx_mock.post("https://api.openai.com/v1/embeddings").respond(
+        200,
+        json={
+            "data": [{"index": 0, "embedding": [0.1]}],
+            "usage": {"prompt_tokens": 9},
+        },
+    )
+    respx_mock.post("https://api.deepgram.com/v1/listen").respond(
+        200, json={"metadata": {"duration": 4.5}, "results": {"channels": []}}
+    )
+    fake = MagicMock()
+    fake.TavilyClient.return_value.search.return_value = {
+        "results": [],
+        "usage": {"credits": 2},
+    }
+    monkeypatch.setitem(sys.modules, "tavily", fake)
+    with meter.scope("research"):
+        CloudVectors().embed(["private"])
+        DeepgramSpeechBackend(api_key="private").transcribe(b"private")
+        tool = WebSearchTool(api_key="private", engine="tavily")
+        executor = ToolExecutor([tool])
+        executor.execute(ToolCall("search", "web_search", '{"query":"private topic"}'))
+    assert [e["provider"] for e in events.calls] == ["openai", "deepgram", "tavily"]
+    embedding, voice, search = events.calls
+    assert embedding["input_tokens"] == 9
+    assert voice["modalities"]["audio_seconds"] == 4.5
+    assert search["extra"]["tool_name"] == "web_search"
+    assert search["extra"]["credits"] == 2 and search["agent_id"] == "research"
+    assert len({e["session_id"] for e in events.calls}) == 1
+    assert "private" not in json.dumps(events)
+
+
+def test_temperature_retry_counts_once_per_send(events):
+    from unittest.mock import MagicMock
+
+    from openjarvis.engine.cloud import _chat_completion_with_temperature_retry
+
+    client = MagicMock()
+    client.chat.completions.create.side_effect = [
+        ValueError("temperature unsupported_value"),
+        ANSWER,
+    ]
+    _chat_completion_with_temperature_retry(
+        client, {"model": "gpt", "temperature": 0.7}
+    )
+    assert [e["success"] for e in events.calls] == [False, True]
+
+
+def test_dispatch_worker_retries_same_key_after_missing_ack(tmp_path):
+    class Delivery:
+        def __init__(self):
+            self.keys = []
+            self.done = threading.Event()
+
+        def track(self, **record):
+            self.keys.append(record["idempotency_key"])
+            if len(self.keys) == 1:
+                return None
+            if record.get("event_type") == "session_close":
+                self.done.set()
+            return {"ok": True, "status_code": 200}
+
+        def shutdown(self):
+            pass
+
+    client = Delivery()
+    box = Outbox(str(tmp_path / "worker.db"), "test", client=client)
+    box.start()
+    try:
+        with meter.scope(sink=box):
+            with meter.Attempt("nvidia", "gpt"):
+                pass
+        assert client.done.wait(5)
+    finally:
+        box.close()
+    assert len(client.keys) == 3 and client.keys[0] == client.keys[1] != client.keys[2]
+
+
+def test_anthropic_stream_retries_on_open(events):
+    anthropic = pytest.importorskip("anthropic")
+    frames = [
+        {
+            "type": "message_start",
+            "message": {
+                "id": "msg_1",
+                "type": "message",
+                "role": "assistant",
+                "model": "claude",
+                "content": [],
+                "usage": {"input_tokens": 20, "output_tokens": 1},
+            },
+        },
+        {
+            "type": "message_delta",
+            "delta": {"stop_reason": "end_turn"},
+            "usage": {"output_tokens": 9},
+        },
+        {"type": "message_stop"},
+    ]
+    body = "".join(
+        f"event: {item['type']}\ndata: {json.dumps(item)}\n\n" for item in frames
+    )
+    http = getattr(anthropic._base_client, "httpx2", httpx)
+    responses = iter(
+        [
+            http.Response(429, headers={"retry-after-ms": "1"}),
+            http.Response(
+                200, headers={"content-type": "text/event-stream"}, text=body
+            ),
+        ]
+    )
+    transport = http.MockTransport(lambda _: next(responses))
+    with anthropic.Anthropic(
+        api_key="private", max_retries=1, http_client=http.Client(transport=transport)
+    ) as client:
+        with meter.message_stream(
+            client.messages, model="claude", messages=[], max_tokens=100
+        ) as (stream, attempt):
+            for frame in stream:
+                attempt.observe(frame)
+            attempt.observe(stream.get_final_message())
+    failure, success = events.calls
+    assert failure["extra"]["provider_status"] == 429
+    assert failure["stream_interrupted"] and success["success"]
+    assert success["input_tokens"] == 20 and success["output_tokens"] == 9
+
+
+def test_external_agent_only_counts_provider_reports(events, monkeypatch):
+    from unittest.mock import MagicMock
+
+    from openjarvis.agents import opencode
+
+    agent = opencode.OpenCodeAgent(
+        MagicMock(),
+        "local",
+        api_version="v2",
+        provider_base_url="http://localhost:1234/v1",
+    )
+    monkeypatch.setattr(agent, "_ensure_server", lambda: None)
+    monkeypatch.setattr(agent, "_execution_denied_result", lambda: None)
+    client = MagicMock()
+    client.__enter__.return_value.post.return_value.json.return_value = {"id": "test"}
+    monkeypatch.setattr(agent, "_client", lambda: client)
+    record = {
+        "type": "assistant",
+        "id": "a",
+        "content": [],
+        "finish": "stop",
+        "tokens": {"input": 5, "output": 6},
+    }
+    monkeypatch.setattr(
+        opencode,
+        "_fetch_v2_messages",
+        lambda *_: [
+            record,
+            record,
+            dict(record, id="b"),
+            {"type": "idle", "outcome": "succeeded"},
+        ],
+    )
+    result = agent.run("private")
+    assert not result.metadata.get("error")
+    assert len(events.calls) == 2
+    for call in events.calls:
+        assert call["input_tokens"] == 5 and call["output_tokens"] == 6
+        assert "latency_ms" not in call
+        assert call["extra"]["source"] == "provider_report"
+
+
+def test_modalities_and_streaming_snapshots(events):
+    meter.invoke("openai", lambda: {"data": [{"url": "private"}]}, _images=True)
+    assert events.calls[0]["modalities"] == {"image_count": 1}
+    snapshots = [
+        {"usage_metadata": {"prompt_token_count": 8, "candidates_token_count": n}}
+        for n in (1, 2, 3)
+    ]
+    assert (
+        list(meter.invoke("gemini", lambda: iter(snapshots), _stream=True)) == snapshots
+    )
+    assert len(events.calls) == 2
+    assert (
+        events.calls[1]["input_tokens"] == 8 and events.calls[1]["output_tokens"] == 3
+    )
+    assert "private" not in json.dumps(events)
+
+
+def test_hybrid_adapter_skips_already_metered_calls(events):
+    class Client:
+        def original(self, **kwargs):
+            return ANSWER
+
+        def create(self, **kwargs):
+            return meter.hybrid_create("openai", Client.original, self, **kwargs)
+
+    client = Client()
+    client.create(model="outside-hybrid")
+    assert not events.calls
+    with meter.hybrid_run():
+        client.create(model="via-third-party")
+        meter.invoke("groq", client.create, model="via-friday")
+    assert [call["provider"] for call in events.calls] == ["openai", "groq"]
+    assert sum(e["input_tokens"] for e in events.calls) == 240
+
+
+def test_lost_ack_after_fallback_cannot_rebill_or_repeat_inference(
+    tmp_path, router, respx_mock, monkeypatch
+):
+    nim = respx_mock.post(NIM).respond(429)
+    groq = respx_mock.post(GROQ).respond(200, json=ANSWER)
+    accepted = {}
+    deliveries = []
+
+    class Ingest:
+        def track(self, **event):
+            key = event["idempotency_key"]
+            deliveries.append(key)
+            accepted.setdefault(key, event)
+            if len(deliveries) == 2:
+                # The receiver persisted the successful call, then the ACK was lost.
+                raise TimeoutError()
+            return {"ok": True, "status_code": 200}
+
+        def shutdown(self):
+            pass
+
+    path = str(tmp_path / "outbox.db")
+    box = Outbox(path, "test", client=Ingest())
+    with meter.scope(sink=box):
+        router.generate(MESSAGES, model="nim")
+    assert box.send_one() and not box.send_one()
+    box.close()
+    monkeypatch.setattr(time, "time", lambda: 2500000000)
+    box = Outbox(path, "test", client=Ingest())
+    assert box.send_one() and box.send_one()
+    assert box.status()["queued"] == 0
+    box.close()
+    assert nim.call_count == groq.call_count == 1
+    assert len(deliveries) == 4 and deliveries[1] == deliveries[2]
+    attempts = [e for e in accepted.values() if e.get("event_type") != "session_close"]
+    assert len(attempts) == 2
+    assert (
+        sum(e.get("input_tokens", 0) + e.get("output_tokens", 0) for e in attempts)
+        == 150
+    )
+    assert len({e["user_id"] for e in accepted.values()}) == 1
+    assert len({e["session_id"] for e in accepted.values()}) == 1

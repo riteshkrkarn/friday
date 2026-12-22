@@ -1,6 +1,6 @@
 // Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 import { useRef, useEffect, useState, useCallback, type CSSProperties } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { SuggestionNotice } from './SuggestionNotice';
 import { MessageBubble } from './MessageBubble';
 import { InputArea } from './InputArea';
@@ -8,6 +8,7 @@ import { StreamingDots } from './StreamingDots';
 import { useAppStore } from '../../lib/store';
 import { shouldAutoplayFinishedReply, useTtsStore } from '../../lib/tts';
 import { stripThinkTags } from '../../lib/message-text';
+import { reviewText, validReview } from '../../lib/plan-review';
 import { ArrowDown, X } from 'lucide-react';
 import { Station } from '../transit';
 import { listConnectors } from '../../lib/connectors-api';
@@ -25,6 +26,12 @@ export function ChatArea() {
   const messages = useAppStore((s) => s.messages);
   const streamState = useAppStore((s) => s.streamState);
   const navigate = useNavigate();
+  const location = useLocation();
+  useEffect(() => {
+    if (location.state?.discussToday !== true) return;
+    window.dispatchEvent(new CustomEvent('friday:compose', { detail: 'What should I focus on today?' }));
+    navigate('/', { replace: true, state: null });
+  }, [location.state, navigate]);
   const listRef = useRef<HTMLDivElement>(null);
   const shouldAutoScroll = useRef(true);
   const wasStreaming = useRef(false);
@@ -81,7 +88,10 @@ export function ChatArea() {
       if (currentLast?.id !== completedMessageId || currentTts.available !== true) return;
       if (currentTts.autoSpokenId === completedMessageId) return;
 
-      const text = stripThinkTags(currentLast.content);
+      const previous = app.messages[app.messages.length - 3]?.review;
+      const text = validReview(currentLast.review)
+        ? reviewText(currentLast.review, validReview(previous) ? previous : undefined)
+        : stripThinkTags(currentLast.content);
       if (!text) return;
       currentTts.markAutoSpoken(completedMessageId);
       void currentTts.speak(completedMessageId, text);
@@ -107,7 +117,14 @@ export function ChatArea() {
     }
     wasStreaming.current = isCurrentChatStreaming;
     if (shouldAutoScroll.current && listRef.current) {
-      listRef.current.scrollTop = listRef.current.scrollHeight;
+      const list = listRef.current;
+      const last = messages[messages.length - 1];
+      // With a tall review, keep the recommendation visible above the fold.
+      const plan = !isCurrentChatStreaming && last?.review
+        && list.querySelector('.plan-summary[data-latest="true"]');
+      list.scrollTop = plan
+        ? list.scrollTop + plan.getBoundingClientRect().top - list.getBoundingClientRect().top - 20
+        : list.scrollHeight;
     }
   }, [messages, currentStreamContent, isCurrentChatStreaming]);
 
@@ -135,7 +152,7 @@ export function ChatArea() {
   // Starters fill the composer; nothing is sent until the person presses Send.
   const starters: Array<{ title: string; prompt: string }> = [
     { title: 'Brief me on today', prompt: 'Show my morning brief.' },
-    { title: 'What is due this week?', prompt: 'List everything due in the next 7 days, soonest first.' },
+    { title: 'Review my week', prompt: 'Prepare my weekly review.' },
     { title: 'Draft a project update', prompt: 'Draft a short status update for my project: ' },
     { title: 'Log a win', prompt: 'Add this to my achievements so it lands on my resume: ' },
   ];
@@ -150,7 +167,9 @@ export function ChatArea() {
     { label: 'Walkthrough', onClick: () => navigate('/get-started') },
   ];
 
-  const compose = (text: string) => window.dispatchEvent(new CustomEvent('friday:compose', { detail: text }));
+  const compose = (text: string) => {
+    window.dispatchEvent(new CustomEvent('friday:compose', { detail: text }));
+  };
   return (
     <div className="flex flex-col h-full">
       {/* Data sources banner */}
@@ -232,6 +251,8 @@ export function ChatArea() {
                 <MessageBubble
                   key={msg.id}
                   message={msg}
+                  previousReview={messages[i - 2]?.review}
+                  latest={isLastAssistant}
                   isLive={isLastAssistant && isCurrentChatStreaming}
                 />
               );

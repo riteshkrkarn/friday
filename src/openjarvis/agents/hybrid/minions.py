@@ -56,6 +56,7 @@ from openjarvis.agents.hybrid._openai_retry import (
 )
 from openjarvis.agents.hybrid._prices import NO_TEMP_PREFIXES, default_max_output_tokens
 from openjarvis.agents.hybrid.mini_swe_agent import run_swe_agent_loop
+from openjarvis.core import ai_metering as meter
 from openjarvis.core.registry import AgentRegistry
 
 MINIONS_SWE_PLANNER_SYS = (
@@ -220,7 +221,7 @@ def _patch_anthropic_globally() -> None:
                         kwargs
                     ):
                         kwargs["output_config"] = _minions_turn_schema(kwargs)
-                return orig(self, **kwargs)
+                return meter.hybrid_create("anthropic", orig, self, **kwargs)
 
             patched._hybrid_patched = True  # type: ignore[attr-defined]
             return patched
@@ -284,7 +285,9 @@ def _patch_gemini_client_usage() -> None:
         config_kwargs["system_instruction"] = system_instruction
         config = self.types.GenerateContentConfig(**config_kwargs)
 
-        response = self.client.models.generate_content(
+        response = meter.invoke(
+            "gemini",
+            self.client.models.generate_content,
             model=self.model_name,
             contents=contents,
             config=config,

@@ -6,6 +6,7 @@ import io
 import os
 from typing import List, Optional
 
+from openjarvis.core import ai_metering as meter
 from openjarvis.core.registry import SpeechRegistry
 from openjarvis.speech._stubs import SpeechBackend, TranscriptionResult
 
@@ -47,7 +48,9 @@ class OpenAIWhisperBackend(SpeechBackend):
             kwargs["language"] = language
         kwargs["response_format"] = "verbose_json"
 
-        response = self._client.audio.transcriptions.create(**kwargs)
+        response = meter.invoke(
+            "openai", self._client.audio.transcriptions.create, **kwargs
+        )
 
         return TranscriptionResult(
             text=getattr(response, "text", str(response)),

@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../lib/store', () => ({ useAppStore: vi.fn() }));
 
 import { SyncStatusDisplay } from './DataSourcesPage';
+import { ChatSourceAccess } from './ChatSourceAccess';
 import type { SyncStatus } from '../types/connectors';
 
 const baseStatus: SyncStatus = {
@@ -28,6 +29,20 @@ function renderStatus(sync: SyncStatus, disabled = false): string {
 }
 
 describe('connector lifecycle status', () => {
+  it('distinguishes a signed-in account from permission to search and share', () => {
+    const status = { ...baseStatus, account: 'me@example.test' };
+    const render = (chat_selected: number, chat_cloud: boolean) => renderToStaticMarkup(
+      <ChatSourceAccess source="gmail" status={{ ...status, chat_selected, chat_cloud }}
+        disabled={false} onChange={vi.fn()} />,
+    );
+    expect(render(0, false)).toContain('Choose labels');
+    expect(render(0, false)).toContain('Chat access off');
+    expect(render(2, false)).toContain('Local excerpts only');
+    expect(render(2, true)).toContain('Model summaries allowed');
+    expect(render(2, true)).toContain('Turn off Chat access');
+    expect(render(2, true)).toContain(status.account);
+  });
+
   it('renders pending cleanup without a competing sync action', () => {
     const html = renderStatus({ ...baseStatus, state: 'stopping' });
 

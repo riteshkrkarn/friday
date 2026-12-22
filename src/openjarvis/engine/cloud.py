@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Tuple
 
 import httpx
 
+from openjarvis.core import ai_metering as meter
 from openjarvis.core.registry import EngineRegistry
 from openjarvis.core.types import Message
 from openjarvis.engine._base import (
@@ -272,14 +273,17 @@ def _is_unsupported_temperature_error(exc: Exception) -> bool:
 def _chat_completion_with_temperature_retry(
     client: Any,
     create_kwargs: Dict[str, Any],
+    provider: str = "openai",
 ) -> Any:
     """Invoke client.chat.completions.create, retrying without temperature on 400."""
     try:
-        return client.chat.completions.create(**create_kwargs)
+        return meter.invoke(provider, client.chat.completions.create, **create_kwargs)
     except Exception as exc:
         if "temperature" in create_kwargs and _is_unsupported_temperature_error(exc):
             create_kwargs.pop("temperature", None)
-            return client.chat.completions.create(**create_kwargs)
+            return meter.invoke(
+                provider, client.chat.completions.create, **create_kwargs
+            )
         raise
 
 
@@ -660,7 +664,10 @@ class CloudEngine(InferenceEngine):
         }
 
         t0 = time.monotonic()
-        resp = httpx.post(
+        resp = meter.post(
+            "openai",
+            model,
+            httpx.post,
             self._codex_client["url"],
             json=body,
             headers=headers,
@@ -812,7 +819,9 @@ class CloudEngine(InferenceEngine):
                     model, actual_model, len(messages), "tools" in kwargs)
         t0 = time.monotonic()
         try:
-            resp = self._groq_client.chat.completions.create(**create_kwargs)
+            resp = meter.invoke(
+                "groq", self._groq_client.chat.completions.create, **create_kwargs
+            )
             elapsed = time.monotonic() - t0
             logger.info("[GROQ] Response OK for model=%s in %.2fs", actual_model, elapsed)
         except Exception as exc:
@@ -910,7 +919,9 @@ class CloudEngine(InferenceEngine):
                 }
 
         t0 = time.monotonic()
-        resp = self._anthropic_client.messages.create(**create_kwargs)
+        resp = meter.invoke(
+            "anthropic", self._anthropic_client.messages.create, **create_kwargs
+        )
         elapsed = time.monotonic() - t0
 
         # Walk every block in resp.content. Anthropic returns several kinds:
@@ -1078,7 +1089,9 @@ class CloudEngine(InferenceEngine):
                     config.response_schema = response_format.schema
 
         t0 = time.monotonic()
-        resp = self._google_client.models.generate_content(
+        resp = meter.invoke(
+            "gemini",
+            self._google_client.models.generate_content,
             model=model,
             contents=contents,
             config=config,
@@ -1171,7 +1184,7 @@ class CloudEngine(InferenceEngine):
             create_kwargs["tool_choice"] = tool_choice
         t0 = time.monotonic()
         resp = _chat_completion_with_temperature_retry(
-            self._openrouter_client, create_kwargs
+            self._openrouter_client, create_kwargs, "openrouter"
         )
         elapsed = time.monotonic() - t0
         choice = _first_choice_or_raise(resp, provider="OpenRouter", model=actual_model)
@@ -1237,7 +1250,7 @@ class CloudEngine(InferenceEngine):
             create_kwargs["tool_choice"] = tool_choice
         t0 = time.monotonic()
         resp = _chat_completion_with_temperature_retry(
-            self._atlascloud_client, create_kwargs
+            self._atlascloud_client, create_kwargs, "atlascloud"
         )
         elapsed = time.monotonic() - t0
         choice = _first_choice_or_raise(
@@ -1299,7 +1312,7 @@ class CloudEngine(InferenceEngine):
         }
         t0 = time.monotonic()
         resp = _chat_completion_with_temperature_retry(
-            self._minimax_client, create_kwargs
+            self._minimax_client, create_kwargs, "minimax"
         )
         elapsed = time.monotonic() - t0
         choice = _first_choice_or_raise(resp, provider="MiniMax", model=model)
@@ -1351,7 +1364,7 @@ class CloudEngine(InferenceEngine):
         }
         t0 = time.monotonic()
         resp = _chat_completion_with_temperature_retry(
-            self._deepseek_client, create_kwargs
+            self._deepseek_client, create_kwargs, "deepseek"
         )
         elapsed = time.monotonic() - t0
         choice = _first_choice_or_raise(resp, provider="DeepSeek", model=model)
@@ -1381,6 +1394,7 @@ class CloudEngine(InferenceEngine):
             ]
         return result
 
+    @meter.scope()
     def generate(
         self,
         messages: Sequence[Message],
@@ -1414,6 +1428,7 @@ class CloudEngine(InferenceEngine):
             return self._generate_google(messages, **kw)
         return self._generate_openai(messages, **kw)
 
+    @meter.stream_run
     async def stream(
         self,
         messages: Sequence[Message],
@@ -1489,13 +1504,16 @@ class CloudEngine(InferenceEngine):
         }
 
         async with httpx.AsyncClient() as client:
-            async with client.stream(
+            async with meter.http_stream(
+                "openai",
+                model,
+                client,
                 "POST",
                 self._codex_client["url"],
                 json=body,
                 headers=headers,
                 timeout=120.0,
-            ) as resp:
+            ) as (resp, attempt):
                 resp.raise_for_status()
                 async for line in resp.aiter_lines():
                     if not line.startswith("data: "):
@@ -1505,6 +1523,7 @@ class CloudEngine(InferenceEngine):
                         break
                     try:
                         event = json.loads(payload)
+                        attempt.observe(event)
                     except (json.JSONDecodeError, ValueError):
                         continue
                     etype = event.get("type", "")
@@ -1569,9 +1588,15 @@ class CloudEngine(InferenceEngine):
             create_kwargs["extra_body"] = {"temperature": temperature}
         if system_text:
             create_kwargs["system"] = system_text
-        with self._anthropic_client.messages.stream(**create_kwargs) as stream:
+        with meter.message_stream(self._anthropic_client.messages, **create_kwargs) as (
+            stream,
+            attempt,
+        ):
             for text in stream.text_stream:
+                attempt.observe(text)
                 yield text
+            if attempt.sink is not None:
+                attempt.observe(getattr(stream, "current_message_snapshot", None))
 
     async def _stream_google(
         self,
@@ -1603,7 +1628,10 @@ class CloudEngine(InferenceEngine):
         if system_text:
             config.system_instruction = system_text
 
-        for chunk in self._google_client.models.generate_content_stream(
+        for chunk in meter.invoke(
+            "gemini",
+            self._google_client.models.generate_content_stream,
+            _stream=True,
             model=model,
             contents=contents,
             config=config,
@@ -1688,7 +1716,10 @@ class CloudEngine(InferenceEngine):
         tool_call_count = 0
         stream_id = uuid.uuid4().hex
         final_usage: Dict[str, Any] | None = None
-        for chunk in self._google_client.models.generate_content_stream(
+        for chunk in meter.invoke(
+            "gemini",
+            self._google_client.models.generate_content_stream,
+            _stream=True,
             model=model,
             contents=contents,
             config=config,
@@ -1792,7 +1823,7 @@ class CloudEngine(InferenceEngine):
         if tool_choice is not None:
             create_kwargs["tool_choice"] = tool_choice
         resp = _chat_completion_with_temperature_retry(
-            self._openrouter_client, create_kwargs
+            self._openrouter_client, create_kwargs, "openrouter"
         )
         for chunk in resp:
             delta = chunk.choices[0].delta if chunk.choices else None
@@ -1826,7 +1857,7 @@ class CloudEngine(InferenceEngine):
         if tool_choice is not None:
             create_kwargs["tool_choice"] = tool_choice
         resp = _chat_completion_with_temperature_retry(
-            self._atlascloud_client, create_kwargs
+            self._atlascloud_client, create_kwargs, "atlascloud"
         )
         for chunk in resp:
             delta = chunk.choices[0].delta if chunk.choices else None
@@ -1854,7 +1885,7 @@ class CloudEngine(InferenceEngine):
             "stream": True,
         }
         resp = _chat_completion_with_temperature_retry(
-            self._minimax_client, create_kwargs
+            self._minimax_client, create_kwargs, "minimax"
         )
         for chunk in resp:
             delta = chunk.choices[0].delta if chunk.choices else None
@@ -1880,7 +1911,7 @@ class CloudEngine(InferenceEngine):
             "stream": True,
         }
         resp = _chat_completion_with_temperature_retry(
-            self._deepseek_client, create_kwargs
+            self._deepseek_client, create_kwargs, "deepseek"
         )
         for chunk in resp:
             delta = chunk.choices[0].delta if chunk.choices else None
@@ -1914,6 +1945,7 @@ class CloudEngine(InferenceEngine):
                 yield chunk
             return
         if _is_openrouter_model(model):
+            provider = "openrouter"
             client = self._openrouter_client
             if client is None:
                 raise EngineConnectionError("OpenRouter client not available")
@@ -1927,6 +1959,7 @@ class CloudEngine(InferenceEngine):
                 **kwargs,
             }
         elif _is_atlascloud_model(model):
+            provider = "atlascloud"
             client = self._atlascloud_client
             if client is None:
                 raise EngineConnectionError("Atlas Cloud client not available")
@@ -1939,6 +1972,7 @@ class CloudEngine(InferenceEngine):
                 **kwargs,
             }
         elif _is_minimax_model(model):
+            provider = "minimax"
             client = self._minimax_client
             if client is None:
                 raise EngineConnectionError("MiniMax client not available")
@@ -1953,6 +1987,7 @@ class CloudEngine(InferenceEngine):
                 **kwargs,
             }
         elif _is_groq_model(model):
+            provider = "groq"
             client = self._groq_client
             if client is None:
                 raise EngineConnectionError("Groq client not available")
@@ -1966,6 +2001,7 @@ class CloudEngine(InferenceEngine):
                 **kwargs,
             }
         elif _is_deepseek_model(model):
+            provider = "deepseek"
             client = self._deepseek_client
             if client is None:
                 raise EngineConnectionError("DeepSeek client not available")
@@ -1978,6 +2014,7 @@ class CloudEngine(InferenceEngine):
                 **kwargs,
             }
         else:
+            provider = "openai"
             client = self._openai_client
             if client is None:
                 raise EngineConnectionError("OpenAI client not available")
@@ -1990,7 +2027,7 @@ class CloudEngine(InferenceEngine):
             }
             if not _is_openai_reasoning_model(model):
                 create_kwargs["temperature"] = temperature
-        resp = _chat_completion_with_temperature_retry(client, create_kwargs)
+        resp = _chat_completion_with_temperature_retry(client, create_kwargs, provider)
         for chunk in resp:
             choice = chunk.choices[0] if chunk.choices else None
             if not choice:
@@ -2048,9 +2085,13 @@ class CloudEngine(InferenceEngine):
             create_kwargs["tools"] = _convert_tools_to_anthropic(raw_tools)
         kwargs.pop("tool_choice", None)
 
-        with self._anthropic_client.messages.stream(**create_kwargs) as stream:
+        with meter.message_stream(self._anthropic_client.messages, **create_kwargs) as (
+            stream,
+            attempt,
+        ):
             tool_index = -1
             for event in stream:
+                attempt.observe(event)
                 if event.type == "content_block_start":
                     block = event.content_block
                     if block.type == "tool_use":
@@ -2089,6 +2130,7 @@ class CloudEngine(InferenceEngine):
             # see.
             try:
                 final_msg = stream.get_final_message()
+                attempt.observe(final_msg)
             except Exception as exc:  # noqa: BLE001 — SDK shape varies
                 logger.debug("Anthropic stream.get_final_message() failed: %s", exc)
                 final_msg = None
@@ -2107,6 +2149,7 @@ class CloudEngine(InferenceEngine):
                         tool_results=tool_results or None,
                     )
 
+    @meter.stream_run
     async def stream_full(
         self,
         messages: Sequence[Message],

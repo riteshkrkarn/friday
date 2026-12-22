@@ -122,7 +122,8 @@ class CalculatorTool(BaseTool):
         return ToolSpec(
             name="calculator",
             description=(
-                "Evaluate a mathematical expression safely."
+                "Compute numeric results for quantities, ratios, percentages"
+                " and totals."
                 " Supports arithmetic, math functions"
                 " (sqrt, log, sin, cos), and constants."
             ),

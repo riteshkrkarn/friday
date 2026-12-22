@@ -16,8 +16,8 @@ function emitResult(response) {
   console.log(OUTPUT_END);
 }
 
-function emitError(message) {
-  emitResult({ content: message, tool_results: [], metadata: { error: true } });
+function emitError(message, calls) {
+  emitResult({ content: message, tool_results: [], metadata: { error: true, ai_calls: calls } });
   console.error(message);
 }
 
@@ -66,12 +66,19 @@ async function main() {
   let messageCount = 0;
   const toolResults = [];
   const toolUseIndexes = new Map();
+  const calls = new Map();
 
   try {
     for await (const message of query({ prompt: request.prompt, options })) {
       messageCount += 1;
 
       if (message.type === "assistant") {
+        // The SDK can yield several blocks for one message. The final
+        // result also carries cumulative usage, which we deliberately skip.
+        const { id, model, usage } = message.message ?? {};
+        if (request.meter && id && usage) {
+          calls.set(id, { model, usage, error: Boolean(message.error) });
+        }
         const blocks = Array.isArray(message.message?.content)
           ? message.message.content
           : [];
@@ -118,12 +125,13 @@ async function main() {
       tool_results: toolResults,
       metadata: {
         message_count: messageCount,
+        ai_calls: request.meter ? [...calls.values()] : undefined,
         session_id: request.session_id || undefined,
       },
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    emitError(`Claude Agent SDK error: ${message}`);
+    emitError(`Claude Agent SDK error: ${message}`, [...calls.values()]);
     process.exitCode = 1;
   }
 }

@@ -58,6 +58,7 @@ from openjarvis.agents.hybrid._prices import (
     cost as _cost_cloud,
 )
 from openjarvis.agents.hybrid.mini_swe_agent import run_swe_agent_loop
+from openjarvis.core import ai_metering as meter
 from openjarvis.core.registry import AgentRegistry
 
 ARCHON_SWE_RANKER_SYS = (
@@ -110,7 +111,7 @@ def _patch_anthropic_for_opus() -> None:
     def patched(self, **kwargs):  # type: ignore[no-untyped-def]
         if str(kwargs.get("model", "")).startswith(NO_TEMP_PREFIXES):
             kwargs.pop("temperature", None)
-        return orig(self, **kwargs)
+        return meter.hybrid_create("anthropic", orig, self, **kwargs)
 
     patched._hybrid_archon_patched = True  # type: ignore[attr-defined]
     cls.create = patched  # type: ignore[assignment]
@@ -178,7 +179,9 @@ def _make_local_generator(local_endpoint: str, local_model: str):
 
         t0 = _time.time()
         try:
-            resp = client.chat.completions.create(
+            resp = meter.invoke(
+                "local",
+                client.chat.completions.create,
                 model=local_model,
                 messages=messages,
                 max_tokens=max_tokens,
@@ -243,7 +246,7 @@ def _wrap_archon_cloud_generators() -> None:
             kwargs.pop("max_tokens", None)
             kwargs["max_completion_tokens"] = max_tokens
         t0 = _time.time()
-        resp = client.chat.completions.create(**kwargs)
+        resp = meter.invoke("openai", client.chat.completions.create, **kwargs)
         _bump_cloud_calls()
         u = resp.usage
         if u:
@@ -287,7 +290,7 @@ def _wrap_archon_cloud_generators() -> None:
         if ws_tool is not None:
             kwargs["tools"] = [ws_tool]
         t0 = _time.time()
-        resp = client.messages.create(**kwargs)
+        resp = meter.invoke("anthropic", client.messages.create, **kwargs)
         _bump_cloud_calls()
         text = "".join(b.text for b in resp.content if hasattr(b, "text"))
         u = resp.usage

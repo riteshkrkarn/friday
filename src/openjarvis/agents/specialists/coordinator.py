@@ -10,6 +10,7 @@ from openjarvis.agents._stubs import AgentResult
 
 from .planning import PlanningAgent, PortfolioAgent, WorkloadAgent
 from .research import ResearchAgent
+from .review import review_view
 from .routing import Objective
 from .sources import Evidence, SourceError, grant
 from .verification import proposal_lines, research_lines, review_lines, reviewed
@@ -71,6 +72,8 @@ def _run(plan, executor, generate):
     steps = []
     usage = {}
     work = ()
+    updates = ()
+    proposal = None
     opportunity = ()
     eligible = True
     sections = []
@@ -116,12 +119,31 @@ def _run(plan, executor, generate):
                             key=lambda row: (row.due is None, row.due),
                         )
                     )
+                    if plan.selected_ids:
+                        by_id = {row.id: row for row in records}
+                        if any(key not in by_id for key in plan.selected_ids):
+                            raise SourceError(
+                                "The selected work changed. Please refresh the plan."
+                            )
+                        records = tuple(by_id[key] for key in plan.selected_ids)
+                    earlier = 0
+                    if plan.reference_day and plan.day > plan.reference_day:
+                        eligible_records = tuple(
+                            row for row in records if not row.due or row.due >= plan.day
+                        )
+                        earlier = len(records) - len(eligible_records)
+                        records = eligible_records
                     proposal = PlanningAgent().run(
                         records, plan.day, plan.days, plan.sessions, plan.daily_limits
                     )
                     lines = proposal_lines(plan, proposal, records)
                     if not records:
                         lines = ["No matching work to plan."]
+                    if earlier:
+                        lines.append(
+                            f"Work due before {plan.day} stays out of this plan "
+                            f"({earlier} due earlier). Check those deadlines first."
+                        )
                 elif role == "research":
                     research = ResearchAgent().run(
                         read, len(plan.urls), generate, cancelled
@@ -154,7 +176,9 @@ def _run(plan, executor, generate):
                         if overdue:
                             lines.insert(0, f"Overdue items in this review: {overdue}.")
                     gaps = list(report.gaps)
-                    if not portfolio:
+                    if portfolio:
+                        updates = records
+                    else:
                         work = records
                         eligible = set(ledger) == {"open", "in_progress"}
                     if not records and not gaps:
@@ -182,6 +206,13 @@ def _run(plan, executor, generate):
         sections.append("\n".join([heading, *lines, *gaps]))
 
     incomplete = any(step.status != "complete" for step in steps)
+    review = None
+    if not incomplete and not cancelled():
+        try:
+            review = review_view(plan, work, updates, proposal)
+        except (ValueError, KeyError):
+            # Older item stores can have non-linkable IDs. Preserve the full review.
+            pass
     if incomplete and not cancelled():
         sections.append("You can retry this request to check unfinished work.")
     sections.append("Read-only review. No changes were made to Today or reminders.")
@@ -192,6 +223,7 @@ def _run(plan, executor, generate):
         metadata={
             **usage,
             "delegation": [s.summary() for s in steps],
+            "review": review,
             "incomplete": incomplete,
         },
     )

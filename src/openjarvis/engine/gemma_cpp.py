@@ -7,6 +7,7 @@ import os
 from collections.abc import AsyncIterator, Sequence
 from typing import Any, Dict, List
 
+from openjarvis.core import ai_metering as meter
 from openjarvis.core.registry import EngineRegistry
 from openjarvis.core.types import Message, Role
 from openjarvis.engine._base import InferenceEngine, estimate_prompt_tokens
@@ -111,7 +112,8 @@ class GemmaCppEngine(InferenceEngine):
             # pygemma v0.1.3 completion() does not accept temperature/max_tokens;
             # these params are accepted in the signature for ABC compliance but
             # not forwarded until pygemma or a vendored wrapper supports them.
-            raw = self._gemma.completion(prompt)
+            with meter.Attempt("gemma_cpp", model):
+                raw = self._gemma.completion(prompt)
         except Exception as exc:
             raise RuntimeError(f"gemma.cpp inference failed: {exc}") from exc
 
@@ -147,7 +149,8 @@ class GemmaCppEngine(InferenceEngine):
             )
         prompt = self._messages_to_prompt(messages)
         try:
-            raw = self._gemma.completion(prompt)
+            with meter.Attempt("gemma_cpp", model):
+                raw = self._gemma.completion(prompt)
         except Exception as exc:
             raise RuntimeError(f"gemma.cpp inference failed: {exc}") from exc
         yield raw

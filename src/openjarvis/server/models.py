@@ -8,6 +8,8 @@ from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field, PrivateAttr
 
+from openjarvis.agents.specialists.review import ReviewView
+
 # ---------------------------------------------------------------------------
 # Request models
 # ---------------------------------------------------------------------------
@@ -16,6 +18,9 @@ from pydantic import BaseModel, Field, PrivateAttr
 class ChatMessage(BaseModel):
     role: str
     content: str = ""
+    timestamp_ms: Optional[int] = Field(
+        default=None, strict=True, ge=0, le=32503680000000
+    )
     name: Optional[str] = None
     tool_calls: Optional[List[Dict[str, Any]]] = None
     tool_call_id: Optional[str] = None
@@ -26,14 +31,24 @@ class ChatCompletionRequest(BaseModel):
     _retry_system_content: Optional[str] = PrivateAttr(default=None)
     # Derived locally from shared memory, never accepted from a client.
     _planning_limits: tuple = PrivateAttr(default=())
+    _planning_interpreter: bool = PrivateAttr(default=False)
+    _prepared_turn: Any = PrivateAttr(default=None)
+    _offer_plan_preference: bool = PrivateAttr(default=False)
 
     def retry_messages(self) -> List[Dict[str, Any]]:
-        messages = [message.model_dump() for message in self.messages]
+        # Preserve the fingerprint of clients and saved retries predating timestamps.
+        messages = [
+            message.model_dump(
+                exclude={"timestamp_ms"} if message.timestamp_ms is None else set()
+            )
+            for message in self.messages
+        ]
         if self._retry_system_content is not None:
             messages[0]["content"] = self._retry_system_content
         return messages
 
     use_personal_memory: bool = True
+    allow_planning_model: bool = Field(default=True, strict=True)
     project_id: Optional[str] = Field(default=None, min_length=1, max_length=128)
     conversation_only: bool = False
     model: str
@@ -98,6 +113,7 @@ class SpecialistOutcome(BaseModel):
 
 
 class ChatCompletionResponse(BaseModel):
+    review: Optional[ReviewView] = None
     specialists: Optional[List[SpecialistOutcome]] = None
     id: str = Field(default_factory=lambda: f"chatcmpl-{uuid.uuid4().hex[:12]}")
     object: str = "chat.completion"

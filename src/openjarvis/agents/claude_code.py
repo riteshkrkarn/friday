@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, List, Optional
 
 from openjarvis.agents._stubs import AgentContext, AgentResult, BaseAgent
+from openjarvis.core import ai_metering as meter
 from openjarvis.core.events import EventBus
 from openjarvis.core.paths import get_config_dir
 from openjarvis.core.registry import AgentRegistry
@@ -188,6 +189,9 @@ class ClaudeCodeAgent(BaseAgent):
             "session_id": self._session_id,
         }
 
+        if meter.current() is not None:
+            request["meter"] = True
+
         try:
             proc = subprocess.run(
                 [self._node_executable, "index.mjs"],
@@ -205,6 +209,16 @@ class ClaudeCodeAgent(BaseAgent):
                 metadata={"error": True, "error_type": "timeout"},
             )
 
+        content, tool_results, metadata = self._parse_output(proc.stdout or "")
+        for report in metadata.pop("ai_calls", []) or []:
+            if isinstance(report, dict):
+                meter.reported_call(
+                    "anthropic",
+                    report.get("model"),
+                    report.get("usage"),
+                    failed=bool(report.get("error")),
+                )
+
         if proc.returncode != 0:
             stderr = proc.stderr.strip() if proc.stderr else "Unknown error"
             logger.error(
@@ -218,9 +232,6 @@ class ClaudeCodeAgent(BaseAgent):
                 turns=1,
                 metadata={"error": True, "returncode": proc.returncode},
             )
-
-        # Parse sentinel-delimited output
-        content, tool_results, metadata = self._parse_output(proc.stdout)
 
         self._emit_turn_end(turns=1)
         return AgentResult(

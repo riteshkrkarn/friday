@@ -18,6 +18,8 @@ from typing import TYPE_CHECKING, List, Optional
 
 import requests
 
+from openjarvis.core import ai_metering as meter
+
 # numpy is imported lazily inside the functions that use it (not at module
 # load). The CLI imports this module eagerly via the deep-research command
 # chain, so a module-level `import numpy` makes a broken/slow numpy on Windows
@@ -100,7 +102,10 @@ class OllamaEmbedder:
         if not text or not text.strip():
             return None
         try:
-            resp = requests.post(
+            resp = meter.post(
+                "ollama",
+                self._model,
+                requests.post,
                 f"{self._host}/api/embeddings",
                 json={"model": self._model, "prompt": text},
                 timeout=self._timeout,

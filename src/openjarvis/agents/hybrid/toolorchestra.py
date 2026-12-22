@@ -76,6 +76,7 @@ from openjarvis.agents.hybrid.mini_swe_agent import (
     _extract_diff,
     run_swe_agent_loop,
 )
+from openjarvis.core import ai_metering as meter
 from openjarvis.core.registry import AgentRegistry
 
 ORCHESTRATOR_SYS = """\
@@ -465,7 +466,9 @@ def _call_orchestrator_with_tool_calls(
         {"role": "system", "content": system},
         {"role": "user", "content": user},
     ]
-    resp = client.chat.completions.create(
+    resp = meter.invoke(
+        "local",
+        client.chat.completions.create,
         model=model,
         messages=messages,
         temperature=temperature,

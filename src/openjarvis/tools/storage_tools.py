@@ -28,6 +28,7 @@ class MemoryStoreTool(BaseTool):
     def spec(self) -> ToolSpec:
         return ToolSpec(
             name="memory_store",
+            ready=self._backend is not None,
             description="Store content in the memory backend for later retrieval.",
             parameters={
                 "type": "object",
@@ -91,6 +92,7 @@ class MemoryRetrieveTool(BaseTool):
     def spec(self) -> ToolSpec:
         return ToolSpec(
             name="memory_retrieve",
+            ready=self._backend is not None,
             description="Retrieve relevant content from the memory backend.",
             parameters={
                 "type": "object",
@@ -159,6 +161,7 @@ class MemorySearchTool(BaseTool):
     def spec(self) -> ToolSpec:
         return ToolSpec(
             name="memory_search",
+            ready=self._backend is not None,
             description=(
                 "Search memory for content relevant to a query."
                 " Returns results with scores and sources."
@@ -233,6 +236,7 @@ class MemoryIndexTool(BaseTool):
     def spec(self) -> ToolSpec:
         return ToolSpec(
             name="memory_index",
+            ready=self._backend is not None,
             description="Index a file or directory into the memory backend.",
             parameters={
                 "type": "object",

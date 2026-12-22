@@ -120,9 +120,10 @@ class ItemStoreTool(BaseTool):
     def spec(self) -> ToolSpec:
         return ToolSpec(
             name="item_store",
+            data_destinations=["today"],
             description=(
-                "Manage Friday personal items (hackathons, projects, tasks, "
-                "achievements): add, get, update, delete, list/search, check "
+                "Manage tasks, projects, hackathons, achievements and deadlines "
+                "in Today. Add, get, update, delete, list or search items, check "
                 "upcoming deadlines, or list pending resume/portfolio updates. "
                 "A clear request to save a title does not require a due date or "
                 "notes. Never invent missing details. After a successful save, "
@@ -171,7 +172,12 @@ class ItemStoreTool(BaseTool):
                     "status": {
                         "type": "string",
                         "enum": list(ITEM_STATUSES),
-                        "description": "Item status.",
+                        "description": (
+                            "For list, include the requested progress filter. "
+                            "Use in_progress for started but unfinished work, "
+                            "open for unstarted work, and done for finished work. "
+                            "Omitting status returns every state."
+                        ),
                     },
                     "needs_update": {
                         "type": "boolean",

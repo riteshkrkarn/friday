@@ -4,7 +4,7 @@ export interface PendingChatRetry {
   requestId: string;
   content: string;
   model: string;
-  messages: Array<{ role: string; content: string }>;
+  messages: Array<{ role: string; content: string; timestamp_ms?: number }>;
   temperature: number;
   maxTokens: number;
   expiresAt?: number;

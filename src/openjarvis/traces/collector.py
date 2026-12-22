@@ -66,6 +66,10 @@ class TraceCollector:
             self._unsubscribe(unsubs)
 
         ended_at = time.time()
+        if result.metadata.get("private_sources"):
+            self._current_steps = []
+            self._last_trace = None
+            return result
 
         # Add final respond step
         self._current_steps.append(

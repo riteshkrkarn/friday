@@ -488,13 +488,13 @@ def test_invalid_database_pagination_stops(mock_query, mock_search, cursor, conn
 def test_http_database_query_uses_the_pinned_api_and_cursor(respx_mock):
     from openjarvis.connectors.notion import _notion_api_query_database
 
-    route = respx_mock.post("https://api.notion.com/v1/databases/db1/query").respond(
+    route = respx_mock.post("https://api.notion.com/v1/data_sources/db1/query").respond(
         200, json={"results": [], "has_more": False}
     )
     _notion_api_query_database("ntn_fake", "db1", cursor="opaque-cursor")
 
     request = route.calls[0].request
-    assert request.headers["Notion-Version"] == "2022-06-28"
+    assert request.headers["Notion-Version"] == "2025-09-03"
     assert request.headers["Authorization"] == "Bearer ntn_fake"
     assert json.loads(request.content) == {
         "page_size": 100,
@@ -511,4 +511,4 @@ def test_http_search_does_not_filter_out_databases(respx_mock):
     _notion_api_search("ntn_fake")
 
     assert "filter" not in json.loads(route.calls[0].request.content)
-    assert route.calls[0].request.headers["Notion-Version"] == "2022-06-28"
+    assert route.calls[0].request.headers["Notion-Version"] == "2025-09-03"

@@ -32,7 +32,8 @@ class FileReadTool(BaseTool):
     def spec(self) -> ToolSpec:
         return ToolSpec(
             name="file_read",
-            description=("Read the contents of a file. Returns the text content."),
+            description="Read text at a local file path for review or summarization.",
+            data_destinations=["local_files"],
             parameters={
                 "type": "object",
                 "properties": {

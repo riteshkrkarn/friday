@@ -57,7 +57,17 @@ def is_sensitive_file(path: Union[str, Path]) -> bool:
     except ImportError:
         check = _is_sensitive_file_py
 
-    return any(check(str(candidate)) for candidate in _paths_for_policy(Path(path)))
+    for candidate in _paths_for_policy(Path(path)):
+        if check(str(candidate)):
+            return True
+        # Protect connector credentials and indexes even when file access
+        # has been granted to the entire user profile.
+        if candidate.parent.name.lower() == "connectors":
+            from openjarvis.core.config import DEFAULT_CONFIG_DIR
+
+            if candidate.parent == DEFAULT_CONFIG_DIR / "connectors":
+                return True
+    return False
 
 
 def _paths_for_policy(path: Path) -> Iterator[Path]:

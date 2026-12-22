@@ -12,6 +12,8 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
+from openjarvis.core import ai_metering as meter
+
 logger = logging.getLogger(__name__)
 
 
@@ -62,7 +64,10 @@ class VLLMStudentRunner:
         """Run the student on *query* and return a StudentResult."""
         t0 = time.time()
         try:
-            resp = self._client.post(
+            resp = meter.post(
+                "vllm",
+                self._model,
+                self._client.post,
                 "/v1/chat/completions",
                 json={
                     "model": self._model,

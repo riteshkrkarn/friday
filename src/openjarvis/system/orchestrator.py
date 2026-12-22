@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
+from openjarvis.core import ai_metering as meter
 from openjarvis.core.types import Message, Role
 from openjarvis.tools._stubs import BaseTool
 
@@ -18,6 +19,7 @@ class QueryOrchestrator:
     def __init__(self, system: OrchestratorDeps) -> None:
         self._system = system
 
+    @meter.scope()
     def ask(
         self,
         query: str,

@@ -39,7 +39,9 @@ _COMPARE = re.compile(
 
 CAPABILITIES = re.compile(
     r"\s*(?:friday,? )?(?:what can you do(?: for me)?|what are your (?:capabilities|features)"
-    r"|(?:show|list) (?:me )?(?:all )?your (?:capabilities|features)|show my friday setup)[.?!]*\s*",
+    r"|(?:show|list) (?:me )?(?:all )?your (?:capabilities|features|tools)"
+    r"|(?:what|which) tools (?:can you use|do you have(?: access to)?|are available)"
+    r"(?: (?:right )?now| in this chat)?|show my friday setup)[.?!]*\s*",
     re.I,
 )
 

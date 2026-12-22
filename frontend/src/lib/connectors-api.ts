@@ -1,5 +1,5 @@
 // Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
-import { apiFetch, getBase } from './api';
+import { apiFetch, getBase, isTauri } from './api';
 import type { ConnectorInfo, SyncStatus, ConnectRequest, ConnectResponse } from '../types/connectors';
 
 // ---------------------------------------------------------------------------
@@ -43,9 +43,25 @@ export async function connectSource(id: string, req: ConnectRequest): Promise<Co
 /** Open the server-side OAuth consent flow in a popup and resolve once the
  *  connector reports connected (or reject on timeout). Reused for any OAuth
  *  connector whose /connect returned `oauth_required` (issue #512). */
-export function startServerOAuth(id: string, oauthStartPath?: string): Promise<void> {
+export async function startServerOAuth(id: string, oauthStartPath?: string): Promise<void> {
   const path = oauthStartPath || `/v1/connectors/${encodeURIComponent(id)}/oauth/start`;
-  window.open(`${getBase()}${path}`, '_blank', 'width=600,height=700');
+  if (id === 'gmail') {
+    // Start with the local API key, then open only Google's URL in the browser.
+    const res = await apiFetch('/v1/connectors/gmail/oauth/start', { method: 'POST' });
+    if (!res.ok) throw new Error('Check your Google OAuth client and try again.');
+    const url = new URL((await res.json()).url);
+    if (url.origin !== 'https://accounts.google.com') throw new Error('Unexpected sign-in address.');
+    if (isTauri()) {
+      const { open } = await import('@tauri-apps/plugin-shell');
+      await open(url.href);
+    } else {
+      const popup = window.open(url.href, '_blank', 'width=600,height=700');
+      if (!popup) throw new Error('Allow pop-ups for Friday and try again.');
+      popup.opener = null;
+    }
+  } else {
+    window.open(`${getBase()}${path}`, '_blank', 'width=600,height=700');
+  }
   return new Promise((resolve, reject) => {
     const interval = setInterval(async () => {
       try {
@@ -64,6 +80,26 @@ export function startServerOAuth(id: string, oauthStartPath?: string): Promise<v
       reject(new Error('Authorization timed out. Try again.'));
     }, 180000);
   });
+}
+
+export type ChatSource = 'gmail' | 'notion';
+export interface ChatAccess {
+  link: string;
+  account: string;
+  selection: string[];
+  cloud: boolean;
+  choices: Array<{ id: string; name: string; kind: 'label' | 'page' | 'data_source' }>;
+}
+
+export async function chatAccess(source: ChatSource, changes?: Pick<ChatAccess, 'link' | 'selection' | 'cloud'> | null): Promise<ChatAccess> {
+  const res = await apiFetch(`/v1/connectors/${source}/chat`, changes === null
+    ? { method: 'DELETE' }
+    : changes ? { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(changes) } : {});
+  if (!res.ok) {
+    const error = await res.json().catch(() => ({}));
+    throw new Error(typeof error.detail === 'string' ? error.detail : 'Could not update Chat access.');
+  }
+  return res.json();
 }
 
 export class ConnectorApiError extends Error {

@@ -15,6 +15,7 @@ from typing import Any, List, TypeVar
 
 import httpx
 
+from openjarvis.core import ai_metering as meter
 from openjarvis.core.registry import TTSRegistry
 from openjarvis.speech.tts import TTSBackend, TTSResult
 
@@ -160,14 +161,15 @@ class ElevenLabsTTSBackend(TTSBackend):
         voice_id = voice_id or self._voice_id or _DEFAULT_VOICE_ID
         fmt = output_format if output_format in _OUTPUT_FORMATS else "mp3"
 
-        audio = _elevenlabs_synthesize(
-            self._api_key,
-            text,
-            voice_id=voice_id,
-            model=self._model,
-            output_format=fmt,
-            speed=speed,
-        )
+        with meter.Attempt("elevenlabs", self._model, characters=len(text)):
+            audio = _elevenlabs_synthesize(
+                self._api_key,
+                text,
+                voice_id=voice_id,
+                model=self._model,
+                output_format=fmt,
+                speed=speed,
+            )
         if fmt == "wav":
             audio = _pcm_to_wav(audio)
 

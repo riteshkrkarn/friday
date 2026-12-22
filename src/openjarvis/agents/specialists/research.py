@@ -7,6 +7,7 @@ import re
 from dataclasses import dataclass
 from datetime import date
 
+from openjarvis.core import ai_metering as meter
 from openjarvis.core.types import Message, Role
 
 from .sources import Read, SourceError
@@ -114,6 +115,7 @@ def _select(pages, generate):
 class ResearchAgent:
     """Read only numbered sources. The optional inference has no tools."""
 
+    @meter.scope("research")
     def run(self, read: Read, count: int, generate, cancelled) -> Research:
         pages = {}
         gaps = []

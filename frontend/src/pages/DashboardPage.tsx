@@ -4,6 +4,7 @@ import { MessageSquare, Settings2 } from 'lucide-react';
 import { EnergyDashboard } from '../components/Dashboard/EnergyDashboard';
 import { CostComparison } from '../components/Dashboard/CostComparison';
 import { TraceDebugger } from '../components/Dashboard/TraceDebugger';
+import { AIUsage } from '../components/Dashboard/AIUsage';
 import { PageHeader, Station } from '../components/transit';
 import { useAppStore } from '../lib/store';
 
@@ -53,6 +54,7 @@ export function DashboardPage() {
                 {!noTraffic && <CostComparison />}
                 <EnergyDashboard />
               </div>
+              <AIUsage />
               <div className="mt-12">
                 <TraceDebugger />
               </div>

@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, List, Optional
 
 from openjarvis.agents._stubs import AgentContext, AgentResult, BaseAgent
+from openjarvis.core import ai_metering as meter
 from openjarvis.core.events import EventBus
 from openjarvis.core.registry import AgentRegistry
 from openjarvis.core.types import ToolResult
@@ -415,6 +416,31 @@ class OpenCodeAgent(BaseAgent):
         turn_parts: List[dict] = []
         active_version = self._resolved_api_version or "v1"
         session_id = ""
+        seen: set[str] = set()
+
+        def account_reply(message: dict) -> None:
+            if meter.current() is None:
+                return
+            info = message.get("info") or message
+            if not isinstance(info, dict):
+                return
+            tokens = info.get("tokens")
+            if not isinstance(tokens, dict):
+                return
+            reply_id = info.get("id")
+            if isinstance(reply_id, str):
+                if reply_id in seen:
+                    return
+                seen.add(reply_id)
+            model = info.get("model") or {}
+            if not isinstance(model, dict):
+                model = {}
+            meter.reported_call(
+                model.get("providerID") or info.get("providerID", prov),
+                model.get("id") or model.get("modelID") or info.get("modelID", mid),
+                tokens,
+                failed=bool(info.get("error") or info.get("finish") == "error"),
+            )
 
         try:
             with self._client() as c:
@@ -499,6 +525,7 @@ class OpenCodeAgent(BaseAgent):
                             continue
                         if message.get("type") != "assistant":
                             continue
+                        account_reply(message)
                         terminal = None
                         parts = message.get("content")
                         if not isinstance(parts, list):
@@ -551,10 +578,26 @@ class OpenCodeAgent(BaseAgent):
                     resp.raise_for_status()
                     data = resp.json()
 
+                    account_reply(data)
                     turn_parts = list(data.get("parts", []))
                     try:
                         msgs = c.get(f"/session/{session_id}/message").json()
                         if isinstance(msgs, list):
+                            # A new session is created for every run. Reconcile
+                            # earlier tool turns only when message IDs are known.
+                            if seen:
+                                for msg in msgs:
+                                    info = (
+                                        msg.get("info")
+                                        if isinstance(msg, dict)
+                                        else None
+                                    )
+                                    if (
+                                        isinstance(info, dict)
+                                        and info.get("id")
+                                        and info.get("role") == "assistant"
+                                    ):
+                                        account_reply(msg)
                             turn_parts = [
                                 part
                                 for mm in msgs

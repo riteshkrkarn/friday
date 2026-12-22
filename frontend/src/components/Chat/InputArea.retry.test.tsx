@@ -57,6 +57,7 @@ describe('chat retry control', () => {
     expect(sent.requests).toHaveLength(2);
     expect(sent.requests[1].request_id).toBe(sent.requests[0].request_id);
     expect(sent.requests[1].messages).toEqual(sent.requests[0].messages);
+    expect(sent.requests[0].messages.at(-1).timestamp_ms).toBeGreaterThan(0);
     expect(typeof sent.requests[0].conversation_id).toBe('string');
     expect(sent.requests[1].conversation_id).toBe(sent.requests[0].conversation_id);
     expect([...container.querySelectorAll('button')].some((button) => button.textContent?.includes('Retry request'))).toBe(false);

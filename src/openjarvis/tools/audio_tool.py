@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+from openjarvis.core import ai_metering as meter
 from openjarvis.core.registry import ToolRegistry
 from openjarvis.core.types import ToolResult
 from openjarvis.tools._stubs import BaseTool, ToolSpec
@@ -146,12 +147,16 @@ class AudioTranscribeTool(BaseTool):
         try:
             client = openai.OpenAI()
             kwargs: dict[str, Any] = {"model": "whisper-1"}
+            if meter.current() is not None:
+                kwargs["response_format"] = "verbose_json"
             if language:
                 kwargs["language"] = language
 
             with open(file_path, "rb") as f:
                 kwargs["file"] = f
-                transcription = client.audio.transcriptions.create(**kwargs)
+                transcription = meter.invoke(
+                    "openai", client.audio.transcriptions.create, **kwargs
+                )
 
             text = transcription.text
             metadata: dict[str, Any] = {

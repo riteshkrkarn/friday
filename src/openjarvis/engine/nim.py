@@ -13,6 +13,7 @@ from typing import Any, Dict, List
 
 import httpx
 
+from openjarvis.core import ai_metering as meter
 from openjarvis.core._network import endpoint_is_local_network
 from openjarvis.core.registry import EngineRegistry
 from openjarvis.core.types import Message
@@ -123,7 +124,14 @@ class NIMEngine(InferenceEngine):
                     self._host, model, len(messages), "tools" in payload, max_tokens)
         try:
             url = f"{self._api_prefix}/chat/completions"
-            resp = self._client.post(url, json=payload, headers=self._get_headers())
+            resp = meter.post(
+                "nvidia",
+                model,
+                self._client.post,
+                url,
+                json=payload,
+                headers=self._get_headers(),
+            )
             elapsed = time.time() - t0
             resp.raise_for_status()
             logger.info("[NIM] Response %d OK for model=%s in %.2fs", resp.status_code, model, elapsed)
@@ -198,6 +206,8 @@ class NIMEngine(InferenceEngine):
             "stream": True,
             **kwargs,
         }
+        if payload.get("stream") and meter.current() is not None:
+            payload.setdefault("stream_options", {"include_usage": True})
         if "tools" in payload and "tool_choice" not in payload:
             payload["tool_choice"] = "auto"
         t0 = time.time()
@@ -210,7 +220,9 @@ class NIMEngine(InferenceEngine):
                 timeout=self._timeout,
                 headers=self._get_headers(),
             ) as client:
-                async with client.stream("POST", url, json=payload) as resp:
+                async with meter.http_stream(
+                    "nvidia", model, client, "POST", url, json=payload
+                ) as (resp, attempt):
                     await _check_stream_response(resp)
                     async for line in resp.aiter_lines():
                         if not line.startswith("data:"):
@@ -220,6 +232,7 @@ class NIMEngine(InferenceEngine):
                             break
                         try:
                             chunk = json.loads(data_str)
+                            attempt.observe(chunk)
                         except json.JSONDecodeError:
                             continue
                         choices = chunk.get("choices", [])
@@ -262,6 +275,8 @@ class NIMEngine(InferenceEngine):
             "stream": True,
             **kwargs,
         }
+        if payload.get("stream") and meter.current() is not None:
+            payload.setdefault("stream_options", {"include_usage": True})
         if "tools" in payload and "tool_choice" not in payload:
             payload["tool_choice"] = "auto"
         t0 = time.time()
@@ -274,7 +289,9 @@ class NIMEngine(InferenceEngine):
                 timeout=self._timeout,
                 headers=self._get_headers(),
             ) as client:
-                async with client.stream("POST", url, json=payload) as resp:
+                async with meter.http_stream(
+                    "nvidia", model, client, "POST", url, json=payload
+                ) as (resp, attempt):
                     await _check_stream_response(resp)
                     async for line in resp.aiter_lines():
                         if not line.startswith("data:"):
@@ -284,6 +301,7 @@ class NIMEngine(InferenceEngine):
                             break
                         try:
                             chunk = json.loads(data_str)
+                            attempt.observe(chunk)
                         except json.JSONDecodeError:
                             continue
                         choices = chunk.get("choices", [])

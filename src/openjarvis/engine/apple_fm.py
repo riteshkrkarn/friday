@@ -52,6 +52,7 @@ from typing import Any, Dict, List, Optional
 # engine simply does not register.
 import apple_fm_sdk as fm
 
+from openjarvis.core import ai_metering as meter
 from openjarvis.core.registry import EngineRegistry
 from openjarvis.core.types import Message, Role
 from openjarvis.engine._apple_fm_support import (
@@ -432,9 +433,12 @@ class AppleFMEngine(InferenceEngine):
     ) -> Dict[str, Any]:
         if not self._prepared:
             self.prepare(model)
-        return self._ensure_loop().run(
-            self._respond(messages, model, temperature, max_tokens)
-        )
+        with meter.Attempt("apple", model) as attempt:
+            result = self._ensure_loop().run(
+                self._respond(messages, model, temperature, max_tokens)
+            )
+            attempt.observe(result)
+            return result
 
     async def _respond(
         self,
@@ -539,42 +543,46 @@ class AppleFMEngine(InferenceEngine):
         prompt_only = await self._count(prompt)
         accumulator = SnapshotAccumulator()
 
-        try:
-            async for snapshot in session.stream_response(prompt, options=options):
-                delta = accumulator.add(snapshot)
-                if delta:
-                    yield StreamChunk(content=delta)
-        except _REFUSAL_ERRORS as exc:
-            self._note_declined(exc)
-            yield StreamChunk(
-                finish_reason="content_filter",
-                usage=self._usage(prompt_only, 0),
-            )
-            return
-        except Exception as exc:
-            raise self._translate(exc) from exc
+        with meter.Attempt("apple", model, stream=True) as attempt:
+            try:
+                async for snapshot in session.stream_response(prompt, options=options):
+                    delta = accumulator.add(snapshot)
+                    if delta:
+                        attempt.observe(delta)
+                        yield StreamChunk(content=delta)
+            except _REFUSAL_ERRORS as exc:
+                self._note_declined(exc)
+                yield StreamChunk(
+                    finish_reason="content_filter",
+                    usage=self._usage(prompt_only, 0),
+                )
+                return
+            except Exception as exc:
+                raise self._translate(exc) from exc
 
-        post_tokens = await self._count(session.transcript)
-        prompt_tokens = (
-            pre_tokens + prompt_only
-            if pre_tokens is not None and prompt_only is not None
-            else prompt_only
-        )
-        completion_tokens = (
-            max(post_tokens - prompt_tokens, 0)
-            if post_tokens is not None and prompt_tokens is not None
-            else None
-        )
-        yield StreamChunk(
-            finish_reason="stop",
-            usage=self._usage(prompt_tokens, completion_tokens),
-        )
+            post_tokens = await self._count(session.transcript)
+            prompt_tokens = (
+                pre_tokens + prompt_only
+                if pre_tokens is not None and prompt_only is not None
+                else prompt_only
+            )
+            completion_tokens = (
+                max(post_tokens - prompt_tokens, 0)
+                if post_tokens is not None and prompt_tokens is not None
+                else None
+            )
+            attempt.observe(self._usage(prompt_tokens, completion_tokens))
+            yield StreamChunk(
+                finish_reason="stop",
+                usage=self._usage(prompt_tokens, completion_tokens),
+            )
 
     async def _warmup(self) -> None:
         session = self._new_session(self._instructions)
         options = fm.GenerationOptions(maximum_response_tokens=4)
-        async for _ in session.stream_response("warmup", options=options):
-            pass
+        with meter.Attempt("apple", DEFAULT_MODEL_LABEL):
+            async for _ in session.stream_response("warmup", options=options):
+                pass
 
 
 __all__ = ["AppleFMEngine"]

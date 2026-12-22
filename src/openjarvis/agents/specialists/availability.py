@@ -43,8 +43,8 @@ _FREE = re.compile(
     r"(evening|morning|afternoon)s?(?: this week)?"
 )
 _DURATION = re.compile(
-    rf"i (?:only )?have (?:only |just )?({NUMBER}) (?:free )?"
-    r"(hour|minute)s?(?: (?:free|available))? (today|tonight)"
+    rf"(?:i (?:only )?have )?(?:only |just )?({NUMBER}) (?:free )?"
+    r"(hour|minute)s?(?: (?:free|available))?(?: (today|tonight|tomorrow))?"
 )
 _WINDOW = re.compile(
     r"i (?:prefer (?:to )?|usually |can only )(?:work|study|working|studying) "
@@ -67,7 +67,7 @@ def parse_limit(sentence: str) -> Limit | None:
         if not amount:
             return Limit("today", 0)
         unit = match[2] if amount == 1 else match[2] + "s"
-        return Limit("duration", None, f"{amount} {unit} {match[3]}")
+        return Limit("duration", None, f"{amount} {unit} {match[3] or 'today'}")
     elif match := _WINDOW.fullmatch(line):
         return Limit("window", None, match[1] or match[2])
     else:
@@ -96,7 +96,7 @@ def split_request(text: str):
     return text, None
 
 
-def _statements(text):
+def statements(text):
     # Keep an inline limit on subsequent revisions of the same plan.
     if re.match(r"(?:please )?plan (?:my |the )?(?:day|week), ", text, re.I):
         _, inline = split_request(text)
@@ -157,11 +157,31 @@ def saved_limits(memory, scope, request_id, conversation_id, now):
     return ()
 
 
-def constrain(plan, turns, saved=(), inline=None):
+def constrain(
+    plan,
+    turns,
+    saved=(),
+    inline=None,
+    *,
+    inferred=None,
+    carried_limit=None,
+    prior_limits=(),
+):
     """Recent user statements supersede saved preferences for the same period."""
-    current = {
-        limit.period: limit for text in turns[-9:] for limit in _statements(text)
-    }
+    current = {}
+    if carried_limit is not None:
+        current["today"] = Limit("today", carried_limit)
+    revisions = dict(prior_limits)
+    for index, text in enumerate(turns[-9:], 1):
+        if inferred and inferred[0] == index:
+            limit = inferred[1]
+            current[limit.period] = limit
+        if index in revisions:
+            limit = revisions[index]
+            current[limit.period] = limit
+        else:
+            for limit in statements(text):
+                current[limit.period] = limit
     if inline:
         current[inline.period] = inline
     defaults = {}
@@ -196,8 +216,9 @@ def constrain(plan, turns, saved=(), inline=None):
     for offset in range(plan.days):
         day = (plan.day + timedelta(days=offset)).weekday()
         periods = ["day", "weekend" if day >= 5 else "weekday", _WEEKDAYS[day]]
-        if offset < 2:
-            periods.append(("today", "tomorrow")[offset])
+        relative = (plan.day - (plan.reference_day or plan.day)).days + offset
+        if 0 <= relative < 2:
+            periods.append(("today", "tomorrow")[relative])
         specific = [current[p] for p in periods if p in current]
         fallback = [defaults[p] for p in periods if p in defaults]
         allowed = specific or fallback
@@ -206,8 +227,13 @@ def constrain(plan, turns, saved=(), inline=None):
             capacity = min(capacity, 1)
         daily.append(min(total, capacity))
     duration = current.get("duration")
+    target = "today" if plan.reference_day in (None, plan.day) else "tomorrow"
+    if duration and duration.window.endswith("tomorrow") != (target == "tomorrow"):
+        duration = None
     if duration and plan.days == 1 and daily[0]:
-        if not plan.explicit_sessions and "today" not in current:
+        if not plan.explicit_sessions and (
+            target not in current or (inline and inline.period == "duration")
+        ):
             return replace(
                 plan,
                 clarification=(

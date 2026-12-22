@@ -119,6 +119,28 @@ flowchart TD
 
 At startup, [`friday serve`](src/openjarvis/cli/serve.py) loads the agent selected by `[server].agent`. The shipped `native_openhands` configuration requests `code_interpreter`, `web_search`, `file_read`, `calculator`, `think` and `item_store`. Check `GET /v1/capabilities` to see which tools loaded and which features are available elsewhere in the app.
 
+### Choosing tools in Chat
+
+Ask **“Which tools can you use?”** for the current list, what each tool does and what needs setup. To get work done, describe the outcome. Try **“A group of 17 split a bill of 843.75 with a 13% tip. What does each person owe?”** or **“Which of my saved projects are still underway?”** For a simple rewrite, Friday can answer directly.
+
+The [live catalog](src/openjarvis/tools/catalog.py) uses the tools attached to the running agent. It orders them by relevant terms in the request and keeps all eligible choices available. The model chooses by meaning from their descriptions and input fields in its usual chat turn. This adds no separate routing call. Exact local workflows still work without inference.
+
+`GET /v1/capabilities` returns callable tools in `chat_tools`. Each entry includes its stable ID, description, input schema, required permissions, data destinations and readiness. `unavailable_tools` lists setup or confirmation problems. Disabled and policy-denied tools are omitted. A skill that needs a missing or disabled tool appears under **Needs setup**. A ready tool can still fail at execution, for example if a network service goes down. The selected chat model may receive tool results.
+
+Configure the startup list with `[agent].tools` or the `[tools].enabled` override and restart the server. The host can also disable a binding on its running executor with `executor.catalog.set_enabled("web_search", False)`. This is an in-process control. The model cannot use it to grant itself access. Under an explicit policy, Today reads require `memory:read` and changes also require `memory:write`.
+
+### Ask about Gmail and Notion
+
+Open **Data Sources → Sources**. The [shipped configuration](configs/openjarvis/config.toml) enables `connected_sources = true` under `[server]` for the native Chat agent. If you maintain your own configuration, add that setting and restart Friday. Keep your server profile private. Selections belong to that profile and apply to everyone using its Chat.
+
+1. **Gmail** · Enable the Gmail API in your Google Cloud project. Create a Web application OAuth client with the exact redirect address Friday displays. Enter the client ID and secret in Data Sources and select a Google account. Friday requests [Gmail read-only access](https://developers.google.com/workspace/gmail/api/auth/scopes) separately. Google grants mailbox read access. Your selection in Friday limits indexing to up to 100 recent messages per [selected label](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/list). The IMAP entry uses a separate general index.
+2. **Notion** · Create an [internal connection](https://www.notion.so/my-integrations) with Read content. Share the relevant pages with it and enter the secret in Data Sources. Choose individual pages or [data sources](https://developers.notion.com/reference/query-a-data-source). A data source includes its rows and properties. Select child pages separately to include their text.
+3. **Choose labels** or **Choose pages** · Select up to 20 entries per source and save. Once sync finishes, try “What did the organizers say about the poster in my inbox?” or “Does the deadline in my email match my notes?” Use **Re-sync** for changes. Friday flags snapshots older than 24 hours and highlights potentially conflicting deadlines.
+
+The model sees your question. By default, Friday displays matching excerpts and links locally. Enable model summaries separately for each connection to send matching short excerpts, titles, senders and dates to the selected model, which may run in the cloud. Comparisons require both permissions for synthesis. Friday cannot send mail or edit pages through this tool.
+
+You can connect one account or workspace per source at a time. Disconnect and reconnect to switch accounts or upgrade a legacy connection. **Turn off Chat access** removes the local Chat index while keeping the account connected. Disconnect also clears the local credentials. Existing answers stay visible in your chat history. Friday omits those excerpts from later Chat requests and automatic memory capture. To revoke access at the provider, remove the connection there too.
+
 ### How a chat request runs
 
 1. **Build context.** The [chat route](src/openjarvis/server/routes.py) reads the supplied messages and adds Friday's [runtime capabilities](src/openjarvis/server/capabilities.py). The [working context](src/openjarvis/agents/working_context.py) tracks the goal, constraints, corrections, candidate item IDs and last question. Under prompt pressure, the agent can shorten older turns and retrieve excerpts from the originals.
@@ -208,6 +230,10 @@ For API clients, `GET /v1/repetitions/assistance` returns settings, suggestions 
 
 ### Specialist reviews
 
+Choose **Review my week** in a new chat or **Discuss in Chat** on Today. Both fill in a question you can edit before sending. A completed local plan shows what to start with, why it fits, and which items fall outside the plan. Select a task to find it in Today. Open **Review details** for the full report, item IDs and tool activity. Incomplete reviews and reviews with web sources keep the full report visible.
+
+Try **“Actually, make it one session.”** The revised suggestion shows what moved, was added or dropped out. It leaves Today and reminders unchanged. When personal memory is available, **Save limit as a preference** previews the recurring daily or weekly limit. **Save privately** confirms the save. Sharing and recall remain separate choices in **Settings → Memory**.
+
 In the default native chat, try **“Prepare my weekly review”**. Friday checks active work and completed milestones awaiting portfolio updates, then proposes sessions for the next seven days starting today. **“Make that a 2-session plan”** revises the same review. The plan is advice. It leaves tasks, calendars and reminders unchanged.
 
 - **“Plan my day”** or **“Plan my week in 3 sessions”** uses Today. Friday flags crowded dates and reports work that did not fit. The limit is seven sessions.
@@ -218,9 +244,19 @@ You can also ask **“What should I work on today after class?”** or **“Whic
 
 **Planning around availability.** Try “I can only do one work session today” followed by “Plan my day”. Friday checks your current message and up to eight previous user turns for supported English constraints. “No work today” keeps today free, even in a weekly plan. Work that cannot fit before its deadline stays visible for review. A time window is a suggestion. Friday has no access to your calendar here.
 
-With **Allow cloud processing** and **Use shared memories in chat** enabled, the planner can also use confirmed, shared preferences such as “I prefer one session per day”. A local lookup extracts limits from eligible records in the active scope. The planner never sends those records to a model. Recent statements in chat take priority. Conflicting saved limits prompt a question. For a new day, start a fresh chat or restate your availability because earlier messages have no date attached.
+**Natural phrasing.** Try “I've only got time for one session today” followed by “Plan my day”, or “How should I structure my day? I can squeeze in two blocks.” Friday handles familiar requests locally. For an unfamiliar day or week request or a possible missed limit, it can ask the configured chat model to interpret the request and selected recent user messages in one tool-free call. This may send those messages to a cloud provider. The interpreter gets no Today records, saved memories, assistant replies or tool output. Friday checks that the answer cites your words and fits the supported limits before the local planner uses it.
 
-The [coordinator](src/openjarvis/agents/specialists/coordinator.py) uses the built-in item and web tools under current permissions. Local planning and portfolio reviews need no model call. For research, the configured model may receive up to eight short passages per page to select a quote. The selector receives no tools, chat history or Today records. Friday shows direct excerpts and marks the review partial if screening flags sensitive text, if the model returns an invalid answer or if selection times out. Only supply pages you are comfortable sharing.
+The [Friday configuration](configs/openjarvis/config.toml) enables `planning_interpreter` under `[server]`. Other configurations default to off. Change the setting and restart the backend to switch it on or off. API clients can opt out per request with `"allow_planning_model": false`. This controls the planning interpreter only. When Friday detects an unresolved limit and interpretation is disabled, fails validation or takes too long (up to 30 seconds), it asks for a session count. Reply with a number from zero to seven.
+
+**Following up.** In the same chat, try “Plan my day”, “Actually, I only have 30 minutes”, then “One”. Friday asks how many sessions fit and keeps the time budget with your answer. Say “What about tomorrow?” to plan the following day, or “Move the second one to tomorrow” to revise a specific suggested session. Work due earlier is flagged. These suggestions leave Today unchanged. For an unfamiliar correction, the interpreter can receive the latest message and the active planning period.
+
+“The second one” selects an item from the last unambiguous list and checks its current details. If you already asked to mark an item done and Friday asked which one, that answer completes the status change through the usual item checks. A selection alone never confirms deletion. Try “Just the projects” after a portfolio review or “What about tomorrow?” after a morning brief.
+
+The web chat includes each turn's original timestamp. Friday uses your chat time zone to retire yesterday's “today” limits and carry explicit “tomorrow” limits into the new day. API clients can send `timestamp_ms` (Unix milliseconds) on each chat message. Undated history is treated as current. “Start over” or “New topic” clears the previous plan and item references. This context comes from the conversation and is separate from saved preferences.
+
+With **Allow cloud processing** and **Use shared memories in chat** enabled, the planner can also use confirmed, shared preferences such as “I prefer one session per day”. A local lookup extracts limits from eligible records in the active scope. The planner never sends those records to a model. Recent statements in chat take priority. Conflicting saved limits prompt a question.
+
+The [coordinator](src/openjarvis/agents/specialists/coordinator.py) uses the built-in item and web tools under current permissions. Portfolio reviews run locally. For research, the configured model may receive up to eight short passages per page to select a quote. The selector receives no tools, chat history or Today records. Friday shows direct excerpts and marks the review partial if screening flags sensitive text, if the model returns an invalid answer or if selection times out. Only supply pages you are comfortable sharing.
 
 Check `specialists` in `GET /v1/capabilities` for available roles. Custom system prompts or caller-supplied tools can change routing. Chat returns `specialists` in JSON or `specialist_progress` events while streaming. A missing required page blocks the proposed plan. If a tool reaches its rate limit, wait for the reported delay before retrying. For `partial_delegation`, retry with the original messages and both IDs to reuse eligible pages under current permissions and refresh Today. See the [workflow checks](test.md#phase-viii-workflows).
 

@@ -28,6 +28,7 @@ class KnowledgeSearchTool(BaseTool):
     """
 
     tool_id = "knowledge_search"
+    untrusted_output = True
 
     def __init__(
         self,

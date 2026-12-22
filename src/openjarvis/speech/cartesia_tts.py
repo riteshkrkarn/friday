@@ -11,6 +11,7 @@ from typing import List
 
 import httpx
 
+from openjarvis.core import ai_metering as meter
 from openjarvis.core.registry import TTSRegistry
 from openjarvis.speech.tts import TTSBackend, TTSResult
 
@@ -91,15 +92,16 @@ class CartesiaTTSBackend(TTSBackend):
         if not voice_id:
             voice_id = "a0e99841-438c-4a64-b679-ae501e7d6091"
 
-        audio = _cartesia_synthesize(
-            self._api_key,
-            text,
-            voice_id=voice_id,
-            model=self._model,
-            output_format=output_format,
-            speed=speed,
-            language=language or self._language,
-        )
+        with meter.Attempt("cartesia", self._model, characters=len(text)):
+            audio = _cartesia_synthesize(
+                self._api_key,
+                text,
+                voice_id=voice_id,
+                model=self._model,
+                output_format=output_format,
+                speed=speed,
+                language=language or self._language,
+            )
 
         return TTSResult(
             audio=audio,

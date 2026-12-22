@@ -14,6 +14,7 @@ from typing import Any
 
 import click
 
+from openjarvis.core import ai_metering as meter
 from openjarvis.core.config import HardwareInfo, detect_hardware, load_config
 from openjarvis.core.registry import MinerRegistry
 from openjarvis.core.utils import process_alive, terminate_process
@@ -716,11 +717,13 @@ def validate_model(
                     "max_tokens": 16,
                     "stream": False,
                 }
-                response = _post_json(
-                    f"{endpoint}/chat/completions",
-                    payload,
-                    timeout=timeout,
-                )
+                with meter.Attempt("vllm", model_id) as attempt:
+                    response = _post_json(
+                        f"{endpoint}/chat/completions",
+                        payload,
+                        timeout=timeout,
+                    )
+                    attempt.observe(response)
                 choices = response.get("choices")
                 record(
                     "Chat completion",

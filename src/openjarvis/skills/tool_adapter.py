@@ -29,6 +29,7 @@ class SkillTool(BaseTool):
     """
 
     tool_id: str
+    untrusted_output = True
 
     def __init__(
         self,
@@ -130,6 +131,11 @@ class SkillTool(BaseTool):
             description=self._manifest.description or f"Skill: {self._manifest.name}",
             parameters=self._parameters,
             category="skill",
+            ready=not self._manifest.disable_model_invocation,
+            data_destinations=["skill_tools"] if self._manifest.steps else ["device"],
+            required_tools=[
+                step.tool_name for step in self._manifest.steps if not step.skill_name
+            ],
             required_capabilities=self._manifest.required_capabilities,
         )
 

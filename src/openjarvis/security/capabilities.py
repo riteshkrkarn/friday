@@ -274,6 +274,8 @@ DEFAULT_TOOL_CAPABILITIES: Dict[str, List[str]] = {
     "git_status": [Capability.FILE_READ],
     "http_request": [Capability.NETWORK_FETCH],
     "image_generate": [Capability.NETWORK_FETCH, Capability.FILE_WRITE],
+    # Item mutations additionally require memory:write at dispatch.
+    "item_store": [Capability.MEMORY_READ],
     "kg_add_entity": [Capability.MEMORY_WRITE],
     "kg_add_relation": [Capability.MEMORY_WRITE],
     "kg_neighbors": [Capability.MEMORY_READ],
@@ -329,6 +331,9 @@ def canonical_tool_capabilities(tool: Any) -> List[str]:
         # before the name table so a server cannot impersonate a reviewed-safe
         # local tool such as ``calculator`` or ``think``.
         return [Capability.TOOL_INVOKE]
+    if module == "openjarvis.tools.connected_search" and name == "connected_search":
+        # Scoped Chat access is granted by the server, never by global discovery.
+        return [Capability.MEMORY_READ]
     if is_builtin:
         if name in DEFAULT_TOOL_CAPABILITIES:
             canonical = list(DEFAULT_TOOL_CAPABILITIES[name])

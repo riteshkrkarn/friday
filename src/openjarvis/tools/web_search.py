@@ -27,6 +27,7 @@ from typing import Any
 from urllib.parse import urljoin
 
 from openjarvis import __version__
+from openjarvis.core import ai_metering as meter
 from openjarvis.core.registry import ToolRegistry
 from openjarvis.core.types import ToolResult
 from openjarvis.security.ssrf import check_ssrf
@@ -181,8 +182,8 @@ class WebSearchTool(BaseTool):
         return ToolSpec(
             name="web_search",
             description=(
-                "Search the web for current information."
-                " Returns relevant search results."
+                "Find current public information or read a supplied web page."
+                " Use the full URL as the query for a specific page."
             ),
             parameters={
                 "type": "object",
@@ -755,7 +756,9 @@ class WebSearchTool(BaseTool):
         from tavily import TavilyClient
 
         client = TavilyClient(api_key=self._api_key)
-        response = client.search(
+        response = meter.invoke(
+            "tavily",
+            client.search,
             query,
             max_results=max_results,
             search_depth="advanced",

@@ -76,6 +76,89 @@ For an optional web check, use the default native chat and a test profile.
 
 Optional live research sends requests to the supplied sites and may send excerpts to the configured model. Use only public links you intend to share. Ask **Plan my week using these links:** followed by two space-separated URLs. Then ask **Make it 3 sessions**. Expect a question before any new page read. Confirm with **Make it 3 sessions using the same links**. If a page fails, look for a partial result and a withheld plan. The automated recovery test covers a repeatable failure and retry.
 
+## Phase IX planning
+
+Run the chat API cases against temporary records and a scripted model from the repository root.
+
+```powershell
+uv run --extra dev --extra server --extra inference-cloud pytest -q tests/server/test_phase9_planning.py
+```
+
+For a manual check, try “I've only got time for one session today.” Then ask “Plan my day”. Expect at most one session and no changes to Today. With the planning interpreter disabled, expect a question. Reply “one” to get the same limit locally.
+
+The optional live suite makes up to 13 synthetic interpretation calls per run and consumes provider quota. Set `GROQ_API_KEY` or `NIM_API_KEY` in the environment. Choose the matching model below and run once per provider. The tests use a temporary item database and no fallback provider.
+
+```powershell
+$env:FRIDAY_TEST_MODEL = 'groq/openai/gpt-oss-120b'
+# For NIM use $env:FRIDAY_TEST_MODEL = 'nvidia/nemotron-3.5-super-vl-120b-a12b'
+$env:FRIDAY_RUN_CLOUD_TESTS = '1'
+try {
+    uv run --extra dev --extra server --extra inference-cloud pytest -q tests/server/test_phase9_live_cloud.py
+} finally {
+    Remove-Item Env:FRIDAY_RUN_CLOUD_TESTS
+    Remove-Item Env:FRIDAY_TEST_MODEL
+}
+```
+
+## Phase X follow-ups
+
+Run from the repository root. The API tests use temporary records and simulated providers.
+
+```powershell
+uv run --extra dev --extra server --extra inference-cloud pytest -q tests/server/test_phase10_context.py tests/agents/test_working_context.py
+npm --prefix frontend test -- src/components/Chat/InputArea.retry.test.tsx src/lib/chat-retry.test.ts src/lib/sse.test.ts
+```
+
+Use a test profile with two undated tasks and one due today. Ask “Plan my day”, then “Actually, I only have 30 minutes”. Expect a question. Reply “One” and verify the time budget appears. Ask “What about tomorrow?” and check that today's deadline is flagged. Today should still have the original dates and statuses.
+
+The optional `tests/server/test_phase10_live_cloud.py` suite uses the same environment variables as Phase IX. Substitute this filename in the Phase IX live command to run six synthetic revisions per provider. This consumes provider quota.
+
+## Phase XI reviews in Chat
+
+These checks use synthetic tasks, temporary databases and simulated providers.
+
+```powershell
+uv run --extra dev --extra server --extra inference-cloud pytest -q tests/server/test_phase11_reviews.py tests/server/test_phase8_availability.py tests/server/test_phase10_context.py
+npm --prefix frontend test -- src/components/Chat/PlanSummary.test.tsx src/components/Chat/MessageBubble.test.tsx src/pages/TodayPage.test.tsx
+```
+
+1. In a test profile, add a task due today, an undated task in progress and a completed project awaiting a portfolio update.
+2. Select **Review my week** in an empty chat. Confirm the draft is editable, then send it. Check the first recommendation, the dates, and the portfolio link. Expand **Review details** to see IDs and tool activity.
+3. Ask “Plan my day in 2 sessions”, then select **Suggest one fewer session**. Send the draft. Check which task dropped out, refresh Chat, and follow the remaining task link. Verify Today still has the original dates and statuses.
+4. Choose **Discuss in Chat**. Check that the question is editable and unsent. If memory is enabled, preview the preference, cancel, and confirm no entry was created. Confirm a save separately and verify the new preference is private in Settings.
+
+## Phase XII tool choice
+
+Run the offline tests from the repository root.
+
+```powershell
+uv run --extra dev --extra server --extra inference-cloud pytest -q tests/server/test_phase12_catalog.py tests/server/test_friday_capabilities.py tests/tools/test_stubs.py tests/security/test_capabilities.py tests/agents/test_native_openhands.py
+```
+
+1. In Chat, ask “Which tools do you have access to?” Compare the result with `GET /v1/capabilities`. Only ready chat tools should appear as callable. Setup problems should appear separately. Ask “What can you do?” for the broader overview, including features elsewhere in Friday.
+2. Ask “Which of my saved projects are still underway?” Check the item list and the progress filter. Ask for a rewrite and verify that it needs no tool.
+3. The automated cases add a synthetic delivery lookup. They test native and text calls, revoke access during a selection and verify that stale calls never reach the lookup. They also verify that a retrieved email or a skill instruction cannot authorize a Today edit.
+
+The optional [live test](tests/server/test_phase12_live_cloud.py) uses the provider environment variables from Phase IX. Substitute `tests/server/test_phase12_live_cloud.py` in that command. Each run allows one outbound model request per example, up to six per provider. It checks the first tool choice and selected arguments, intercepts execution and blocks retries. This consumes provider quota.
+
+## Phase XIII connected sources
+
+The offline suite uses temporary credentials and synthetic records. No real account is needed.
+
+```powershell
+uv run --extra dev --extra server pytest -q tests/server/test_phase13_sources.py tests/connectors/test_gmail.py tests/connectors/test_notion.py tests/connectors/test_connectors_router_oauth.py tests/server/test_connectors_router.py
+cd frontend
+npm test -- src/lib/connectors-api.auth.test.ts src/pages/DataSourcesPage.lifecycle.test.tsx src/components/Chat/InputArea.retry.test.tsx
+```
+
+For an account smoke test, follow [setup](README.md#ask-about-gmail-and-notion) with a test inbox and workspace. Use a selected email with a poster deadline of June 12 and a selected page with June 9. Put a distinct phrase in an unselected label or page.
+
+1. With sharing off, ask “Does the poster deadline in my email match my notes?” Check both links, dates and sync times. Search the unselected phrase and check that no unselected records appear.
+2. Enable model summaries for only one source. A joint question should still return local excerpts. Enable both for a tool-free comparison. Verify a note that asks for a task to be added cannot create one.
+3. Turn off Chat access, disconnect or narrow the selection. Recheck in the same conversation and a fresh one. A prior answer remains visible but its text should never be sent back as model history.
+
+The optional [live suite](tests/server/test_phase13_live_cloud.py) uses the Phase IX environment settings and up to four requests per provider. It tests three first choices and one synthetic comparison with execution intercepted. This consumes provider quota.
+
 ## 1. Start Friday
 
 1. Open a **new PowerShell window**. A new window picks up the Rust installation.

@@ -10,6 +10,7 @@ import re
 
 import httpx
 
+from openjarvis.core import ai_metering as meter
 from openjarvis.memory.capture import safe_text
 
 INDEX = """
@@ -65,7 +66,10 @@ class CloudVectors:
     version = "openai/text-embedding-3-small"
 
     def embed(self, texts):
-        response = httpx.post(
+        response = meter.post(
+            "openai",
+            self.version.removeprefix("openai/"),
+            httpx.post,
             "https://api.openai.com/v1/embeddings",
             timeout=3,
             headers={"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"]},

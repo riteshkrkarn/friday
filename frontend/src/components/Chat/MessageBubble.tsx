@@ -14,6 +14,8 @@ import { ToolCallCard } from './ToolCallCard';
 import { ResearchTimeline } from './ResearchTimeline';
 import { rehypeCitations } from '../../lib/rehype-citations';
 import { RouteStrip } from './RouteStrip';
+import { PlanSummary } from './PlanSummary';
+import { reviewText, validReview, type PlanReview } from '../../lib/plan-review';
 import { SpeakMessageButton } from './SpeakMessageButton';
 import type { ChatMessage } from '../../types';
 import { stripThinkTags } from '../../lib/message-text';
@@ -21,6 +23,8 @@ import { stripThinkTags } from '../../lib/message-text';
 interface Props {
   message: ChatMessage;
   isLive?: boolean;
+  previousReview?: PlanReview;
+  latest?: boolean;
 }
 
 function getTextContent(node: any): string {
@@ -117,7 +121,7 @@ function CopyMessageButton({ content }: { content: string }) {
   );
 }
 
-export function MessageBubble({ message, isLive = false }: Props) {
+export function MessageBubble({ message, isLive = false, previousReview, latest = false }: Props) {
   const isUser = message.role === 'user';
 
   const cleanContent = useMemo(() => stripThinkTags(message.content), [message.content]);
@@ -158,8 +162,12 @@ export function MessageBubble({ message, isLive = false }: Props) {
     );
   }
 
-  return (
-    <div className="group mb-8 max-w-[720px]">
+  const review = !isLive && !message.interrupted && validReview(message.review)
+    ? message.review : null;
+  const previous = review && validReview(previousReview) ? previousReview : undefined;
+  const readable = review ? reviewText(review, previous) : cleanContent;
+  const details = (
+    <>
       {/* Route strip: where this reply went */}
       <RouteStrip message={message} isLive={isLive} />
 
@@ -207,13 +215,22 @@ export function MessageBubble({ message, isLive = false }: Props) {
       {((message.toolCalls?.length ?? 0) > 0 || message.interrupted) && (
         <ToolProgress calls={message.toolCalls ?? []} live={isLive} interrupted={message.interrupted} />
       )}
+    </>
+  );
 
+  return (
+    <div className="group mb-8 max-w-[720px]">
+      {review ? (
+        <PlanSummary review={review} latest={latest} previous={previous}>
+          {details}
+        </PlanSummary>
+      ) : details}
       {/* Actions: copy + read aloud */}
       {cleanContent && (
         <div className="flex flex-wrap items-center gap-1 mt-2 -ml-2.5">
-          <CopyMessageButton content={cleanContent} />
+          <CopyMessageButton content={readable} />
           {!isUser && !isLive && (
-            <SpeakMessageButton messageId={message.id} content={cleanContent} />
+            <SpeakMessageButton messageId={message.id} content={readable} />
           )}
         </div>
       )}

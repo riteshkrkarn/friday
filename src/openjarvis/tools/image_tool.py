@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from typing import Any
 
+from openjarvis.core import ai_metering as meter
 from openjarvis.core.registry import ToolRegistry
 from openjarvis.core.types import ToolResult
 from openjarvis.tools._stubs import BaseTool, ToolSpec
@@ -108,7 +109,10 @@ class ImageGenerateTool(BaseTool):
 
         try:
             client = openai.OpenAI()
-            response = client.images.generate(
+            response = meter.invoke(
+                "openai",
+                client.images.generate,
+                _images=True,
                 model="dall-e-3",
                 prompt=prompt,
                 size=size,

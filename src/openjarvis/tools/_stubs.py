@@ -22,6 +22,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Dict, List, Optional
 
+from openjarvis.core import ai_metering as meter
 from openjarvis.core.events import EventBus, EventType
 from openjarvis.core.types import ToolCall, ToolResult
 
@@ -159,6 +160,9 @@ class ToolSpec:
     timeout_seconds: float = 30.0
     required_capabilities: List[str] = field(default_factory=list)
     metadata: Dict[str, Any] = field(default_factory=dict)
+    data_destinations: List[str] = field(default_factory=list)
+    ready: bool = True
+    required_tools: List[str] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -175,6 +179,11 @@ class BaseTool(ABC):
 
     tool_id: str
     is_local: bool = True
+    untrusted_output: bool = False
+
+    def is_ready(self) -> bool:
+        """Check local setup without opening connections or running the tool."""
+        return True
 
     @property
     @abstractmethod
@@ -232,7 +241,10 @@ class ToolExecutor:
         boundary_guard: Optional[Any] = None,
         rate_limiter: Optional[Any] = None,
     ) -> None:
-        self._tools: Dict[str, BaseTool] = {t.spec.name: t for t in tools}
+        from openjarvis.tools.catalog import ToolCatalog, unique_tools
+
+        self._tools: Dict[str, BaseTool] = unique_tools(tools)
+        self.catalog = ToolCatalog(self)
         self._bus = bus
         self._interactive = interactive
         self._confirm_callback = confirm_callback
@@ -313,7 +325,9 @@ class ToolExecutor:
             with self._taint_lock:
                 self._session_taint = None
 
-    def execute(self, tool_call: ToolCall, *, cache_only: bool = False) -> ToolResult:
+    def execute(
+        self, tool_call: ToolCall, *, cache_only: bool = False, offered=None,
+    ) -> ToolResult:
         """Parse arguments, dispatch to tool, measure latency, emit events."""
         if cache_only and tool_call.name != "web_search":
             return ToolResult(tool_name=tool_call.name, success=False,
@@ -347,8 +361,50 @@ class ToolExecutor:
                     start["operation"] = action
         report("tool_call_start", start)
         started = time.perf_counter()
-        result = (self._execute(tool_call, cache_only=True) if cache_only
-                  else self._execute_deduplicated(tool_call))
+        from openjarvis.tools.catalog import active_chat
+
+        parent = active_chat.get()
+        binding = self._tools.get(tool_call.name)
+        if parent is not None and not parent.allows_nested(tool_call, binding):
+            result = ToolResult(
+                tool_name=tool_call.name, success=False,
+                content="This step is not available in the current chat.",
+            )
+        elif offered is not None and not self.catalog.accepts(tool_call, offered):
+            from openjarvis.tools.catalog import read_only_tool
+
+            # Filtered calls never reach the later execution guards. Preserve
+            # their blocked outcomes so Chat can explain why nothing ran.
+            metadata = {}
+            if self._skip_web and tool_call.name == "web_search":
+                metadata["action_negated"] = True
+            elif binding is not None and not read_only_tool(binding):
+                if self._session_read_only:
+                    metadata["context_read_only"] = True
+                elif self._source_read_only:
+                    metadata["source_read_only"] = True
+                elif self._is_retry:
+                    metadata["retry_blocked"] = True
+            if not metadata:
+                entry = offered.get(tool_call.name)
+                if entry is None or not self.catalog.bound(tool_call.name, entry.tool):
+                    metadata["tool_unavailable"] = True
+                else:
+                    metadata["invalid_tool_input"] = True
+            result = ToolResult(
+                tool_name=tool_call.name, success=False,
+                content="Unknown tool or invalid arguments for the current request.",
+                metadata=metadata,
+            )
+        elif binding is not None and not self.catalog.bound(tool_call.name, binding):
+            result = ToolResult(
+                tool_name=tool_call.name, success=False,
+                content="This tool is no longer available. Refresh the capabilities.",
+                metadata={"tool_unavailable": True},
+            )
+        else:
+            result = (self._execute(tool_call, cache_only=True) if cache_only
+                      else self._execute_deduplicated(tool_call))
         reason = ("timeout" if result.metadata.get("_executor_timeout") else
                   "cancelled" if result.metadata.get("cancelled") else
                   "exception" if result.metadata.get("_executor_exception") else
@@ -412,6 +468,16 @@ class ToolExecutor:
                         and self._duplicate_item_key in (None, key)
                     )
                     if not allow_duplicate and key in self._item_create_results:
+                        from openjarvis.tools.catalog import permissions
+
+                        tool = self._tools.get(tool_call.name)
+                        if tool is None or self.catalog.denied(
+                            tool_call.name, permissions(tool, "add")
+                        ):
+                            return ToolResult(
+                                tool_call.name, "This action is no longer allowed.",
+                                success=False,
+                            )
                         cached = self._item_create_results[key]
                         return replace(
                             cached,
@@ -500,31 +566,15 @@ class ToolExecutor:
                     metadata={"prior_constraint": True},
                 )
 
-        read_only = False
-        if tool_call.name == "think":
-            from openjarvis.tools.think import ThinkTool
+        from openjarvis.tools.catalog import read_only_tool
 
-            read_only = type(tool) is ThinkTool
-        elif tool_call.name == "calculator":
-            from openjarvis.tools.calculator import CalculatorTool
-
-            read_only = type(tool) is CalculatorTool
-        elif tool_call.name == "file_read":
-            from openjarvis.tools.file_read import FileReadTool
-
-            read_only = type(tool) is FileReadTool
-        elif tool_call.name == "web_search":
-            from openjarvis.tools.web_search import WebSearchTool
-
-            if self._skip_web:
-                return ToolResult(tool_name=tool_call.name, success=False,
-                                  content="The user asked not to open links in this request.",
-                                  metadata={"action_negated": True})
-            read_only = type(tool) is WebSearchTool
-        elif tool_call.name == "conversation_history":
-            from openjarvis.agents.native_openhands import _ConversationHistoryTool
-
-            read_only = type(tool) is _ConversationHistoryTool
+        read_only = read_only_tool(tool)
+        if tool_call.name == "web_search" and self._skip_web:
+            return ToolResult(
+                tool_name=tool_call.name, success=False,
+                content="The user asked not to open links in this request.",
+                metadata={"action_negated": True},
+            )
         protected_create = False
         if tool_call.name == "item_store":
             from openjarvis.tools.item_tools import ItemStoreTool
@@ -617,40 +667,32 @@ class ToolExecutor:
         # RBAC capability check.  A built-in's canonical requirements are a
         # security floor: a missing (or accidentally weakened) ToolSpec must
         # not turn a privileged built-in into an unguarded tool.
-        required_capabilities = list(tool.spec.required_capabilities)
-        if self._capability_policy is not None:
-            from openjarvis.security.capabilities import canonical_tool_capabilities
+        from openjarvis.tools.catalog import active_chat, chat_scope, permissions
 
-            for cap in canonical_tool_capabilities(tool):
-                cap_value = cap.value if hasattr(cap, "value") else cap
-                if cap_value not in required_capabilities:
-                    required_capabilities.append(cap_value)
+        parent = active_chat.get()
 
-        if self._capability_policy is not None:
-            for cap in required_capabilities:
-                if not self._capability_policy.check(
-                    self._agent_id,
-                    cap,
-                    tool_call.name,
-                ):
-                    if self._bus:
-                        self._bus.publish(
-                            EventType.CAPABILITY_DENIED,
-                            {
-                                "agent_id": self._agent_id,
-                                "capability": cap,
-                                "tool": tool_call.name,
-                            },
-                        )
-                    return ToolResult(
-                        tool_name=tool_call.name,
-                        content=(
-                            f"Capability '{cap}' denied for"
-                            f" agent '{self._agent_id}'"
-                            f" on tool '{tool_call.name}'."
-                        ),
-                        success=False,
-                    )
+        operation = str(params.get("action", "")).strip().lower()
+        required_capabilities = permissions(tool, operation)
+        cap = self.catalog.denied(tool_call.name, required_capabilities)
+        if cap:
+            if self._bus:
+                self._bus.publish(
+                    EventType.CAPABILITY_DENIED,
+                    {
+                        "agent_id": self._agent_id,
+                        "capability": cap,
+                        "tool": tool_call.name,
+                    },
+                )
+            return ToolResult(
+                tool_name=tool_call.name,
+                content=(
+                    f"Capability '{cap}' denied for agent '{self._agent_id}'"
+                    f" on tool '{tool_call.name}'."
+                ),
+                success=False,
+                metadata={"tool_unavailable": True},
+            )
 
         # Taint checking (sink policy). The effective taint is the union of any
         # per-call ``_taint`` and the running session taint accumulated from
@@ -793,6 +835,17 @@ class ToolExecutor:
                     success=False,
                     metadata={"cancelled": True},
                 )
+            # A queued call (including a cached read) can outlive its grant.
+            if (
+                not self.catalog.bound(tool_call.name, tool)
+                or self.catalog.denied(tool_call.name, required_capabilities)
+                or (parent is not None and not parent.allows_nested(tool_call, tool))
+            ):
+                return ToolResult(
+                    tool_name=tool_call.name, success=False,
+                    content="The tool or its permission is no longer available.",
+                    metadata={"tool_unavailable": True},
+                )
             if checkpoint_key:
                 try:
                     from openjarvis.tools.item_store import ItemStore
@@ -827,13 +880,19 @@ class ToolExecutor:
                         call_params["_legacy_item_create_key"] = legacy_item_create_key
                         call_params["_item_request_scope"] = item_request_scope
                         call_params["_item_request_attempt"] = item_request_attempt
-            tool_result = tool.execute(**call_params)
+            origin = parent or (self.catalog if self.catalog.agent_tools else None)
+            with meter.scope(tool=tool_call.name), chat_scope(origin):
+                tool_result = tool.execute(**call_params)
             # These diagnostics describe the executor, not the tool's claims.
             tool_result.metadata.pop("_executor_timeout", None)
             tool_result.metadata.pop("_executor_exception", None)
             return tool_result
 
-        future = _TOOL_RUNNER.submit(invoke_tool)
+        # The bounded runner uses raw threads, which do not inherit contextvars.
+        from contextvars import copy_context
+
+        context = copy_context()
+        future = _TOOL_RUNNER.submit(lambda: context.run(invoke_tool))
         try:
             if future is None:
                 result = ToolResult(
@@ -938,7 +997,10 @@ class ToolExecutor:
             self._injection_scanner is not None
             and result.success
             and result.content
-            and not getattr(tool, "is_local", True)
+            and (
+                not getattr(tool, "is_local", True)
+                or getattr(tool, "untrusted_output", False)
+            )
         ):
             try:
                 scan = self._injection_scanner.scan(str(result.content))
@@ -973,6 +1035,13 @@ class ToolExecutor:
                         result.metadata["injection_flagged"] = level
             except Exception:
                 logger.debug("Tool-output injection scan failed", exc_info=True)
+
+        if self.catalog.agent_tools and result.success and (
+            getattr(tool, "untrusted_output", False)
+            or result.metadata.get("injection_flagged")
+        ):
+            # A retrieved document or skill instruction cannot authorize edits.
+            self._source_read_only = True
 
         if (checkpoint_key and result.success and not result.metadata.get("deduplicated")
                 and (result.content or "").strip() not in {"", "No content found at URL.", "No results found."}
@@ -1086,11 +1155,11 @@ class ToolExecutor:
 
     def available_tools(self) -> List[ToolSpec]:
         """Return specs for all available tools."""
-        return [t.spec for t in self._tools.values()]
+        return [entry.spec for entry in self.catalog.entries(session=True)]
 
     def get_openai_tools(self) -> List[Dict[str, Any]]:
         """Return tools in OpenAI function-calling format."""
-        return [t.to_openai_function() for t in self._tools.values()]
+        return [entry.function() for entry in self.catalog.entries(session=True)]
 
 
 def build_tool_descriptions(

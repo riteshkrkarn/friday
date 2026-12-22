@@ -26,7 +26,7 @@ from openjarvis.tools._stubs import ToolSpec
 # ---------------------------------------------------------------------------
 
 _NOTION_API_BASE = "https://api.notion.com/v1"
-_NOTION_VERSION = "2022-06-28"
+_NOTION_VERSION = "2025-09-03"
 _DEFAULT_CREDENTIALS_PATH = str(DEFAULT_CONFIG_DIR / "connectors" / "notion.json")
 
 # ---------------------------------------------------------------------------
@@ -84,14 +84,14 @@ def _notion_api_query_database(
     *,
     cursor: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Query rows belonging to a Notion database via ``/v1/databases/{id}/query``.
+    """Query rows using a Notion data source ID, not a database container ID.
 
     Parameters
     ----------
     token:
         Notion integration token.
     database_id:
-        Database UUID.
+        Data source UUID.
     cursor:
         Pagination cursor (``start_cursor``) from a previous query response.
 
@@ -107,7 +107,7 @@ def _notion_api_query_database(
         body["start_cursor"] = cursor
 
     resp = httpx.post(
-        f"{_NOTION_API_BASE}/databases/{database_id}/query",
+        f"{_NOTION_API_BASE}/data_sources/{database_id}/query",
         headers=_notion_headers(token),
         json=body,
         timeout=30.0,
@@ -131,19 +131,51 @@ def _notion_api_get_blocks(token: str, block_id: str) -> List[Dict[str, Any]]:
     list[dict]
         List of block objects from the API ``results`` field.
     """
-    resp = httpx.get(
-        f"{_NOTION_API_BASE}/blocks/{block_id}/children",
-        headers=_notion_headers(token),
-        params={"page_size": 100},
-        timeout=30.0,
-    )
-    resp.raise_for_status()
-    return resp.json().get("results", [])
+    results = []
+    params: Dict[str, Any] = {"page_size": 100}
+    seen = set()
+    while True:
+        resp = httpx.get(
+            f"{_NOTION_API_BASE}/blocks/{block_id}/children",
+            headers=_notion_headers(token),
+            params=dict(params),
+            timeout=30.0,
+        )
+        resp.raise_for_status()
+        page = resp.json()
+        results.extend(page.get("results", []))
+        if not page.get("has_more"):
+            return results
+        cursor = page.get("next_cursor")
+        if not cursor or cursor in seen:
+            raise ValueError("Invalid Notion block cursor")
+        seen.add(cursor)
+        params["start_cursor"] = cursor
 
 
 # ---------------------------------------------------------------------------
 # Block-to-markdown renderer
 # ---------------------------------------------------------------------------
+
+
+def _selected_page_blocks(token, page_id):
+    """Read nested note text without crossing into unselected child pages."""
+    seen = set()
+
+    def walk(block_id):
+        if block_id in seen:
+            return
+        seen.add(block_id)
+        for block in _notion_api_get_blocks(token, block_id):
+            if block.get("type") in {"child_page", "child_database", "link_to_page"}:
+                continue
+            if block.get("archived") or block.get("in_trash"):
+                continue
+            yield block
+            if block.get("has_children") and block.get("id"):
+                yield from walk(block["id"])
+
+    return list(walk(page_id))
 
 
 def _extract_rich_text(block_data: Dict[str, Any]) -> str:
@@ -361,6 +393,7 @@ class NotionConnector(BaseConnector):
     """
 
     connector_id = "notion"
+    scoped_chat = True
     display_name = "Notion"
     auth_type = "oauth"  # token-based, same pattern as OAuth connectors
 
@@ -418,6 +451,7 @@ class NotionConnector(BaseConnector):
         *,
         since: Optional[datetime] = None,
         cursor: Optional[str] = None,
+        selected_ids: Optional[set[str]] = None,
     ) -> Iterator[Document]:
         """Yield :class:`Document` objects for Notion pages and databases.
 
@@ -438,6 +472,7 @@ class NotionConnector(BaseConnector):
 
         page_cursor: Optional[str] = cursor
         synced = 0
+        seen_pages: set[str] = set()
 
         while True:
             search_resp = _notion_api_search(token, cursor=page_cursor)
@@ -447,9 +482,13 @@ class NotionConnector(BaseConnector):
                 item_id: str = item.get("id", "")
                 if not item_id:
                     continue
+                if selected_ids is not None and item_id not in selected_ids:
+                    continue
+                if item.get("archived") or item.get("in_trash"):
+                    continue
 
                 obj_type: str = item.get("object", "page")
-                if obj_type not in ("page", "database"):
+                if obj_type not in ("page", "database", "data_source"):
                     continue
 
                 last_edited_str: str = item.get("last_edited_time", "")
@@ -468,7 +507,7 @@ class NotionConnector(BaseConnector):
                 title = _extract_page_title(item)
                 url: Optional[str] = item.get("url")
 
-                if obj_type == "database":
+                if obj_type in ("database", "data_source"):
                     lines: List[str] = [f"# {title}"]
                     desc_items: List[Dict[str, Any]] = item.get("description", [])
                     if desc_items:
@@ -510,6 +549,8 @@ class NotionConnector(BaseConnector):
                         )
                         rows: List[Dict[str, Any]] = query_resp.get("results", [])
                         for row in rows:
+                            if row.get("archived") or row.get("in_trash"):
+                                continue
                             edited = row.get("last_edited_time")
                             if edited:
                                 timestamp = max(timestamp, _parse_iso_datetime(edited))
@@ -547,7 +588,11 @@ class NotionConnector(BaseConnector):
 
                     content = "\n\n".join(lines)
                 else:
-                    blocks = _notion_api_get_blocks(token, item_id)
+                    blocks = (
+                        _selected_page_blocks(token, item_id)
+                        if selected_ids is not None
+                        else _notion_api_get_blocks(token, item_id)
+                    )
                     block_content = _render_blocks_to_markdown(blocks)
                     page_prop_details: List[str] = []
                     for p_name, p_data in item.get("properties", {}).items():
@@ -583,6 +628,9 @@ class NotionConnector(BaseConnector):
                 self._last_cursor = None
                 break
             page_cursor = search_resp.get("next_cursor")
+            if not page_cursor or page_cursor in seen_pages:
+                raise ValueError("Invalid Notion search cursor")
+            seen_pages.add(page_cursor)
             self._last_cursor = page_cursor
 
         self._items_synced = synced

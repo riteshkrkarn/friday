@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import openjarvis
+from openjarvis.core import ai_metering as meter
 from openjarvis.core.config import JarvisConfig, load_config
 from openjarvis.core.events import EventBus
 from openjarvis.core.types import Message, Role
@@ -175,6 +176,7 @@ class Jarvis:
         self._capability_policy: Any = None
         self._rate_limiter: Any = None
         self.memory = MemoryHandle(self._config)
+        self._ai_meter = meter.acquire(self._config)
 
         # Set up telemetry
         if self._config.telemetry.enabled:
@@ -268,6 +270,7 @@ class Jarvis:
         )
         return result["content"]
 
+    @meter.owned_run
     def ask_full(
         self,
         query: str,
@@ -335,6 +338,7 @@ class Jarvis:
             "engine": self._resolved_engine_key,
         }
 
+    @meter.stream_run
     async def ask_stream(
         self,
         query: str,
@@ -373,6 +377,7 @@ class Jarvis:
         ):
             yield token
 
+    @meter.stream_run
     async def ask_full_stream(
         self,
         query: str,
@@ -641,6 +646,8 @@ class Jarvis:
     def close(self) -> None:
         """Release all resources."""
         self.memory.close()
+        meter.release(self._ai_meter)
+        self._ai_meter = None
         if self._energy_monitor is not None:
             try:
                 self._energy_monitor.close()

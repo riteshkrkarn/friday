@@ -5,15 +5,19 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from openjarvis.agents.working_context import WorkingContext, select_id
 from openjarvis.core.types import Message, Role
 
 _ID = re.compile(r"[a-f0-9]{12}", re.I)
+PICK_ITEM = "Which item do you mean? Please provide its title or ID."
 _TARGET = re.compile(r"(?:(?:my|the) )?(?:(tasks?|items?|projects?|achievements?|hackathons?) )?(.+)", re.I)
 _STATUS = re.compile(r"(?:mark|set|move|change|update) (.+?) (?:as |to )?(done|completed?|open|in progress|archived)", re.I)
 _VERB = re.compile(r"(complete|finish|reopen|archive|delete|remove|erase) (.+)", re.I)
-_REFERENCE = re.compile(r"(it|this|that|(?:the )?(first|second|third|fourth|fifth|last))(?: (?:one|task|item|project))?", re.I)
+_REFERENCE = re.compile(
+    r"(it|this|that|(?:the )?(first|second|third|fourth|fifth|sixth|seventh|last))"
+    r"(?: (?:one|task|item|project))?", re.I,
+)
 _DAY = re.compile(r"(?:make|set|move) (.+?) (?:due |due on |to )(\d{4}-\d{2}-\d{2}|today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)", re.I)
-_ORDINAL = {"first": 0, "second": 1, "third": 2, "fourth": 3, "fifth": 4, "last": -1}
 
 
 @dataclass(frozen=True)
@@ -46,20 +50,11 @@ class ItemIntent:
 
 
 def _previous_target(turns: list[Message], ordinal: str) -> str:
-    from openjarvis.agents.working_context import WorkingContext
-
     if not turns or turns[-1].role != Role.ASSISTANT:
         return ""
     state = WorkingContext.from_turns(turns[-1:])
     if ordinal:
-        # Only an ordered display with one ID per line supports selection by position.
-        lines = [line for line in turns[-1].text.splitlines() if line.strip()]
-        rows = [re.findall(r"\b[a-f0-9]{12}\b", line, re.I) for line in lines
-                if re.match(r"^\s*(?:[-*]|\d+[.)])\s", line)]
-        if not rows or any(len(row) != 1 for row in rows) or len(rows) != len(state.candidates):
-            return ""
-        index = _ORDINAL[ordinal]
-        return state.candidates[index] if index < len(rows) else ""
+        return select_id(state.ordered, ordinal)
     if state.candidates:
         return state.candidates[0] if len(state.candidates) == 1 else ""
     previous = next((m.text for m in reversed(turns) if m.role == Role.USER), "")
@@ -70,7 +65,9 @@ def _previous_target(turns: list[Message], ordinal: str) -> str:
     return ""
 
 
-def item_intent(text: str, turns: list[Message], timezone: str = "") -> ItemIntent | None:
+def item_intent(
+    text: str, turns: list[Message], timezone: str = "", *, selected_id: str = ""
+) -> ItemIntent | None:
     """Interpret a complete command. Leave compound requests to the regular planner."""
     from datetime import datetime, timedelta
 
@@ -104,9 +101,11 @@ def item_intent(text: str, turns: list[Message], timezone: str = "") -> ItemInte
         return None
     kind = ""
     if ref := _REFERENCE.fullmatch(subject):
-        selected = _previous_target(turns, (ref[2] or "").lower())
+        selected = selected_id if selected_id and not ref[2] else _previous_target(
+            turns, (ref[2] or "").lower()
+        )
         if not selected:
-            return ItemIntent(action, (), question="Which item do you mean? Please provide its title or ID.")
+            return ItemIntent(action, (), question=PICK_ITEM)
         kind = "task" if subject.lower().endswith(" task") else ""
         targets = [selected]
     else:

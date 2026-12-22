@@ -65,6 +65,8 @@ import time
 from typing import Any, Callable, Optional, Tuple
 from urllib.parse import urlparse
 
+from openjarvis.core import ai_metering as meter
+
 # ---------------------------------------------------------------------------
 # Tunables (read once at module load, can be overridden via env)
 # ---------------------------------------------------------------------------
@@ -234,7 +236,7 @@ def _wrap_create(orig: Callable[..., Any]) -> Callable[..., Any]:
             local_last_exc: Optional[BaseException] = None
             for attempt in range(3):
                 try:
-                    return orig(self, *args, **kwargs)
+                    return meter.hybrid_create("local", orig, self, *args, **kwargs)
                 except BaseException as exc:  # noqa: BLE001
                     try:
                         import openai
@@ -260,7 +262,7 @@ def _wrap_create(orig: Callable[..., Any]) -> Callable[..., Any]:
         for attempt in range(_MAX_RETRIES + 1):
             try:
                 with _SEM:
-                    return orig(self, *args, **kwargs)
+                    return meter.hybrid_create("openai", orig, self, *args, **kwargs)
             except BaseException as exc:  # noqa: BLE001
                 if not _is_retryable(exc):
                     raise

@@ -62,6 +62,12 @@ def cli(ctx: click.Context, verbose: bool, quiet: bool, pick_model_bare: bool) -
     ctx.obj["quiet"] = quiet
     ctx.obj["pick_model_bare"] = pick_model_bare
     setup_logging(verbose=verbose, quiet=quiet)
+    if ctx.invoked_subcommand not in {"serve", "scan", "init", "config"}:
+        from openjarvis.core import ai_metering as meter
+
+        sink = meter.acquire_default()
+        if sink is not None:
+            ctx.call_on_close(lambda: meter.release(sink))
 
     # Check for updates on interactive commands. The banner is noise in
     # demo recordings of ``jarvis ask --research``, so skip it whenever

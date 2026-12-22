@@ -3,8 +3,11 @@
 
 from __future__ import annotations
 
+import html
 import logging
+import secrets
 import threading
+import time
 from functools import wraps
 from typing import TYPE_CHECKING, Any, Dict, Optional
 
@@ -72,6 +75,7 @@ def _ensure_connectors_registered() -> None:
                 and not mod_name.endswith("retriever")
                 and not mod_name.endswith("sync_engine")
                 and not mod_name.endswith("oauth")
+                and not mod_name.endswith("chat_sources")
                 # Registers nothing; reloading it would only swap out the
                 # OllamaEmbedder class under anyone holding (or patching) it.
                 and not mod_name.endswith("embeddings")
@@ -89,6 +93,12 @@ def _ensure_connectors_registered() -> None:
 
 try:
     from pydantic import BaseModel as _BaseModel
+    from pydantic import StrictBool
+
+    class ChatAccess(_BaseModel):
+        link: str
+        selection: list[str]
+        cloud: StrictBool
 
     class ConnectRequest(_BaseModel):
         """Credentials / connection parameters for a connector."""
@@ -127,9 +137,15 @@ def create_connectors_router():
     if ConnectRequest is None:
         raise ImportError("pydantic is required for the connectors router")
 
+    from openjarvis.connectors import chat_sources
     from openjarvis.core.registry import ConnectorRegistry
 
     router = APIRouter(prefix="/v1/connectors", tags=["connectors"])
+    pending_gmail: dict[str, tuple[float, str, str]] = {}
+    offered: dict[str, set[str]] = {}
+
+    def _scoped(instance):
+        return getattr(instance, "scoped_chat", False) is True
 
     # ------------------------------------------------------------------
     # Helpers
@@ -160,6 +176,8 @@ def create_connectors_router():
         except Exception:
             pass
 
+        if _scoped(instance):
+            chunks = chat_sources.state(connector_id).get("chunks", 0)
         return {
             "connector_id": connector_id,
             "display_name": getattr(instance, "display_name", connector_id),
@@ -267,6 +285,7 @@ def create_connectors_router():
                 connector_id in _sync_threads
                 and cancel_event is not None
                 and cancel_event.is_set()
+                and _sync_state.get(connector_id, {}).get("state") == "stopping"
             )
 
     def _reject_pending_disconnect(connector_id: str) -> None:
@@ -367,13 +386,16 @@ def create_connectors_router():
                 from openjarvis.connectors.store import KnowledgeStore
                 from openjarvis.connectors.sync_engine import SyncEngine
 
-                with KnowledgeStore() as store:
-                    with SyncEngine(
-                        pipeline=IngestionPipeline(
-                            store=store, embedder=default_embedder()
-                        ),
-                    ) as engine:
-                        engine.sync(instance, cancel_event=cancel_event)
+                if _scoped(instance):
+                    chat_sources.sync(connector_id, instance, cancel_event)
+                else:
+                    with KnowledgeStore() as store:
+                        with SyncEngine(
+                            pipeline=IngestionPipeline(
+                                store=store, embedder=default_embedder()
+                            ),
+                        ) as engine:
+                            engine.sync(instance, cancel_event=cancel_event)
                 final_state = "cancelled" if cancel_event.is_set() else "complete"
                 logger.info("Sync %s for %s", final_state, connector_id)
                 _publish_sync_state(
@@ -397,7 +419,10 @@ def create_connectors_router():
                         },
                     )
                     return
-                error_msg = _translate_sync_error(str(exc))
+                error_msg = (
+                    "Sync failed. Check access in Data Sources and try again."
+                    if _scoped(instance) else _translate_sync_error(str(exc))
+                )
                 logger.error("Sync failed for %s: %s", connector_id, error_msg)
                 _publish_sync_state(
                     connector_id,
@@ -451,7 +476,7 @@ def create_connectors_router():
         return {"connectors": results}
 
     @router.get("/{connector_id}")
-    async def connector_detail(connector_id: str):
+    async def connector_detail(connector_id: str, request: Request):
         """Return detail for a single connector."""
         _ensure_connectors_registered()
         if not ConnectorRegistry.contains(connector_id):
@@ -493,6 +518,10 @@ def create_connectors_router():
                     "setup_hint": provider.setup_hint,
                     "has_credentials": has_creds,
                 }
+                if connector_id == "gmail":
+                    oauth_setup["redirect_uri"] = str(request.base_url).rstrip("/") + (
+                        "/v1/connectors/gmail/oauth/callback"
+                    )
         except Exception:
             pass
 
@@ -506,6 +535,62 @@ def create_connectors_router():
             "oauth_setup": oauth_setup,
         }
 
+    @router.get("/{connector_id}/chat")
+    @_serialized_sync
+    def chat_options(connector_id: str):
+        if connector_id not in chat_sources.SOURCES:
+            raise HTTPException(404, "Unknown chat source")
+        _reject_pending_disconnect(connector_id)
+        access = chat_sources.state(connector_id)
+        if not access:
+            raise HTTPException(
+                409, "Disconnect and reconnect to choose read-only Chat access."
+            )
+        try:
+            choices = chat_sources.options(connector_id, _get_or_create(connector_id))
+        except Exception:
+            raise HTTPException(
+                502, "Could not list choices. Check the connection and try again."
+            ) from None
+        offered[access["link"]] = {item["id"] for item in choices}
+        return {**access, "choices": choices}
+
+    @router.put("/{connector_id}/chat")
+    @_serialized_sync
+    def save_chat_options(connector_id: str, req: ChatAccess):
+        if connector_id not in chat_sources.SOURCES:
+            raise HTTPException(404, "Unknown chat source")
+        _reject_pending_disconnect(connector_id)
+        old = chat_sources.state(connector_id)
+        if not old or old["link"] != req.link:
+            raise HTTPException(409, "Account changed. Reload before saving.")
+        if (
+            len(req.selection) > chat_sources.MAX_SELECTION
+            or not set(req.selection).issubset(offered.get(req.link, set()))
+        ):
+            raise HTTPException(400, "Select up to 20 available labels or pages.")
+        thread = _sync_threads.get(connector_id)
+        if thread and thread.is_alive() and req.selection:
+            raise HTTPException(409, "Wait for sync to finish or turn off Chat access.")
+        chat_sources.configure(connector_id, req.link, req.selection, req.cloud)
+        if req.selection and (
+            sorted(set(req.selection)) != old["selection"] or not old.get("synced_at")
+        ):
+            _start_sync(connector_id, _get_or_create(connector_id))
+        return {**chat_sources.state(connector_id), "choices": []}
+
+    @router.delete("/{connector_id}/chat")
+    @_serialized_sync
+    def disable_chat_access(connector_id: str):
+        if connector_id not in chat_sources.SOURCES:
+            raise HTTPException(404, "Unknown chat source")
+        chat_sources.clear(connector_id)
+        # The version check also rejects work already in flight.
+        cancel = _sync_cancel_events.get(connector_id)
+        if cancel is not None:
+            cancel.set()
+        return {**chat_sources.state(connector_id), "choices": []}
+
     @router.post("/{connector_id}/connect")
     @_serialized_async
     async def connect_connector(connector_id: str, req: ConnectRequest):
@@ -518,6 +603,30 @@ def create_connectors_router():
             )
         _reject_pending_disconnect(connector_id)
         instance = _get_or_create(connector_id)
+
+        if _scoped(instance):
+            if instance.is_connected():
+                raise HTTPException(409, "Disconnect before switching accounts.")
+            if connector_id == "notion":
+                from starlette.concurrency import run_in_threadpool
+
+                token = (req.token or req.code or "").strip()
+                if not token:
+                    raise HTTPException(400, "Enter the Notion integration secret.")
+                try:
+                    account = await run_in_threadpool(
+                        chat_sources.notion_account, token
+                    )
+                except Exception:
+                    raise HTTPException(400, "Check the Notion secret.") from None
+                chat_sources.connect("notion", {"token": token}, account)
+                _instances.pop(connector_id, None)
+                return {"connector_id": "notion", "connected": True,
+                        "status": "connected", "sync_status": None}
+            directive = _maybe_oauth_client_pair(connector_id, req)
+            if directive is None:
+                raise HTTPException(400, "Use a Google OAuth client ID and secret.")
+            return directive
 
         try:
             auth_type = getattr(instance, "auth_type", "unknown")
@@ -654,6 +763,11 @@ def create_connectors_router():
                 detail=f"Connector '{connector_id}' not found",
             )
         instance = _get_or_create(connector_id)
+        if connector_id == "gmail":
+            pending_gmail.clear()
+        if _scoped(instance):
+            offered.pop(chat_sources.state(connector_id).get("link"), None)
+            chat_sources.clear(connector_id)
         with _sync_lock:
             _sync_generations[connector_id] = _sync_generations.get(connector_id, 0) + 1
             cancel_event = _sync_cancel_events.get(connector_id)
@@ -741,6 +855,7 @@ def create_connectors_router():
             "status": "disconnected",
         }
 
+    @router.post("/{connector_id}/oauth/start")
     @router.get("/{connector_id}/oauth/start")
     async def oauth_start(connector_id: str, request: Request):
         """Redirect to the OAuth provider's consent page.
@@ -782,7 +897,14 @@ def create_connectors_router():
             "scope": " ".join(provider.scopes),
             **provider.extra_auth_params,
         }
+        if connector_id == "gmail":
+            pending_gmail.clear()
+            nonce = secrets.token_urlsafe(32)
+            pending_gmail[nonce] = (time.monotonic() + 300, callback_url, client_id)
+            params["state"] = nonce
         auth_url = f"{provider.auth_endpoint}?{urlencode(params)}"
+        if request.method == "POST":
+            return {"url": auth_url}
 
         from fastapi.responses import RedirectResponse
 
@@ -795,6 +917,7 @@ def create_connectors_router():
         request: Request,
         code: str = "",
         error: str = "",
+        state: str = "",
     ):
         """Handle OAuth callback from the provider."""
         from fastapi.responses import HTMLResponse
@@ -812,13 +935,20 @@ def create_connectors_router():
 
         _reject_pending_disconnect(connector_id)
 
+        if connector_id == "gmail":
+            pending = pending_gmail.pop(state, None)
+            if (not pending or pending[0] < time.monotonic()
+                    or pending[1] != str(request.url).split("?")[0]):
+                raise HTTPException(400, "Invalid or expired Gmail authorization.")
+            if _get_or_create("gmail").is_connected():
+                raise HTTPException(409, "Disconnect the current Gmail account first.")
         if error:
             _style = "font-family:system-ui;text-align:center;padding:60px"
             return HTMLResponse(
                 content=(
                     f"<html><body style='{_style}'>"
                     f"<h2 style='color:#ef4444'>Authorization Failed</h2>"
-                    f"<p>{error}</p>"
+                    f"<p>{html.escape(error)}</p>"
                     "<script>setTimeout(()=>window.close(),3000)</script>"
                     "</body></html>"
                 ),
@@ -837,6 +967,8 @@ def create_connectors_router():
             raise HTTPException(400, "No client credentials configured")
 
         client_id, client_secret = creds
+        if connector_id == "gmail" and pending[2] != client_id:
+            raise HTTPException(400, "Google client changed. Restart authorization.")
         base_url = str(request.base_url).rstrip("/")
         redirect_uri = f"{base_url}/v1/connectors/{connector_id}/oauth/callback"
 
@@ -845,13 +977,23 @@ def create_connectors_router():
                 provider, code, client_id, client_secret, redirect_uri
             )
             access_token = require_access_token(tokens)
+            if connector_id == "gmail":
+                from openjarvis.connectors.oauth import GMAIL_READONLY
+
+                if tokens.get("scope") != GMAIL_READONLY:
+                    raise ValueError("Expected Gmail read-only access.")
+                account = chat_sources.gmail_account(access_token)
         except Exception as exc:
+            if connector_id == "gmail":
+                raise HTTPException(
+                    400, "Could not verify read-only Gmail access."
+                ) from None
             _style = "font-family:system-ui;text-align:center;padding:60px"
             return HTMLResponse(
                 content=(
                     f"<html><body style='{_style}'>"
                     f"<h2 style='color:#ef4444'>Token Exchange Failed</h2>"
-                    f"<p>{exc}</p>"
+                    f"<p>{html.escape(str(exc))}</p>"
                     "</body></html>"
                 ),
                 status_code=500,
@@ -866,8 +1008,13 @@ def create_connectors_router():
             "client_secret": client_secret,
         }
 
-        for filename in provider.credential_files:
-            save_tokens(str(_CONNECTORS_DIR / filename), payload)
+        if connector_id == "gmail":
+            chat_sources.connect(
+                "gmail", {**payload, "scope": tokens["scope"]}, account
+            )
+        else:
+            for filename in provider.credential_files:
+                save_tokens(str(_CONNECTORS_DIR / filename), payload)
 
         # Clear cached instance so it picks up new credentials
         _instances.pop(connector_id, None)
@@ -900,11 +1047,13 @@ def create_connectors_router():
                 status_code=400,
                 detail=f"Connector '{connector_id}' is not connected",
             )
+        if _scoped(inst) and not chat_sources.state(connector_id).get("selection"):
+            raise HTTPException(409, "Choose what Chat can search before syncing.")
         status = _start_sync(connector_id, inst)
         return {"connector_id": connector_id, "status": status}
 
     @router.get("/{connector_id}/sync")
-    async def sync_status(connector_id: str):
+    async def sync_status(connector_id: str, request: Request):
         """Return the current sync status for a connector."""
         _ensure_connectors_registered()
         if not ConnectorRegistry.contains(connector_id):
@@ -922,6 +1071,26 @@ def create_connectors_router():
         bg = _sync_state.get(connector_id, {})
         bg_thread = _sync_threads.get(connector_id)
         is_bg_running = bg_thread is not None and bg_thread.is_alive()
+
+        if _scoped(instance):
+            saved = chat_sources.state(connector_id)
+            agent = getattr(request.app.state, "agent", None)
+            executor = getattr(agent, "_executor", None)
+            error = bg.get("error") if saved.get("failed") else None
+            if saved.get("failed") and not error:
+                error = "Sync failed. Check access and try again."
+            return {
+                "connector_id": connector_id, "items_synced": saved.get("items", 0),
+                "chat_selected": len(saved.get("selection", [])),
+                "chat_enabled": "connected_search" in getattr(executor, "_tools", {}),
+                "chat_cloud": saved.get("cloud", False),
+                "account": saved.get("account", ""),
+                "partial": saved.get("partial", False),
+                "items_total": 0, "last_sync": saved.get("synced_at"),
+                "state": "stopping" if _disconnect_pending(connector_id)
+                else "syncing" if is_bg_running else "error" if error else "idle",
+                "error": error, "oldest_item_date": None, "new_items_synced": None,
+            }
 
         # Fall back to the SyncEngine's persistent checkpoint for items_synced
         # and last_sync. The connector's own sync_status() only reflects state

@@ -44,6 +44,7 @@ class KnowledgeSQLTool(BaseTool):
     """Run read-only SQL against the knowledge store for aggregation queries."""
 
     tool_id = "knowledge_sql"
+    untrusted_output = True
 
     def __init__(self, store: Optional[KnowledgeStore] = None) -> None:
         self._store = store

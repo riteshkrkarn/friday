@@ -107,6 +107,10 @@ def _to_messages(chat_messages) -> list[Message]:
                 role=role,
                 content=m.content or "",
                 name=m.name,
+                metadata=(
+                    {"timestamp_ms": m.timestamp_ms}
+                    if getattr(m, "timestamp_ms", None) is not None else {}
+                ),
                 tool_calls=[
                     ToolCall(
                         id=tool_call.get("id", ""),
@@ -618,6 +622,13 @@ def _verified_agent_content(result, input_text: str = "", *, intent=None, unreso
 
     names = sorted({item.tool_name or "unknown tool" for item in failures})
     successful = sum(1 for item in result.tool_results if item.success)
+    if not successful and all(t.metadata.get("tool_unavailable") for t in failures):
+        return (
+            "I don't have access to the tool needed for that request. "
+            "Ask what tools are available to check the current setup."
+        )
+    if not successful and all(t.metadata.get("invalid_tool_input") for t in failures):
+        return "I couldn't match the details to the tool's inputs. Nothing ran."
     message = (
         "I could not confirm that the request completed successfully. "
         f"A tool reported a problem: {', '.join(names)}."
@@ -797,6 +808,12 @@ def _ensure_identity_prompt(messages: list[Message], app_config) -> list[Message
 async def chat_completions(request_body: ChatCompletionRequest, request: Request,
                            background_tasks: BackgroundTasks = None):
     """Handle chat completion requests (streaming and non-streaming)."""
+    # Never replay excerpts from a prior answer, even on a different model,
+    # after a disconnect or with an older client. Re-search under current grants.
+    for previous in request_body.messages:
+        if (previous.role == "assistant" and isinstance(previous.content, str)
+                and previous.content.lstrip().startswith("**Connected sources**")):
+            previous.content = "I searched connected sources. Recheck for follow-ups."
     engine = request.app.state.engine
     agent = getattr(request.app.state, "agent", None)
     model = request_body.model
@@ -810,6 +827,34 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
     )
     caller_supplied_system = any(m.role == "system" for m in request_body.messages)
     from openjarvis.agents.context_sources import needs_memory
+    from openjarvis.agents.specialists.followups import prepare
+    from openjarvis.server.capabilities import capability_snapshot
+
+    config = getattr(request.app.state, "config", None)
+    snapshot = None
+    if config is not None and not caller_supplied_system and not request_body.tools:
+        snapshot = capability_snapshot(
+            request.app, use_agent=use_server_agent,
+            use_personal_memory=request_body.use_personal_memory,
+        )
+    planner = snapshot["specialists"].get("planner") if snapshot else None
+    request_body._planning_interpreter = (
+        planner is not None and request_body.allow_planning_model
+        and getattr(config.server, "planning_interpreter", False) is True
+    )
+    turn = None
+    if (planner is not None and request_body.messages
+            and request_body.messages[-1].role == "user"):
+        from openjarvis.prompt.time_context import resolve_timezone
+
+        _, zone = resolve_timezone(
+            getattr(getattr(config, "system_prompt", None), "timezone", "")
+        )
+        now = datetime.now(zone)
+        turns = _to_messages(request_body.messages)
+        turn = prepare(turns[-1].text, turns[:-1], now)
+        request_body._prepared_turn = turn
+    candidate = turn is not None and turn.handled
 
     personal = getattr(request.app.state, "personal_memory", None)
     personal_note = ""
@@ -826,7 +871,7 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
         capture_args = (personal, scope, text, request_body.conversation_id or "",
                         request_body.request_id)
         answer = await asyncio.to_thread(remember, *capture_args)
-        if not answer and scope and needs_memory(text):
+        if not answer and scope and not candidate and needs_memory(text):
             settings = request.app.state.config.memory
             evidence = await asyncio.to_thread(
                 for_chat, personal, text, scope, limit=settings.context_top_k,
@@ -848,7 +893,8 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                 choices=[Choice(message=ChoiceMessage(role="assistant", content=answer))],
                 usage=UsageInfo(),
             )
-        if scope and background_tasks is not None and personal.options()["capture"]:
+        if (scope and background_tasks is not None and personal.options()["capture"]
+                and not (turn and turn.planning)):
             background_tasks.add_task(capture_turn, *capture_args)
 
     if (not request_body.tools and not caller_supplied_system
@@ -869,7 +915,6 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
             logger.exception("Could not record repeated chat request")
 
     # Inject memory context into messages before dispatching
-    config = getattr(request.app.state, "config", None)
     memory_backend = getattr(request.app.state, "memory_backend", None)
 
     select_sources = use_server_agent and not caller_supplied_system and not request_body.tools
@@ -877,7 +922,9 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
         config is not None
         and config.agent.context_from_memory
         and request_body.messages
-        and (not select_sources or needs_memory(request_body.messages[-1].content or ""))
+        and (not select_sources or (
+            not candidate and needs_memory(request_body.messages[-1].content or "")
+        ))
     ):
         try:
             from openjarvis.tools.storage.context import ContextConfig, inject_context
@@ -923,6 +970,7 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                         ChatMessage(
                             role=msg.role.value,
                             content=msg.content,
+                            timestamp_ms=msg.metadata.get("timestamp_ms"),
                             name=msg.name,
                             tool_calls=[
                                 {
@@ -949,40 +997,34 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
     # Tell Friday about the actual running setup. Preserve caller-controlled
     # system prompts and the raw client-supplied tool-calling API.
     direct_lookup_allowed = False
-    if config is not None and not caller_supplied_system and not request_body.tools:
-        from openjarvis.server.capabilities import capability_instructions, capability_snapshot
+    if snapshot is not None:
+        from openjarvis.agents.context_sources import CAPABILITIES
+        from openjarvis.server.capabilities import (
+            capability_instructions,
+            describe_workflows,
+        )
         from openjarvis.server.models import ChatMessage
 
-        from openjarvis.agents.context_sources import CAPABILITIES
-        from openjarvis.server.capabilities import describe_workflows
-
-        snapshot = capability_snapshot(
-            request.app, use_agent=use_server_agent,
-            use_personal_memory=request_body.use_personal_memory,
-        )
-        if planning_scope and "planner" in snapshot["specialists"]:
+        if planning_scope and turn and turn.planning:
             from openjarvis.agents.specialists.availability import (
                 permits_recall,
                 saved_limits,
             )
-            from openjarvis.agents.specialists.routing import route
-            from openjarvis.prompt.time_context import resolve_timezone
-
-            _, zone = resolve_timezone(
-                getattr(getattr(config, "system_prompt", None), "timezone", "")
-            )
-            now = datetime.now(zone)
-            prior = _to_messages(request_body.messages[:-1])
-            objective = route(text, now.date(), prior)
-            if objective and "planner" in objective.roles and permits_recall(prior):
+            if permits_recall(turns):
+                request_body._offer_plan_preference = (
+                    not request_body.project_id and not request_body.conversation_only
+                )
                 request_body._planning_limits = await asyncio.to_thread(
                     saved_limits, personal, planning_scope,
                     request_body.request_id, request_body.conversation_id, now,
                 )
-        if (snapshot["specialists"] and request_body.messages
+        if (request_body.messages
                 and request_body.messages[-1].role == "user"
                 and CAPABILITIES.fullmatch(request_body.messages[-1].content)):
-            answer = describe_workflows(snapshot)
+            answer = describe_workflows(
+                snapshot,
+                tools_only="tools" in request_body.messages[-1].content.casefold(),
+            )
             if request_body.stream:
                 return _stream_unavailable_action(model, answer)
             return ChatCompletionResponse(
@@ -1219,7 +1261,9 @@ def _record_completed_exchange(
     source: str = "server.chat",
 ) -> None:
     """Publish or submit a completed exchange without blocking a reply."""
-    if not user_text:
+    if not user_text or (assistant_text or "").lstrip().startswith(
+        "**Connected sources**"
+    ):
         return
     try:
         if bus is not None:
@@ -1517,6 +1561,8 @@ def _handle_agent(
     ctx = AgentContext()
     ctx.metadata["specialist_deadline"] = specialist_deadline
     ctx.metadata["planning_limits"] = req._planning_limits
+    ctx.metadata["planning_interpreter"] = req._planning_interpreter
+    ctx.metadata["prepared_turn"] = req._prepared_turn
     ctx.metadata["allow_source_selection"] = allow_source_selection
     ctx.metadata["direct_lookup_allowed"] = direct_lookup_allowed
     ctx.metadata["configured_timezone"] = configured_timezone
@@ -1546,8 +1592,8 @@ def _handle_agent(
             and not load_system_prompt_override(getattr(agent, "agent_id", ""))
             and not any(message.role == "user" and (message.content or "").strip()
                         for message in req.messages[:-1])):
-        tool_names = {getattr(getattr(tool, "spec", None), "name", "")
-                      for tool in getattr(agent, "_tools", ())}
+        catalog = getattr(getattr(agent, "_executor", None), "catalog", None)
+        tool_names = {e.spec.name for e in catalog.entries()} if catalog else set()
         if not tool_names.intersection({"reminder", "schedule_reminder", "reminder_schedule"}):
             return ChatCompletionResponse(
                 model=model,
@@ -1744,6 +1790,15 @@ def _handle_agent(
     from openjarvis.agents.specialists.coordinator import DelegatedResult
 
     delegated = isinstance(result, DelegatedResult)
+    review = None
+    if delegated and not ctx.metadata.get("unresolved_actions"):
+        review = result.metadata.get("review")
+        if review and req._prepared_turn:
+            review.revision = req._prepared_turn.revises_plan
+            review.can_save = bool(
+                req._offer_plan_preference
+                and review.limit and review.kind != "portfolio"
+            )
     reason = None
     if result.metadata.get("max_turns_exceeded"):
         reason = "step_limit"
@@ -1754,6 +1809,7 @@ def _handle_agent(
     elif ctx.metadata.get("unresolved_actions"):
         reason = "unverified_action"
     return ChatCompletionResponse(
+        review=review,
         specialists=result.metadata["delegation"] if delegated else None,
         model=_actual_model(getattr(agent, "_engine", None), model),
         interruption_reason=reason,
@@ -2016,7 +2072,13 @@ async def _handle_agent_stream(
                 model=response.model,
                 choices=[StreamChoice(delta=DeltaMessage(content=content))],
             )
-            yield f"data: {content_chunk.model_dump_json()}\n\n"
+            if response.review:
+                chunk = content_chunk.model_dump(mode="json")
+                chunk["review"] = response.review.model_dump(mode="json")
+                payload = json.dumps(chunk, ensure_ascii=False, separators=(",", ":"))
+                yield f"data: {payload}\n\n"
+            else:
+                yield f"data: {content_chunk.model_dump_json()}\n\n"
 
         import json as _json
 

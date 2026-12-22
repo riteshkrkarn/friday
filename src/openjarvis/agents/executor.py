@@ -17,6 +17,7 @@ from openjarvis.agents.errors import (
     retry_delay,
 )
 from openjarvis.agents.tool_resolver import resolve_agent_tools
+from openjarvis.core import ai_metering as meter
 from openjarvis.core.events import EventBus, EventType
 
 if TYPE_CHECKING:
@@ -206,6 +207,7 @@ class AgentExecutor:
         )
         return agent.run(input_text)
 
+    @meter.scope("managed")
     def execute_tick(self, agent_id: str, *, lock_already_held: bool = False) -> None:
         """Run one tick for the given agent.
 

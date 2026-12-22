@@ -55,6 +55,7 @@ from openjarvis.agents.hybrid._prices import (
 from openjarvis.agents.hybrid._prices import (
     cost as estimate_cost,
 )
+from openjarvis.core import ai_metering as meter
 from openjarvis.engine._stubs import InferenceEngine
 
 # Install OpenAI SDK retry + per-org concurrency cap at import time so
@@ -485,7 +486,7 @@ class LocalCloudAgent(BaseAgent):
         if output_config:
             kwargs["output_config"] = output_config
         t0 = time.time()
-        msg = client.messages.create(**kwargs)
+        msg = meter.invoke("anthropic", client.messages.create, **kwargs)
         _bump_cloud_calls()
         latency = time.time() - t0
         text = "".join(b.text for b in msg.content if hasattr(b, "text"))
@@ -570,7 +571,7 @@ class LocalCloudAgent(BaseAgent):
         if tool_choice is not None:
             kwargs["tool_choice"] = tool_choice
         t0 = time.time()
-        resp = client.chat.completions.create(**kwargs)
+        resp = meter.invoke("openai", client.chat.completions.create, **kwargs)
         _bump_cloud_calls()
         latency = time.time() - t0
         choice = resp.choices[0]
@@ -675,7 +676,7 @@ class LocalCloudAgent(BaseAgent):
         limiter.acquire_concurrency()
         try:
             t0 = time.time()
-            resp = client.chat.completions.create(**kwargs)
+            resp = meter.invoke("openrouter", client.chat.completions.create, **kwargs)
         finally:
             limiter.release_concurrency()
             limiter.record_call()
@@ -746,7 +747,9 @@ class LocalCloudAgent(BaseAgent):
         if system:
             cfg.system_instruction = system
         t0 = time.time()
-        resp = client.models.generate_content(
+        resp = meter.invoke(
+            "gemini",
+            client.models.generate_content,
             model=model,
             contents=user,
             config=cfg,
@@ -823,7 +826,7 @@ class LocalCloudAgent(BaseAgent):
         if tool_choice is not None:
             kwargs["tool_choice"] = tool_choice
         t0 = time.time()
-        resp = client.chat.completions.create(**kwargs)
+        resp = meter.invoke("local", client.chat.completions.create, **kwargs)
         _bump_local_calls()
         latency = time.time() - t0
         choice = resp.choices[0]
@@ -917,7 +920,7 @@ class LocalCloudAgent(BaseAgent):
             if tools:
                 kwargs["tools"] = tools
             t0 = time.time()
-            msg = client.messages.create(**kwargs)
+            msg = meter.invoke("anthropic", client.messages.create, **kwargs)
             _bump_cloud_calls()
             latency = time.time() - t0
             text = "".join(b.text for b in msg.content if hasattr(b, "text"))
@@ -1038,7 +1041,9 @@ class LocalCloudAgent(BaseAgent):
         t0 = time.time()
         for tool_name in search_tool_names:
             try:
-                resp = client.responses.create(
+                resp = meter.invoke(
+                    "openai",
+                    client.responses.create,
                     **kwargs_base,
                     tools=[{"type": tool_name}],
                 )
@@ -1157,7 +1162,9 @@ class LocalCloudAgent(BaseAgent):
         if system:
             cfg.system_instruction = system
         t0 = time.time()
-        resp = client.models.generate_content(
+        resp = meter.invoke(
+            "gemini",
+            client.models.generate_content,
             model=model,
             contents=user,
             config=cfg,
@@ -1344,7 +1351,8 @@ class LocalCloudAgent(BaseAgent):
         exc_obj: Optional[BaseException] = None
         try:
             try:
-                answer, meta = self._run_paradigm(input, context, **kwargs)
+                with meter.hybrid_run():
+                    answer, meta = self._run_paradigm(input, context, **kwargs)
             except Exception as exc:
                 soft = self._is_soft_failure(exc)
                 if soft is None:

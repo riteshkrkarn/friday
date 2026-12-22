@@ -27,6 +27,40 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it.each([true, false])('stores a streamed plan only after completion (finished=%s)', async finished => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const review = {
+    kind: 'plan', start: '2026-12-23', end: '2026-12-23', limit: 0, window: '',
+    sessions: [], omitted: [], portfolio: [], projects_only: false, daily_caps: {},
+    revision: false, can_save: false,
+  };
+  const data = JSON.stringify({ review, choices: [{ delta: { content: 'Full plan' } }] });
+  const request = vi.fn(async () => new Response('data: ' + data + '\n\n' + (finished ? 'data: [DONE]\n\n' : '')));
+  vi.stubGlobal('fetch', request);
+  useAppStore.setState({ selectedModel: 'local', modelLoading: false, deepResearch: true, activeId: null, messages: [] });
+  try {
+    await act(async () => root.render(<><Reply /><InputArea /></>));
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('friday:compose', { detail: 'Plan my day' }));
+    });
+    expect(useAppStore.getState().deepResearch).toBe(false);
+    expect(request).not.toHaveBeenCalled();
+    await act(async () => { container.querySelector<HTMLButtonElement>('[aria-label="Send message"]')!.click(); });
+    const state = useAppStore.getState();
+    await act(async () => state.loadMessages(state.activeId));
+    const messages = useAppStore.getState().messages;
+    expect(messages[messages.length - 1].review).toEqual(finished ? review : undefined);
+    expect(!!container.querySelector('.plan-summary')).toBe(finished);
+    expect(container.textContent).toContain('Full plan');
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
 it('shows a live operation and keeps fast, reused, failed and unfinished results in the reply', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const container = document.createElement('div');

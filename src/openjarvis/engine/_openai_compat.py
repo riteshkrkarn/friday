@@ -9,6 +9,7 @@ from typing import Any, Dict, List
 
 import httpx
 
+from openjarvis.core import ai_metering as meter
 from openjarvis.core.types import Message
 from openjarvis.engine._base import (
     EngineConnectionError,
@@ -79,6 +80,7 @@ class _OpenAICompatibleEngine(AsyncHTTPEngineMixin, InferenceEngine):
     def _resolve_model_id(self, model: str) -> str:
         return resolve_model_id_for_engine(model, self.engine_id)
 
+    @meter.scope()
     def generate(
         self,
         messages: Sequence[Message],
@@ -101,11 +103,19 @@ class _OpenAICompatibleEngine(AsyncHTTPEngineMixin, InferenceEngine):
             payload["tool_choice"] = "auto"
         try:
             url = f"{self._api_prefix}/chat/completions"
-            resp = self._client.post(url, json=payload)
+            resp = meter.post(
+                self.engine_id, payload["model"], self._client.post, url, json=payload
+            )
             if resp.status_code == 400 and "tools" in payload:
                 payload.pop("tools", None)
                 payload.pop("tool_choice", None)
-                resp = self._client.post(url, json=payload)
+                resp = meter.post(
+                    self.engine_id,
+                    payload["model"],
+                    self._client.post,
+                    url,
+                    json=payload,
+                )
             resp.raise_for_status()
         except (httpx.ConnectError, httpx.TimeoutException) as exc:
             raise EngineConnectionError(
@@ -200,7 +210,9 @@ class _OpenAICompatibleEngine(AsyncHTTPEngineMixin, InferenceEngine):
             # concurrent chats and letting one wedged read freeze the whole API).
             # The shared client keeps pooled connections across turns.
             client = self._get_async_client()
-            async with client.stream("POST", url, json=payload) as resp:
+            async with meter.http_stream(
+                self.engine_id, payload["model"], client, "POST", url, json=payload
+            ) as (resp, attempt):
                 # ``not is_success`` covers 3xx as well as 4xx/5xx. With
                 # ``follow_redirects`` off (the default) an unexpected redirect
                 # would otherwise fall through to ``aiter_lines`` and surface as
@@ -218,6 +230,7 @@ class _OpenAICompatibleEngine(AsyncHTTPEngineMixin, InferenceEngine):
                         break
                     try:
                         chunk = json.loads(data_str)
+                        attempt.observe(chunk)
                     except json.JSONDecodeError:
                         continue
                     delta = chunk.get("choices", [{}])[0].get("delta", {})
@@ -259,7 +272,9 @@ class _OpenAICompatibleEngine(AsyncHTTPEngineMixin, InferenceEngine):
             # ASYNC streaming (see ``stream``): non-blocking shared client so
             # rich streaming never stalls the event loop and honours ``timeout``.
             client = self._get_async_client()
-            async with client.stream("POST", url, json=payload) as resp:
+            async with meter.http_stream(
+                self.engine_id, payload["model"], client, "POST", url, json=payload
+            ) as (resp, attempt):
                 # ``not is_success`` covers 3xx as well as 4xx/5xx. With
                 # ``follow_redirects`` off (the default) an unexpected redirect
                 # would otherwise fall through to ``aiter_lines`` and surface as
@@ -275,6 +290,7 @@ class _OpenAICompatibleEngine(AsyncHTTPEngineMixin, InferenceEngine):
                         break
                     try:
                         chunk = json.loads(data_str)
+                        attempt.observe(chunk)
                     except json.JSONDecodeError:
                         continue
                     choice = chunk.get("choices", [{}])[0]

@@ -17,6 +17,7 @@ const actions: Record<string, string> = {
 };
 
 export function operationName(call: ToolCallInfo) {
+  if (call.tool === 'connected_search') return 'Search connected sources';
   if (call.tool === 'item_store' && call.operation && Object.prototype.hasOwnProperty.call(actions, call.operation)) {
     return actions[call.operation];
   }

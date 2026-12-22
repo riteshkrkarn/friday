@@ -7,6 +7,7 @@ import os
 import tempfile
 from typing import List, Optional
 
+from openjarvis.core import ai_metering as meter
 from openjarvis.core.registry import SpeechRegistry
 from openjarvis.speech._stubs import Segment, SpeechBackend, TranscriptionResult
 
@@ -120,8 +121,10 @@ class FasterWhisperBackend(SpeechBackend):
                 if language:
                     kwargs["language"] = language
 
-                segments_iter, info = model.transcribe(tmp.name, **kwargs)
-                segments_list = list(segments_iter)
+                with meter.Attempt("faster-whisper", self._model_size) as attempt:
+                    segments_iter, info = model.transcribe(tmp.name, **kwargs)
+                    segments_list = list(segments_iter)
+                    attempt.observe(info)
             finally:
                 try:
                     os.unlink(tmp.name)

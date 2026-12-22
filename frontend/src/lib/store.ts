@@ -253,6 +253,7 @@ interface AppState {
     researchTraces?: ResearchSearchTrace[],
     researchSources?: ResearchSource[],
     interrupted?: boolean,
+    review?: ChatMessage['review'],
   ) => void;
   setStreamState: (state: Partial<StreamState>) => void;
   resetStream: () => void;
@@ -534,6 +535,7 @@ export const useAppStore = create<AppState>((set, get) => {
       researchTraces?: ResearchSearchTrace[],
       researchSources?: ResearchSource[],
       interrupted?: boolean,
+      review?: ChatMessage['review'],
     ) => {
       const store = loadConversations();
       const conv = store.conversations[conversationId];
@@ -541,6 +543,7 @@ export const useAppStore = create<AppState>((set, get) => {
       const lastMsg = conv.messages[conv.messages.length - 1];
       if (lastMsg && lastMsg.role === 'assistant') {
         lastMsg.content = content;
+        if (review) lastMsg.review = review;
         if (toolCalls) lastMsg.toolCalls = toolCalls;
         if (interrupted !== undefined) lastMsg.interrupted = interrupted;
         if (usage) lastMsg.usage = usage;

@@ -10,6 +10,7 @@ from typing import Any, Dict, List
 
 import httpx
 
+from openjarvis.core import ai_metering as meter
 from openjarvis.core.registry import EngineRegistry
 from openjarvis.core.types import Message
 from openjarvis.engine._base import (
@@ -138,6 +139,7 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
         # Last stream usage — captured from Ollama's final chunk
         self._last_stream_usage: Dict[str, int] = {}
 
+    @meter.scope()
     def generate(
         self,
         messages: Sequence[Message],
@@ -190,11 +192,15 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
             elif isinstance(response_format, dict):
                 payload["format"] = "json"
         try:
-            resp = self._client.post("/api/chat", json=payload)
+            resp = meter.post(
+                "ollama", model, self._client.post, "/api/chat", json=payload
+            )
             if resp.status_code == 400 and tools:
                 # Model may not support function calling -- retry without tools
                 payload.pop("tools", None)
-                resp = self._client.post("/api/chat", json=payload)
+                resp = meter.post(
+                    "ollama", model, self._client.post, "/api/chat", json=payload
+                )
             resp.raise_for_status()
         except (httpx.ConnectError, httpx.TimeoutException) as exc:
             raise EngineConnectionError(
@@ -306,7 +312,9 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
             # concurrent chats and letting one wedged read freeze the whole API).
             # The shared client keeps pooled connections across turns.
             client = self._get_async_client()
-            async with client.stream("POST", "/api/chat", json=payload) as resp:
+            async with meter.http_stream(
+                "ollama", payload["model"], client, "POST", "/api/chat", json=payload
+            ) as (resp, attempt):
                 # ``not is_success`` covers 3xx as well as 4xx/5xx and maps
                 # to ``EngineConnectionError`` (matching the OpenAI-compat
                 # path) instead of leaking a raw ``httpx.HTTPStatusError``.
@@ -323,6 +331,7 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
                         continue
                     try:
                         chunk = json.loads(line)
+                        attempt.observe(chunk)
                     except json.JSONDecodeError:
                         continue
                     content = chunk.get("message", {}).get("content", "")
@@ -351,6 +360,7 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
                 f"Ollama not reachable at {self._host}"
             ) from exc
 
+    @meter.stream_run
     async def stream_full(
         self,
         messages: Sequence[Message],
@@ -416,7 +426,9 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
             # ``aiter_lines`` so rich streaming never stalls the event loop and
             # honours ``timeout``.
             client = self._get_async_client()
-            async with client.stream("POST", "/api/chat", json=payload) as resp:
+            async with meter.http_stream(
+                "ollama", payload["model"], client, "POST", "/api/chat", json=payload
+            ) as (resp, attempt):
                 if resp.status_code == 400 and retry_without_tools:
                     # Model doesn't support tools — retry without them.
                     # PRESERVED: this specific 400 path must still trigger the
@@ -444,6 +456,7 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
                         continue
                     try:
                         chunk = json.loads(line)
+                        attempt.observe(chunk)
                     except json.JSONDecodeError:
                         continue
 

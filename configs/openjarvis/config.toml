@@ -142,6 +142,10 @@ efficiency_weight = 0.1
 # ═══════════════════════════════════════════════════════════════
 # Supporting config
 # ═══════════════════════════════════════════════════════════════
+[metricai]
+# Install the metricai extra and set METRICAI_API_KEY before opting in.
+enabled = false
+
 [telemetry]
 enabled = true
 db_path = "~/.openjarvis/telemetry.db"
@@ -166,3 +170,5 @@ host = "127.0.0.1"
 port = 8005
 agent = "native_openhands"
 agent_stream_timeout_seconds = 300 # Overall limit for agent chat in either response mode.
+planning_interpreter = true # Allow the chat model to interpret unclear planning language.
+connected_sources = true # Only explicitly selected, synced Gmail and Notion content.

@@ -22,6 +22,7 @@ import types
 from collections import OrderedDict
 from typing import Any, Dict, List
 
+from openjarvis.core import ai_metering as meter
 from openjarvis.core.registry import TTSRegistry
 from openjarvis.speech.tts import TTSBackend, TTSResult
 
@@ -277,8 +278,9 @@ class KokoroTTSBackend(TTSBackend):
         with self._pipeline_lock:
             pipeline = self._ensure_pipeline(lang_code)
             samples = []
-            for _, _, audio in pipeline(text, voice=voice_id, speed=speed):
-                samples.append(audio)
+            with meter.Attempt("kokoro", "kokoro", characters=len(text)):
+                for _, _, audio in pipeline(text, voice=voice_id, speed=speed):
+                    samples.append(audio)
 
         if not samples:
             return TTSResult(

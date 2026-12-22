@@ -12,6 +12,7 @@ import {
 import { fetchSavings, getBase, authHeaders } from '../../lib/api';
 import { listConnectors, getSyncStatus } from '../../lib/connectors-api';
 import { parseStep, specialistNames } from './SpecialistProgress';
+import { validReview } from '../../lib/plan-review';
 import { operationName } from './ToolProgress';
 import { serializeToolCallArguments } from '../../lib/tool-call';
 import {
@@ -169,12 +170,12 @@ export function InputArea() {
     }
   }, [speechState, startRecording, stopRecording]);
 
-  // Starter prompts on the empty chat fill the composer instead of sending,
-  // so people can edit before anything leaves the device.
+  // Local starters, plan adjustments and Today all draft an ordinary chat turn.
   useEffect(() => {
     const onCompose = (e: Event) => {
       const text = (e as CustomEvent<string>).detail;
       if (typeof text !== 'string') return;
+      setDeepResearch(false);
       setInput(text);
       requestAnimationFrame(() => {
         const el = textareaRef.current;
@@ -185,7 +186,7 @@ export function InputArea() {
     };
     window.addEventListener('friday:compose', onCompose);
     return () => window.removeEventListener('friday:compose', onCompose);
-  }, []);
+  }, [setDeepResearch]);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -238,7 +239,10 @@ export function InputArea() {
     const currentMessages = useAppStore.getState().messages;
     const apiMessages = retry?.messages ?? currentMessages.map((m) => ({
       role: m.role,
-      content: m.content,
+      content: m.role === 'assistant' && m.content.trimStart().startsWith('**Connected sources**')
+        ? 'I searched connected sources. Recheck them for follow-ups.'
+        : m.content,
+      timestamp_ms: m.timestamp,
     }));
     let pending: PendingChatRetry | null = isResearch ? null : retry ?? {
       conversationId: convId,
@@ -276,6 +280,7 @@ export function InputArea() {
     abortRef.current = controller;
 
     let accumulatedContent = '';
+    let review: ChatMessage['review'];
     let usage: TokenUsage | undefined;
     let complexity: { score: number; tier: string; suggested_max_tokens: number } | undefined;
     let routedEngine: string | undefined;
@@ -538,12 +543,14 @@ export function InputArea() {
             routedEngine = engineFromCompletionChunk(data) ?? routedEngine;
             if (typeof data.model === 'string' && data.model) routedModel = data.model;
             if (delta?.content) {
+              if (validReview(data.review)) review = data.review;
               if (!ttftMs) ttftMs = Date.now() - startTime;
               accumulatedContent += delta.content;
               setStreamState({ content: accumulatedContent, phase: '' });
 
               const now = Date.now();
-              if (now - lastFlush >= 80) {
+              // Commit the full report and its verified summary together.
+              if (!review && now - lastFlush >= 80) {
                 updateLastAssistant(
                   convId,
                   accumulatedContent,
@@ -640,6 +647,7 @@ export function InputArea() {
         researchTraces.length > 0 ? researchTraces : undefined,
         researchSourcesByRef.size > 0 ? flushSources() : undefined,
         uncertainOutcome,
+        uncertainOutcome ? undefined : review,
       );
       if (timerRef.current) {
         clearInterval(timerRef.current);

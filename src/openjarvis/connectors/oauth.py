@@ -53,8 +53,8 @@ class OAuthProvider:
     credential_files: Tuple[str, ...] = ()
 
 
-# Combined scopes for all Google connectors so a single OAuth consent
-# authorises Drive, Calendar, Contacts, Gmail, and Tasks at once.
+# Gmail has an independent grant. Never copy a sibling product's tokens to it.
+GMAIL_READONLY = "https://www.googleapis.com/auth/gmail.readonly"
 GOOGLE_ALL_SCOPES: List[str] = [
     "openid",
     "email",
@@ -63,13 +63,25 @@ GOOGLE_ALL_SCOPES: List[str] = [
     # calendar (not .readonly) so the proactive agent can accept/decline events.
     "https://www.googleapis.com/auth/calendar",
     "https://www.googleapis.com/auth/contacts.readonly",
-    # gmail.modify (a superset of gmail.readonly) so the proactive agent
-    # can trash and label-modify (archive) emails after user approval.
-    "https://www.googleapis.com/auth/gmail.modify",
     "https://www.googleapis.com/auth/tasks.readonly",
 ]
 
 OAUTH_PROVIDERS: Dict[str, OAuthProvider] = {
+    "gmail": OAuthProvider(
+        name="google",
+        display_name="Gmail",
+        auth_endpoint="https://accounts.google.com/o/oauth2/v2/auth",
+        token_endpoint="https://oauth2.googleapis.com/token",
+        scopes=[GMAIL_READONLY],
+        setup_url="https://console.cloud.google.com/apis/credentials",
+        setup_hint="Enable Gmail API and create a Google OAuth client",
+        extra_auth_params={
+            "access_type": "offline",
+            "prompt": "select_account consent",
+        },
+        connector_ids=("gmail",),
+        credential_files=("gmail.json",),
+    ),
     "google": OAuthProvider(
         name="google",
         display_name="Google",
@@ -83,7 +95,6 @@ OAUTH_PROVIDERS: Dict[str, OAuthProvider] = {
             "gdrive",
             "gcalendar",
             "gcontacts",
-            "gmail",
             "google_tasks",
         ),
         credential_files=(
@@ -91,7 +102,6 @@ OAUTH_PROVIDERS: Dict[str, OAuthProvider] = {
             "gdrive.json",
             "gcalendar.json",
             "gcontacts.json",
-            "gmail.json",
             "google_tasks.json",
         ),
     ),

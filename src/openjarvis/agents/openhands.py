@@ -10,6 +10,7 @@ import os
 from typing import Any, Optional
 
 from openjarvis.agents._stubs import AgentContext, AgentResult, BaseAgent
+from openjarvis.core import ai_metering as meter
 from openjarvis.core.events import EventBus
 from openjarvis.core.registry import AgentRegistry
 from openjarvis.engine._stubs import InferenceEngine
@@ -87,6 +88,14 @@ class OpenHandsAgent(BaseAgent):
 
         # Extract result from conversation
         messages = conversation.get_messages()
+        if meter.current() is not None:
+            for message in messages:
+                if getattr(message, "role", None) == "assistant":
+                    meter.reported_call(
+                        "openhands",
+                        getattr(message, "model", None) or self._model,
+                        getattr(message, "usage", None),
+                    )
         content = messages[-1].content if messages else ""
 
         self._emit_turn_end(turns=1)

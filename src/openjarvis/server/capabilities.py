@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 
@@ -12,24 +13,22 @@ def capability_snapshot(
     from openjarvis.agents.native_openhands import NativeOpenHandsAgent
     from openjarvis.agents.prompt_loader import load_system_prompt_override
     from openjarvis.agents.specialists.routing import MAX_LINKS
+    from openjarvis.tools.catalog import ToolCatalog
     from openjarvis.tools.item_tools import ItemStoreTool
     from openjarvis.tools.web_search import WebSearchTool
 
     state = app.state
     agent = getattr(state, "agent", None) if use_agent else None
-    tools = []
-    for tool in getattr(agent, "_tools", ()) or ():
-        spec = getattr(tool, "spec", None)
-        name = getattr(spec, "name", None)
-        if isinstance(name, str) and name:
-            tools.append({"name": name})
-    tools.sort(key=lambda tool: tool["name"])
+    catalog = getattr(getattr(agent, "_executor", None), "catalog", None)
+    entries = catalog.entries(setup=True) if isinstance(catalog, ToolCatalog) else []
+    ready = [entry for entry in entries if entry.readiness == "ready"]
+    tools = sorted((entry.public() for entry in ready), key=lambda tool: tool["id"])
     routes = {getattr(route, "path", "") for route in app.routes}
     config = getattr(state, "config", None)
     memory = getattr(config, "agent", None)
     personal = getattr(state, "personal_memory", None)
     choices = personal.options() if personal is not None and use_personal_memory else {}
-    mapping = getattr(getattr(agent, "_executor", None), "_tools", {})
+    mapping = {entry.spec.name: entry.tool for entry in ready}
     item_tool = mapping.get("item_store")
     native = type(agent) is NativeOpenHandsAgent
     standard = (
@@ -47,6 +46,11 @@ def capability_snapshot(
                 "planner": {"reads": ["verified workload", "optional research"]},
             }
         )
+        server = getattr(config, "server", None)
+        if getattr(server, "planning_interpreter", False) is True:
+            specialists["planner"]["cloud_input"] = (
+                "planning request and relevant user turns when interpretation is needed"
+            )
     if standard and type(mapping.get("web_search")) is WebSearchTool:
         specialists["research"] = {
             "reads": ["supplied links"],
@@ -57,6 +61,11 @@ def capability_snapshot(
         "specialists": specialists,
         "agent": getattr(agent, "agent_id", None),
         "chat_tools": tools,
+        "unavailable_tools": [
+            {"id": entry.spec.name, "readiness": entry.readiness}
+            for entry in entries
+            if entry.readiness != "ready"
+        ],
         "features": {
             "personal_items": "/v1/items" in routes,
             "text_capture": "/v1/items/capture" in routes,
@@ -96,16 +105,39 @@ def capability_snapshot(
     return snapshot
 
 
+def _tool_setup(snapshot):
+    setup = []
+    for unavailable in snapshot.get("unavailable_tools", ()):
+        if unavailable["id"] == "connected_search":
+            setup.append("Select Gmail labels or Notion pages and sync in Data Sources")
+            continue
+        why = (
+            "needs a confirmation channel"
+            if unavailable["readiness"] == "confirmation_unavailable"
+            else "needs setup"
+        )
+        setup.append(f"`{unavailable['id']}` {why}")
+    return setup
+
+
 def workflow_access(snapshot, choices):
     features = snapshot["features"]
     chat = []
     elsewhere = []
-    setup = []
+    setup = _tool_setup(snapshot)
     if features["daily_chat"]:
+        items = next(t for t in snapshot["chat_tools"] if t["id"] == "item_store")
+        if items.get("action_permissions"):
+            chat.extend(
+                [
+                    "List, create, update and remove personal items",
+                    "Capture one item and verify it in Today",
+                ]
+            )
+        else:
+            chat.append("Read personal items in Today")
         chat.extend(
             [
-                "List, create, update and remove personal items",
-                "Capture one item and verify it in Today",
                 "Morning brief using saved section preferences",
                 "Preview deadlines and portfolio reminders without sending",
                 "Review suggestions and scheduled reminder activity",
@@ -117,8 +149,14 @@ def workflow_access(snapshot, choices):
         chat.append(
             "Use read-only specialists for workload, planning and "
             "portfolio reviews. Try “Plan my week in 3 sessions” "
-            "or “Prepare my weekly review”."
+            "or “Prepare my weekly review”. Follow up with “Actually, "
+            "make it two” or “What about tomorrow?” in the same chat."
         )
+        if "cloud_input" in specialists.get("planner", {}):
+            chat.append(
+                "For unclear planning requests, the chat model may interpret "
+                "your request and relevant recent user messages."
+            )
     if "research" in specialists:
         chat.append(
             "Research up to three links. Try “Compare these opportunities: "
@@ -163,29 +201,54 @@ def workflow_access(snapshot, choices):
     return {"chat": chat, "elsewhere": elsewhere, "setup": setup}
 
 
-def describe_workflows(snapshot):
-    groups = snapshot["workflows"]
+def describe_workflows(snapshot, *, include_tools=True, tools_only=False):
+    groups = (
+        {"chat": [], "elsewhere": [], "setup": _tool_setup(snapshot)}
+        if tools_only
+        else snapshot["workflows"]
+    )
     lines = []
     for key, title in (
-        ("chat", "In this chat"),
+        ("chat", "Tools available in Chat" if tools_only else "In this chat"),
         ("elsewhere", "Elsewhere in Friday"),
         ("setup", "Needs setup"),
     ):
         entries = list(groups[key])
-        if key == "chat":
-            entries.extend(t["name"] for t in snapshot["chat_tools"])
+        if key == "chat" and include_tools:
+            for tool in snapshot["chat_tools"]:
+                # The descriptions are data. Keep untrusted Markdown inert.
+                description = " ".join(tool["description"].split()).split(". ")[0]
+                if len(description) > 180:
+                    description = description[:180].rsplit(" ", 1)[0] + "…"
+                description = re.sub(r"([\\`*_<>\[\]~|&])", r"\\\1", description)
+                targets = ", ".join(
+                    target.replace("_", " ") for target in tool["data_destinations"]
+                )
+                targets = " ".join(targets.split()).replace("`", "’")
+                entries.append(
+                    f"`{tool['name']}` — {description.rstrip('.')} · `{targets}`"
+                )
+            if not snapshot["chat_tools"]:
+                entries.append("No tools are available for this chat.")
         if entries:
             lines.append("**" + title + "**\n\n" + "\n".join("- " + e for e in entries))
-    lines.append(
-        "A reminder preview sends nothing. Email and Telegram require configured "
-        "channels. Saving a task does not schedule a one-time reminder."
-    )
+    if include_tools and snapshot["chat_tools"]:
+        lines.append("Tool results may also be sent to the selected chat model.")
+    if not tools_only:
+        lines.append(
+            "A reminder preview sends nothing. Email and Telegram require configured "
+            "channels. Saving a task does not schedule a one-time reminder."
+        )
     return "\n\n".join(lines)
 
 
 def capability_instructions(snapshot: dict) -> str:
     """Build a concise, runtime-specific description for the assistant."""
     tool_lines = [f"- {tool['name']}" for tool in snapshot["chat_tools"]]
+    if snapshot.get("agent") == "native_openhands" and "workflows" in snapshot:
+        # The native agent refreshes the actual list before each model call.
+        # The separate retry fingerprint still includes the original names.
+        tool_lines = ["- Use only the current tool list supplied with this request."]
     features = snapshot["features"]
     feature_lines = [
         f"- {label}: {'available' if features[key] else 'not currently available'}"
@@ -208,7 +271,11 @@ def capability_instructions(snapshot: dict) -> str:
         "Tools exposed to this chat (tool access may still require "
         "credentials or permission):\n"
         + ("\n".join(tool_lines) if tool_lines else "- None")
-        + ("\n" + describe_workflows(snapshot) if "workflows" in snapshot else "")
+        + (
+            "\n" + describe_workflows(snapshot, include_tools=False)
+            if "workflows" in snapshot
+            else ""
+        )
         + "\nProduct features accessible elsewhere, not necessarily as chat tools:\n"
         + "\n".join(feature_lines)
         + "\nConnected sources, email and Telegram require separate configuration; "

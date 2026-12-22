@@ -37,6 +37,10 @@ class MCPClient:
         self._transport_closed = threading.Event()
         self._close_lock = threading.Lock()
 
+    @property
+    def closed(self) -> bool:
+        return self._closed.is_set()
+
     def _next_id(self) -> int:
         return next(self._id_counter)
 

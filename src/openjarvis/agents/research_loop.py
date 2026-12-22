@@ -25,6 +25,7 @@ from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from openjarvis.connectors.hybrid_search import HybridSearch, SearchHit
+from openjarvis.core import ai_metering as meter
 from openjarvis.core.types import Message, Role, ToolCall
 from openjarvis.engine._base import InferenceEngine
 
@@ -619,6 +620,7 @@ class ResearchAgent:
             logger.debug("distinct_sources() failed: %s", exc)
             return []
 
+    @meter.scope("research")
     def run(self, query: str) -> ResearchResult:
         """Run the loop end-to-end and return the synthesis plus a trace."""
         sources_list = self._resolve_available_sources()

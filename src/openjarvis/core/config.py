@@ -1195,6 +1195,8 @@ class ServerConfig:
     model: str = ""
     workers: int = 1
     agent_stream_timeout_seconds: float = 120.0
+    planning_interpreter: bool = False
+    connected_sources: bool = False
     cors_origins: list = field(
         default_factory=lambda: [
             "http://localhost:3000",
@@ -1233,6 +1235,16 @@ class TelemetryConfig:
     warmup_samples: int = 0
     steady_state_window: int = 5
     steady_state_threshold: float = 0.05
+
+
+@dataclass(slots=True)
+class MetricAIConfig:
+    """Optional AI usage export, independent of local telemetry and analytics."""
+
+    enabled: bool = False
+    db_path: str = field(default_factory=lambda: str(get_config_dir() / "metricai.db"))
+    # Local status only. Prices are maintained in MetricAI.
+    pricing: Dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
@@ -1835,6 +1847,7 @@ class JarvisConfig:
     agent: AgentConfig = field(default_factory=AgentConfig)
     server: ServerConfig = field(default_factory=ServerConfig)
     telemetry: TelemetryConfig = field(default_factory=TelemetryConfig)
+    metricai: MetricAIConfig = field(default_factory=MetricAIConfig)
     analytics: AnalyticsConfig = field(default_factory=AnalyticsConfig)
     traces: TracesConfig = field(default_factory=TracesConfig)
     channel: ChannelConfig = field(default_factory=ChannelConfig)
@@ -2166,6 +2179,7 @@ def load_config(path: Optional[Path] = None) -> JarvisConfig:
             "agent",
             "server",
             "telemetry",
+            "metricai",
             "analytics",
             "traces",
             "security",

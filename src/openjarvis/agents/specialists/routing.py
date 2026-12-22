@@ -28,6 +28,8 @@ class Objective:
     projects_only: bool = False
     daily_limits: tuple[int, ...] = ()
     explicit_sessions: bool = False
+    reference_day: date | None = None
+    selected_ids: tuple[str, ...] = ()
 
     @property
     def roles(self) -> tuple[str, ...]:
@@ -77,6 +79,10 @@ _NO = re.compile(
 )
 
 
+def restricted(text: str) -> bool:
+    return bool(_NO.search(text))
+
+
 def _ask(day, text):
     return Objective("clarify", day, clarification=text + " No work was delegated.")
 
@@ -104,8 +110,19 @@ def _read_links(raw):
     return tuple(urls) if len(urls) <= MAX_LINKS else ()
 
 
-def route(text: str, day: date, history=(), *, saved=()) -> Objective | None:
+def route(
+    text: str, day: date, history=(), *, saved=(), inferred=None
+) -> Objective | None:
     """Only the user's own turns may set the objective or availability."""
+    result, inline = propose(text, day, history)
+    if result and "planner" in result.roles:
+        prior = [m.text for m in history if m.role == Role.USER]
+        return constrain(result, [*prior, text], saved, inline, inferred=inferred)
+    return result
+
+
+def propose(text: str, day: date, history=()):
+    """Separate the request from availability so a correction can replace a limit."""
     result = _objective(text, day, history)
     inline = None
     if result is None:
@@ -114,10 +131,7 @@ def route(text: str, day: date, history=(), *, saved=()) -> Objective | None:
             candidate = _objective(request, day, history)
             if candidate and "planner" in candidate.roles:
                 result = candidate
-    if result and "planner" in result.roles:
-        prior = [m.text for m in history if m.role == Role.USER]
-        return constrain(result, [*prior, text], saved, inline)
-    return result
+    return result, inline
 
 
 def _objective(text, day, history):
@@ -152,7 +166,7 @@ def _objective(text, day, history):
                 "Try “Plan my week”, “Review my portfolio” or “Plan my day”.",
             )
         return None
-    if any(_NO.search(turn) for turn in prior):
+    if any(restricted(turn) for turn in prior):
         return _ask(
             day,
             "Earlier instructions restrict delegation or source access.",

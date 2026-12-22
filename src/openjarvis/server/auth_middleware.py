@@ -46,6 +46,13 @@ class AuthMiddleware(BaseHTTPMiddleware):
         # preflight is identified by both headers required by the CORS protocol.
         if self._is_cors_preflight(request):
             return await call_next(request)
+        # Google redirects an ordinary browser here without our API bearer.
+        # The callback consumes single-use state issued by authenticated start.
+        if (
+            request.method == "GET"
+            and request.url.path == "/v1/connectors/gmail/oauth/callback"
+        ):
+            return await call_next(request)
         if self._api_key and self._requires_auth(request.url.path):
             auth = request.headers.get("Authorization", "")
             if not auth:

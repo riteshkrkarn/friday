@@ -23,6 +23,7 @@ import type { ConnectRequest, ConnectorMeta, SyncStatus, OAuthSetupInfo } from '
 import { listConnectors, connectSource, disconnectSourceUntilComplete, getConnector, getSyncStatus, triggerSync, startServerOAuth } from '../lib/connectors-api';
 import { LineBullet, PageHeader, SectionHeading, Station } from '../components/transit';
 import type { StationState } from '../lib/transit-lines';
+import { ChatSourceAccess } from './ChatSourceAccess';
 
 // ---------------------------------------------------------------------------
 // Transit pieces local to this page
@@ -527,68 +528,25 @@ function UploadForm({ onDone }: { onDone?: () => void }) {
   );
 }
 
-// The Gmail card unifies the OAuth (`gmail`) and IMAP (`gmail_imap`) backend
-// connectors: both should resolve to the gmail_imap catalog entry so the
-// connected card shows the same name, unit label, and troubleshooting tips
-// regardless of which underlying flow the user picked.
 function metaFor(connectorId: string) {
-  const id = connectorId === 'gmail' ? 'gmail_imap' : connectorId;
-  return SOURCE_CATALOG.find((s) => s.connector_id === id);
+  return SOURCE_CATALOG.find((s) => s.connector_id === connectorId);
 }
 
-// Advanced OAuth disclosure for the unified Gmail card. Hidden by default;
-// expands to a Client ID + Client Secret form that POSTs to the OAuth
-// `gmail` backend connector. Lives here rather than in SOURCE_CATALOG
-// because the Gmail card is the only one with a dual-flow shape.
-function GmailOAuthAdvanced({
-  loading,
-  disabled = false,
-  onConnect,
-}: {
-  loading: boolean;
-  disabled?: boolean;
-  onConnect: (req: ConnectRequest) => void;
-}) {
-  const [open, setOpen] = useState(false);
+function GmailRedirect() {
+  const [address, setAddress] = useState('');
+  useEffect(() => {
+    let active = true;
+    getConnector('gmail').then(info => {
+      if (active) setAddress(info.oauth_setup?.redirect_uri || '');
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
   return (
-    <div className="mt-4">
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        disabled={disabled}
-        aria-expanded={open}
-        className="tn-btn tn-btn-ghost tn-btn-sm"
-        style={{ paddingLeft: 0, color: 'var(--color-text-secondary)', textDecoration: 'underline', textUnderlineOffset: 3 }}
-      >
-        {open ? 'Hide advanced' : 'Advanced: Connect with Google OAuth'}
-      </button>
-      {open && (
-        <div className="tn-panel mt-2 p-4" style={{ background: 'var(--color-bg)' }}>
-          <div style={hintStyle}>
-            For developers with an existing Google Cloud project. Enable the
-            Gmail API and create a Desktop OAuth client at{' '}
-            <a
-              href="https://console.cloud.google.com/apis/credentials"
-              target="_blank"
-              rel="noopener noreferrer"
-              style={linkStyle}
-            >
-              Google Cloud Credentials →
-            </a>{' '}
-            then paste the Client ID and Client Secret below.
-          </div>
-          <InlineConnectForm
-            fields={[
-              { name: 'email', placeholder: 'Client ID', type: 'text' },
-              { name: 'password', placeholder: 'Client Secret', type: 'password' },
-            ]}
-            loading={loading}
-            disabled={disabled}
-            onSubmit={onConnect}
-          />
-        </div>
-      )}
-    </div>
+    <p className="mt-3 text-[13px]">Google redirect address<br />
+      <code className="select-all break-all">
+        {address || `${getBase() || window.location.origin}/v1/connectors/gmail/oauth/callback`}
+      </code>
+    </p>
   );
 }
 
@@ -711,6 +669,9 @@ export function SyncStatusDisplay({
 
   // Actively syncing: single status line + reassurance line.
   if (sync?.state === 'syncing' || syncing) {
+    if (connectorId === 'gmail' || connectorId === 'notion') {
+      return <div role="status" className="text-[13px] leading-5">Syncing your Chat selection…</div>;
+    }
     const rangeLabel = backlogRange ?? 'building corpus';
     return (
       <div className="text-[13px] leading-5">
@@ -938,6 +899,11 @@ function DataSourcesSection() {
         await startServerOAuth(id, resp?.oauth_start);
       }
 
+      if (id === 'gmail' || id === 'notion') {
+        setExpandedId(null);
+        await loadConnectors();
+        return;
+      }
       setConnectStage('Connected! Starting sync...');
 
       // Wait for connector to show as connected
@@ -983,32 +949,9 @@ function DataSourcesSection() {
     }
   };
 
-  // Merge the OAuth Gmail (`gmail`) and IMAP Gmail (`gmail_imap`) backend
-  // connectors into a single user-facing Gmail card. IMAP is the default
-  // flow (no Google Cloud setup needed); OAuth lives behind an "Advanced"
-  // disclosure when the card is expanded. If both happen to be connected,
-  // keep whichever has more indexed chunks so the active source still
-  // surfaces its sync state.
-  const unifiedConnectors = (() => {
-    const gmail = connectors.find((c) => c.connector_id === 'gmail');
-    const gmailImap = connectors.find((c) => c.connector_id === 'gmail_imap');
-    if (!gmail || !gmailImap) return connectors;
-    if (gmail.connected && !gmailImap.connected) {
-      return connectors.filter((c) => c.connector_id !== 'gmail_imap');
-    }
-    if (gmailImap.connected && !gmail.connected) {
-      return connectors.filter((c) => c.connector_id !== 'gmail');
-    }
-    if (gmail.connected && gmailImap.connected) {
-      const dropId = gmail.chunks >= gmailImap.chunks ? 'gmail_imap' : 'gmail';
-      return connectors.filter((c) => c.connector_id !== dropId);
-    }
-    // Neither connected: show only the IMAP card as the default flow.
-    return connectors.filter((c) => c.connector_id !== 'gmail');
-  })();
-
-  const connected = unifiedConnectors.filter((c) => c.connected);
-  const notConnectedBase = unifiedConnectors.filter((c) => !c.connected);
+  // Chat OAuth and legacy IMAP have different grants and separate indexes.
+  const connected = connectors.filter((c) => c.connected);
+  const notConnectedBase = connectors.filter((c) => !c.connected);
   // Always show the upload card in the not-connected list (it has no backend connector)
   const uploadEntry = { connector_id: 'upload', display_name: 'Upload / Paste', connected: false, chunks: 0, auth_type: 'local' };
   const notConnected = notConnectedBase.some((c) => c.connector_id === 'upload')
@@ -1099,14 +1042,20 @@ function DataSourcesSection() {
                       {meta?.display_name ?? c.display_name}
                     </div>
                     <div className="mt-0.5">
-                      <SyncStatusDisplay
+                      {((c.connector_id !== 'gmail' && c.connector_id !== 'notion') ||
+                        !!sync?.chat_selected || sync?.state === 'stopping') && <SyncStatusDisplay
                         chunks={c.chunks}
                         sync={sync}
                         unitLabel={unit}
                         connectorId={c.connector_id}
                         disabled={connectorActionsBusy}
                         onSyncTriggered={loadConnectors}
-                      />
+                      />}
+                      {(c.connector_id === 'gmail' || c.connector_id === 'notion') &&
+                        sync?.state !== 'stopping' && (
+                          <ChatSourceAccess source={c.connector_id} status={sync} disabled={connectorActionsBusy}
+                            onChange={() => { void loadConnectors(); void loadSyncStatuses(); }} />
+                        )}
                     </div>
                     {disconnectError?.id === c.connector_id && (
                       <FailRow className="mt-2">
@@ -1223,6 +1172,7 @@ function DataSourcesSection() {
                             </div>
                           ))}
                         </StepList>
+                        {c.connector_id === 'gmail' && <GmailRedirect />}
                         {meta?.inputFields && (
                           <div className="mt-4">
                             <InlineConnectForm
@@ -1232,13 +1182,6 @@ function DataSourcesSection() {
                               onSubmit={(req) => handleConnect(c.connector_id, req)}
                             />
                           </div>
-                        )}
-                        {c.connector_id === 'gmail_imap' && (
-                          <GmailOAuthAdvanced
-                            loading={loading && connectingId === 'gmail'}
-                            disabled={connectorActionsBusy}
-                            onConnect={(req) => handleConnect('gmail', req)}
-                          />
                         )}
                         {meta?.troubleshooting && (
                           <details className="mt-4 text-[13px] leading-5">

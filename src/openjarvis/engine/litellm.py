@@ -6,6 +6,7 @@ import logging
 from collections.abc import AsyncIterator, Sequence
 from typing import Any, Dict, List
 
+from openjarvis.core import ai_metering as meter
 from openjarvis.core.registry import EngineRegistry
 from openjarvis.core.types import Message
 from openjarvis.engine._base import InferenceEngine, messages_to_dicts
@@ -62,7 +63,7 @@ class LiteLLMEngine(InferenceEngine):
             call_kwargs["tools"] = kwargs.pop("tools")
         call_kwargs.update(kwargs)
 
-        resp = litellm.completion(**call_kwargs)
+        resp = meter.invoke("litellm", litellm.completion, **call_kwargs)
 
         choice = resp.choices[0]
         usage = resp.usage
@@ -127,11 +128,13 @@ class LiteLLMEngine(InferenceEngine):
         # before made a blocking network call (and blocking per-chunk reads)
         # inside this ``async def``, stalling the whole event loop between
         # tokens — the same bug the httpx engines' streaming paths had.
-        resp = await litellm.acompletion(**call_kwargs)
-        async for chunk in resp:
-            delta = chunk.choices[0].delta if chunk.choices else None
-            if delta and delta.content:
-                yield delta.content
+        with meter.Attempt("litellm", model, stream=True) as attempt:
+            resp = await litellm.acompletion(**call_kwargs)
+            async for chunk in resp:
+                attempt.observe(chunk)
+                delta = chunk.choices[0].delta if chunk.choices else None
+                if delta and delta.content:
+                    yield delta.content
 
     def list_models(self) -> List[str]:
         if self._default_model:

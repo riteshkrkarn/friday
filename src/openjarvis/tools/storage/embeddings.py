@@ -6,6 +6,8 @@ import concurrent.futures
 from abc import ABC, abstractmethod
 from typing import Any, List, Optional
 
+from openjarvis.core import ai_metering as meter
+
 
 class Embedder(ABC):
     """Base class for text embedding models.
@@ -44,12 +46,14 @@ class SentenceTransformerEmbedder(Embedder):
                 "pip install sentence-transformers"
             ) from exc
 
+        self._model_name = model_name
         self._model = SentenceTransformer(model_name)
         self._dim: int = self._model.get_sentence_embedding_dimension()
 
     def embed(self, texts: list[str]) -> Any:
         """Return a numpy array of shape ``(len(texts), dim)``."""
-        return self._model.encode(texts, convert_to_numpy=True)
+        with meter.Attempt("sentence-transformers", self._model_name):
+            return self._model.encode(texts, convert_to_numpy=True)
 
     def dim(self) -> int:
         """Return the embedding dimensionality."""
@@ -100,7 +104,10 @@ class OllamaEmbedder(Embedder):
 
     def _embed_batch(self, texts: List[str]) -> List[List[float]]:
         """Issue one HTTP request for ``texts`` and return raw vectors."""
-        resp = self._httpx.post(
+        resp = meter.post(
+            "ollama",
+            self._model,
+            self._httpx.post,
             f"{self._base_url}/api/embed",
             json={"model": self._model, "input": texts},
             timeout=self._timeout_s,

@@ -56,6 +56,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+metricai = ["metricai==0.9.0"]
 dev = [
     "maturin>=1.12.6",
     "pytest>=8",

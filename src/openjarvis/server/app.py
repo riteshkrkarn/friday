@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from openjarvis.core import ai_metering as meter
 from openjarvis.server.analytics_routes import (
     configure_analytics,
     stop_analytics,
@@ -288,6 +289,17 @@ def create_app(
     app.state.engine = engine
     app.state.model = model
     app.state.agent = agent
+    if getattr(getattr(config, "server", None), "connected_sources", False) is True:
+        from openjarvis.agents.native_openhands import NativeOpenHandsAgent
+        from openjarvis.tools.connected_search import ConnectedSearchTool
+
+        if type(agent) is NativeOpenHandsAgent:
+            tool = ConnectedSearchTool()
+            # Attach to the Chat instance only. The CLI and channel bridge
+            # can share the original list of configured tools.
+            if tool.tool_id not in agent._executor._tools:
+                agent._tools = [*agent._tools, tool]
+                agent._executor._tools[tool.tool_id] = tool
     app.state.bus = bus
     app.state.engine_name = engine_name
     app.state.agent_name = agent_name or (
@@ -549,6 +561,36 @@ def create_app(
             app.state.trace_store = TraceStore(db_path=cfg.traces.db_path)
     except Exception:
         pass  # traces are optional; don't block server startup
+
+    # Bind attribution for the whole async response, including delayed SSE work.
+    from openjarvis.core.config import load_config
+
+    try:
+        usage_config = config if config is not None else load_config()
+    except Exception:
+        usage_config = None
+    usage_sink = meter.acquire(usage_config)
+    app.state.ai_meter = usage_sink
+    app.add_middleware(meter.RunContext, sink=usage_sink)
+
+    @app.get("/v1/telemetry/ai")
+    def ai_usage():
+        if usage_sink is not None:
+            status = usage_sink.status()
+            pricing = usage_config.metricai.pricing
+            for call in status["calls"]:
+                key = f"{call['provider']}:{call['model']}"
+                value = pricing.get(key) if isinstance(pricing, dict) else None
+                call["pricing"] = (
+                    value if value in ("verified", "free", "unpriced") else "unchecked"
+                )
+            return status
+        configured = getattr(getattr(usage_config, "metricai", None), "enabled", False)
+        return {"enabled": False, "error": "unavailable" if configured else ""}
+
+    @app.on_event("shutdown")
+    def stop_ai_meter():
+        meter.release(usage_sink)
 
     # Wire up external analytics if enabled (PostHog) — never block startup.
     # Note: we do NOT fire app_opened here. The frontend owns that event

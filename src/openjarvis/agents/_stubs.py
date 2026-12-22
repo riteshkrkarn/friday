@@ -13,6 +13,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
+from openjarvis.core import ai_metering as meter
 from openjarvis.core.config import load_config
 from openjarvis.core.events import EventBus, EventType
 from openjarvis.core.types import Conversation, Message, Role, ToolResult
@@ -82,6 +83,12 @@ class BaseAgent(ABC):
     supports_managed_tool_fallback: bool = False
     required_capabilities: tuple[str, ...] = ()
     uses_direct_operations: bool = False
+
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        # Includes standalone and hybrid agents that bypass the server.
+        if "run" in cls.__dict__:
+            cls.run = meter.agent_run(cls.run)
 
     def __init__(
         self,

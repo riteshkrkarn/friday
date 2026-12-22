@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { AssistancePanel } from './AssistancePanel';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { Mic, Plus, Check, X, MessageSquare, ArrowUpRight, Search, Bell } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiFetch } from '../lib/api';
@@ -191,6 +191,7 @@ function formatDueBadge(dueDate?: string): { text: string; urgent: boolean } | n
 
 export function TodayPage() {
   const navigate = useNavigate();
+  const { hash } = useLocation();
   const [items, setItems] = useState<FridayItem[]>(loadItems);
   const [rules, setRules] = useState<LearnedRule[]>(loadRules);
   const [notifications, setNotifications] = useState<ReminderNotification[]>([]);
@@ -209,6 +210,16 @@ export function TodayPage() {
   const [filterType, setFilterType] = useState<'all' | ItemType>('all');
   const [search, setSearch] = useState('');
   const [itemsReady, setItemsReady] = useState(false);
+  useEffect(() => {
+    if (!itemsReady || !/^#item-[a-f0-9]{12}$/.test(hash)) return;
+    const target = document.getElementById(hash.slice(1));
+    if (!target) {
+      toast.error('This item is no longer in the Today list.');
+      return;
+    }
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'center' });
+  }, [itemsReady, hash]);
   const [itemsError, setItemsError] = useState(false);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
@@ -628,7 +639,7 @@ export function TodayPage() {
               </>
             }
             actions={
-              <button type="button" onClick={() => navigate('/')} className="tn-btn">
+              <button type="button" onClick={() => navigate('/', { state: { discussToday: true } })} className="tn-btn">
                 <MessageSquare size={16} aria-hidden="true" />
                 Discuss in Chat
               </button>

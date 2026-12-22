@@ -7,6 +7,7 @@ from typing import List
 
 import httpx
 
+from openjarvis.core import ai_metering as meter
 from openjarvis.core.registry import TTSRegistry
 from openjarvis.speech.tts import TTSBackend, TTSResult
 
@@ -59,14 +60,15 @@ class OpenAITTSBackend(TTSBackend):
         if not self._api_key:
             raise RuntimeError("OPENAI_API_KEY not set")
 
-        audio = _openai_tts_request(
-            self._api_key,
-            text,
-            voice=voice_id,
-            model=self._model,
-            speed=speed,
-            response_format=output_format,
-        )
+        with meter.Attempt("openai", self._model, characters=len(text)):
+            audio = _openai_tts_request(
+                self._api_key,
+                text,
+                voice=voice_id,
+                model=self._model,
+                speed=speed,
+                response_format=output_format,
+            )
 
         return TTSResult(
             audio=audio,

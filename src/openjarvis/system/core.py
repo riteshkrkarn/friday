@@ -7,6 +7,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
+from openjarvis.core import ai_metering as meter
 from openjarvis.core.config import JarvisConfig
 from openjarvis.core.events import EventBus
 from openjarvis.core.types import Message, Role
@@ -92,6 +93,9 @@ class JarvisSystem:
     mcp_tools: List[BaseTool] = field(default_factory=list)
     rate_limiter: Optional[Any] = None
 
+    def __post_init__(self):
+        self._ai_meter = meter.acquire(self.config)
+
     @property
     def security(self) -> SecurityContext:
         return SecurityContext(
@@ -136,6 +140,7 @@ class JarvisSystem:
             self.__dict__["_orchestrator"] = orch
         return orch
 
+    @meter.owned_run
     def ask(
         self,
         query: str,
@@ -339,6 +344,8 @@ class JarvisSystem:
         if self.agent_scheduler is not None:
             self.agent_scheduler.stop()
         self._close_mcp_clients()
+        meter.release(self._ai_meter)
+        self._ai_meter = None
 
     def __enter__(self) -> JarvisSystem:
         return self

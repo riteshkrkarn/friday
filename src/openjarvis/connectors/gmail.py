@@ -27,12 +27,11 @@ from openjarvis.connectors.google_auth import (
     call_with_refresh as _call_with_refresh,
 )
 from openjarvis.connectors.oauth import (
-    GOOGLE_ALL_SCOPES,
+    GMAIL_READONLY,
     build_google_auth_url,
     delete_tokens,
     load_tokens,
     refresh_google_token,
-    resolve_google_credentials,
     save_tokens,
 )
 from openjarvis.core.config import DEFAULT_CONFIG_DIR
@@ -108,6 +107,7 @@ def _gmail_api_list_messages(
     *,
     page_token: Optional[str] = None,
     query: str = "",
+    label: str = "",
 ) -> Dict[str, Any]:
     """Call the Gmail ``messages.list`` endpoint.
 
@@ -131,6 +131,8 @@ def _gmail_api_list_messages(
         params["pageToken"] = page_token
     if query:
         params["q"] = query
+    if label:
+        params["labelIds"] = label
 
     resp = _gmail_get(f"{_GMAIL_API_BASE}/messages", token, params)
     resp.raise_for_status()
@@ -378,13 +380,12 @@ class GmailConnector(BaseConnector):
     """
 
     connector_id = "gmail"
+    scoped_chat = True
     display_name = "Gmail"
     auth_type = "oauth"
 
     def __init__(self, credentials_path: str = "") -> None:
-        self._credentials_path = resolve_google_credentials(
-            credentials_path or _DEFAULT_CREDENTIALS_PATH
-        )
+        self._credentials_path = credentials_path or _DEFAULT_CREDENTIALS_PATH
         self._items_synced: int = 0
         self._items_total: int = 0
         self._last_sync: Optional[datetime] = None
@@ -412,10 +413,10 @@ class GmailConnector(BaseConnector):
         delete_tokens(self._credentials_path)
 
     def auth_url(self) -> str:
-        """Return a Google OAuth consent URL for the shared Google scopes."""
+        """Request a dedicated read-only mail grant."""
         return build_google_auth_url(
             client_id="",  # placeholder — real client_id from config
-            scopes=GOOGLE_ALL_SCOPES,
+            scopes=[GMAIL_READONLY],
         )
 
     def handle_callback(self, code: str) -> None:
@@ -432,6 +433,7 @@ class GmailConnector(BaseConnector):
         since: Optional[datetime] = None,
         cursor: Optional[str] = None,
         query_extra: str = "",
+        label: str = "",
     ) -> Iterator[Document]:
         """Yield :class:`Document` objects for Gmail messages.
 
@@ -477,6 +479,7 @@ class GmailConnector(BaseConnector):
                 self._credentials_path,
                 page_token=page_token,
                 query=query,
+                **({"label": label} if label else {}),
             )
             messages: List[Dict[str, Any]] = list_resp.get("messages", [])
 
@@ -515,6 +518,8 @@ class GmailConnector(BaseConnector):
                     participants.extend(_normalize_addresses(header))
 
                 label_ids: List[str] = msg.get("labelIds", [])
+                if label and label not in label_ids:
+                    continue
                 channel = _select_channel(label_ids)
                 thread_id: Optional[str] = msg.get("threadId")
 

@@ -67,6 +67,30 @@ function authHeaderSent(): string | undefined {
 }
 
 describe('connectors-api sends the Bearer auth header', () => {
+  it('lists, saves and revokes Chat access through the authenticated API', async () => {
+    const { chatAccess } = await freshConnectorsApi();
+    const grant = { link: 'demo', selection: ['INBOX'], cloud: false };
+    fetchMock.mockImplementation(async () => okJson({ ...grant, choices: [] }));
+    await chatAccess('gmail');
+    await chatAccess('gmail', grant);
+    await chatAccess('gmail', null);
+    expect(fetchMock.mock.calls.map(([url, init]) => [url, init?.method ?? 'GET'])).toEqual([
+      ['/v1/connectors/gmail/chat', 'GET'],
+      ['/v1/connectors/gmail/chat', 'PUT'],
+      ['/v1/connectors/gmail/chat', 'DELETE'],
+    ]);
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer sk-local-123');
+    }
+    expect(fetchMock.mock.calls[1][1]?.body).toBe(JSON.stringify(grant));
+  });
+
+  it('starts Gmail sign-in with the API key and rejects an unexpected redirect', async () => {
+    const { startServerOAuth } = await freshConnectorsApi();
+    fetchMock.mockResolvedValue(okJson({ url: 'https://example.org/' }));
+    await expect(startServerOAuth('gmail')).rejects.toThrow('Unexpected sign-in');
+    expect(authHeaderSent()).toBe('Bearer sk-local-123');
+  });
   it('listConnectors', async () => {
     fetchMock.mockResolvedValue(okJson({ connectors: [] }));
     const { listConnectors } = await freshConnectorsApi();

@@ -137,6 +137,7 @@ class CodeInterpreterTool(BaseTool):
     def spec(self) -> ToolSpec:
         return ToolSpec(
             name="code_interpreter",
+            data_destinations=["local_sandbox"],
             description=(
                 "Execute Python code and return what it prints"
                 " (use print() to see results)."

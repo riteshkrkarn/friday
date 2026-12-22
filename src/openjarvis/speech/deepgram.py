@@ -8,6 +8,7 @@ from typing import List, Optional
 
 import httpx
 
+from openjarvis.core import ai_metering as meter
 from openjarvis.core.registry import SpeechRegistry
 from openjarvis.speech._stubs import SpeechBackend, TranscriptionResult
 
@@ -43,7 +44,10 @@ class DeepgramSpeechBackend(SpeechBackend):
             params["language"] = language
         else:
             params["detect_language"] = "true"
-        response = httpx.post(
+        response = meter.post(
+            "deepgram",
+            params["model"],
+            httpx.post,
             "https://api.deepgram.com/v1/listen",
             headers={
                 "Authorization": f"Token {self._api_key}",

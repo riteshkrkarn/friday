@@ -23,6 +23,8 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, List, Optional, Tuple
 
+from openjarvis.core import ai_metering as meter
+
 from .._prices import is_gpt5_family, supports_temperature
 from .pool import ModelSpec, build_pool
 from .prompts import build_skill_orchestrator_prompt
@@ -84,7 +86,7 @@ def _orchestrate_step(
         )
         if supports_temperature(model):
             kwargs["temperature"] = 1.0
-        msg = client.messages.create(**kwargs)
+        msg = meter.invoke("anthropic", client.messages.create, **kwargs)
         text = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")
         tool_calls = [
             {"name": b.name, "input": dict(b.input or {})}
@@ -110,7 +112,7 @@ def _orchestrate_step(
         else:
             kwargs["max_tokens"] = max_tokens
             kwargs["temperature"] = 1.0
-        resp = client.chat.completions.create(**kwargs)
+        resp = meter.invoke("openai", client.chat.completions.create, **kwargs)
         choice = resp.choices[0].message
         text = choice.content or ""
         tool_calls = []
@@ -133,7 +135,9 @@ def _orchestrate_step(
             max_output_tokens=max_tokens,
             tools=[types.Tool(function_declarations=gemini_tools())],
         )
-        resp = client.models.generate_content(
+        resp = meter.invoke(
+            "gemini",
+            client.models.generate_content,
             model=model,
             contents=user,
             config=cfg,

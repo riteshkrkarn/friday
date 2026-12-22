@@ -1,6 +1,6 @@
 # Friday's agent architecture roadmap
 
-All eight phases of Friday's cloud-first personal assistant have prototype implementations. [JOURNEY.md](JOURNEY.md) records the project's history and [PLAN.md](PLAN.md) describes the original product scope. Checked items cover the tested paths. Live validation is tracked separately.
+This document covers the first eight prototype phases. [Phases IX–XVII](friday-next.md) cover conversational planning, connected apps and GitHub skills. [JOURNEY.md](JOURNEY.md) records the project's history and [PLAN.md](PLAN.md) describes the original product scope. Checked items cover the tested paths. Live validation is tracked separately.
 
 ## 1. Cloud reliability — implemented, live validation pending
 
@@ -212,7 +212,27 @@ Friday owns the request and verifies the result. Four read-only specialists hand
 
 **Limits.** The specialists run in sequence and only recommend actions. The workload review checks up to 24 items per status and flags truncated results. The planner has no calendar availability. Web findings cover excerpts and can miss information elsewhere on a page. The privacy detector uses patterns and can miss sensitive text. A provider call already in flight may finish after Friday stops waiting. Automated checks used temporary data, simulated providers and pages, and a browser test environment.
 
-**Roadmap status.** All eight phases now have prototype implementations. Live provider behavior, real sites, external delivery and the packaged desktop experience still need validation. Use those results to decide which workflows to broaden.
+## 9. Conversational planning — implemented for day and week plans
+
+Friday checks recent availability even when the latest request matches a local command. When necessary, the [interpreter](src/openjarvis/agents/specialists/interpretation.py) asks the configured model for a session limit and the user message supporting it. The read-only planner applies validated limits. An unclear limit prompts one question.
+
+The [Phase IX results](friday-next.md) cover 20 baseline examples and synthetic checks on Groq and NIM. See the [test guide](test.md#phase-ix-planning) for the offline and opt-in live suites.
+
+## 10. Contextual follow-ups — implemented for planning and selected workflows
+
+[Working context](src/openjarvis/agents/working_context.py) uses chat timestamps and the active conversation to resolve corrections, session-count answers and item references. [Follow-up checks](test.md#phase-x-follow-ups) cover plan changes, deadlines, reports, portfolio filtering and verified task updates. Live tests used synthetic planning messages on Groq and NIM. Real sites, external delivery and the packaged desktop experience still need validation.
+
+## 11. Clear recommendations in Chat — implemented for local plans and portfolio reviews
+
+Friday turns [verified results](src/openjarvis/agents/specialists/review.py) into an [ordered suggestion](frontend/src/components/Chat/PlanSummary.tsx) with links to Today, reasons, constraints and omitted work. Corrections show changes against the previous suggestion. A separate confirmation saves a recurring session limit privately. [Phase XI checks](test.md#phase-xi-reviews-in-chat) cover read-only revisions, item links, streaming and preference confirmation.
+
+## 12. Live tool catalog — implemented for native Chat
+
+The [catalog](src/openjarvis/tools/catalog.py) supplies Chat, function schemas and [runtime discovery](src/openjarvis/server/capabilities.py). The model can choose a newly attached tool by its purpose without a routing rule. The executor checks live bindings and permissions again before running a call. [Phase XII tests](test.md#phase-xii-tool-choice) cover disabled tools, revoked permissions, read-only access, untrusted content and nested skill steps. Connecting new services and importing repositories remain separate phases.
+
+## 13. Read-only Gmail and Notion in Chat
+
+[Source controls](frontend/src/pages/ChatSourceAccess.tsx) limit indexing to selected Gmail labels and Notion pages or data sources. [Search](src/openjarvis/tools/connected_search.py) reads local snapshots, checks grants again before returning results and supplies verified links. Optional model summaries use a separate turn without tools. [Verification](test.md#phase-xiii-connected-sources) covers selection, account changes, blocked writes and disconnects.
 
 ## Working practice
 

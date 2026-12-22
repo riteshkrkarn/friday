@@ -15,6 +15,7 @@ from typing import Any, Sequence
 
 import httpx
 
+from openjarvis.core import ai_metering as meter
 from openjarvis.core.paths import get_config_dir
 from openjarvis.core.types import Message
 
@@ -190,8 +191,17 @@ async def _stream_openai(
         "stream": True,
     }
 
+    if meter.current() is not None and api_key_name in {
+        "OPENAI_API_KEY",
+        "GROQ_API_KEY",
+        "OPENROUTER_API_KEY",
+    }:
+        payload["stream_options"] = {"include_usage": True}
     async with httpx.AsyncClient(timeout=180) as client:
-        async with client.stream(
+        async with meter.http_stream(
+            api_key_name.removesuffix("_API_KEY").lower(),
+            model,
+            client,
             "POST",
             f"{base_url}/chat/completions",
             json=payload,
@@ -199,7 +209,7 @@ async def _stream_openai(
                 "Authorization": f"Bearer {api_key}",
                 "Content-Type": "application/json",
             },
-        ) as resp:
+        ) as (resp, attempt):
             resp.raise_for_status()
             async for line in resp.aiter_lines():
                 if not line.startswith("data: "):
@@ -209,6 +219,7 @@ async def _stream_openai(
                     break
                 try:
                     chunk = json.loads(data)
+                    attempt.observe(chunk)
                     choice = chunk.get("choices", [{}])[0]
                     delta_dict = choice.get("delta", {})
                     delta = delta_dict.get("content") or delta_dict.get("reasoning_content") or ""
@@ -241,7 +252,10 @@ async def _stream_anthropic(
         payload["system"] = system_text
 
     async with httpx.AsyncClient(timeout=180) as client:
-        async with client.stream(
+        async with meter.http_stream(
+            "anthropic",
+            model,
+            client,
             "POST",
             "https://api.anthropic.com/v1/messages",
             json=payload,
@@ -250,7 +264,7 @@ async def _stream_anthropic(
                 "anthropic-version": "2023-06-01",
                 "Content-Type": "application/json",
             },
-        ) as resp:
+        ) as (resp, attempt):
             resp.raise_for_status()
             async for line in resp.aiter_lines():
                 if not line.startswith("data: "):
@@ -258,6 +272,7 @@ async def _stream_anthropic(
                 data = line[6:].strip()
                 try:
                     event = json.loads(data)
+                    attempt.observe(event)
                     if event.get("type") == "content_block_delta":
                         text = event.get("delta", {}).get("text", "")
                         if text:
@@ -292,7 +307,9 @@ async def _stream_google(
     )
 
     async with httpx.AsyncClient(timeout=180) as client:
-        async with client.stream("POST", url, json=payload) as resp:
+        async with meter.http_stream(
+            "gemini", model, client, "POST", url, json=payload
+        ) as (resp, attempt):
             resp.raise_for_status()
             async for line in resp.aiter_lines():
                 if not line.startswith("data: "):
@@ -300,6 +317,7 @@ async def _stream_google(
                 data = line[6:].strip()
                 try:
                     chunk = json.loads(data)
+                    attempt.observe(chunk)
                     parts = (
                         chunk.get("candidates", [{}])[0]
                         .get("content", {})
@@ -343,13 +361,16 @@ async def stream_local(
     }
     host = _ollama_host()
     async with httpx.AsyncClient(timeout=300) as client:
-        async with client.stream("POST", f"{host}/api/chat", json=payload) as resp:
+        async with meter.http_stream(
+            "ollama", model, client, "POST", f"{host}/api/chat", json=payload
+        ) as (resp, attempt):
             resp.raise_for_status()
             async for line in resp.aiter_lines():
                 if not line:
                     continue
                 try:
                     data = json.loads(line)
+                    attempt.observe(data)
                     token = data.get("message", {}).get("content", "")
                     if token:
                         yield token

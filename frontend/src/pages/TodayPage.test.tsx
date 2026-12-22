@@ -3,7 +3,8 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('react-router', () => ({ useNavigate: () => vi.fn() }));
+const routing = vi.hoisted(() => ({ navigate: vi.fn(), hash: '' }));
+vi.mock('react-router', () => ({ useNavigate: () => routing.navigate, useLocation: () => routing }));
 vi.mock('../lib/api', () => ({ apiFetch: vi.fn() }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
@@ -58,6 +59,8 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   localStorage.clear();
   sessionStorage.clear();
+  routing.hash = '';
+  routing.navigate.mockReset();
   fetchMock.mockReset();
   vi.mocked(toast.success).mockReset();
   vi.mocked(toast.error).mockReset();
@@ -73,6 +76,25 @@ afterEach(async () => {
 });
 
 describe('Today item persistence', () => {
+  it('focuses a linked item and returns to Chat with a draft request only', async () => {
+    routing.hash = '#item-a12345678901';
+    mockRequests([{ ...savedItem, id: 'a12345678901' }]);
+    await mount();
+    expect(document.activeElement?.id).toBe('item-a12345678901');
+    const discuss = Array.from(container.querySelectorAll('button'))
+      .find(button => button.textContent?.includes('Discuss in Chat'));
+    await act(async () => { discuss!.click(); });
+    expect(routing.navigate).toHaveBeenCalledWith('/', { state: { discussToday: true } });
+    expect(fetchMock.mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true);
+  });
+
+  it('reports a stale item link without choosing another task', async () => {
+    routing.hash = '#item-111111111111';
+    mockRequests([savedItem]);
+    await mount();
+    expect(toast.error).toHaveBeenCalledWith('This item is no longer in the Today list.');
+  });
+
   it('keeps in-progress deadlines actionable and archived work out of Today', async () => {
     const live = { ...savedItem, status: 'in_progress', due_date: '2020-01-01' };
     mockRequests([live, { ...live, id: 'old', status: 'archived', title: 'Archived exam' }]);

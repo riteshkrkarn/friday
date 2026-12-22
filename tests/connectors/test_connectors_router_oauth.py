@@ -46,7 +46,6 @@ _ALL_GOOGLE_FILES = (
     "gdrive.json",
     "gcalendar.json",
     "gcontacts.json",
-    "gmail.json",
     "google_tasks.json",
 )
 
@@ -161,9 +160,10 @@ def test_connect_client_pair_returns_oauth_required_no_browser(
     # No fire-and-forget browser thread (the root cause of "nothing happens").
     mock_browser.assert_not_called()
 
-    # Client credentials persisted to EVERY Google credential file so a single
-    # consent covers all Google connectors.
-    for filename in _ALL_GOOGLE_FILES:
+    files = ["gmail.json"] if connector_id == "gmail" else _ALL_GOOGLE_FILES
+    assert (hermetic_connectors / "gmail.json").exists() == (connector_id == "gmail")
+    assert (hermetic_connectors / "google.json").exists() == (connector_id != "gmail")
+    for filename in files:
         path = hermetic_connectors / filename
         assert path.exists(), f"{filename} not written"
         assert json.loads(path.read_text())["client_id"] == _CLIENT_ID

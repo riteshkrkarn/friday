@@ -29,6 +29,12 @@ class MCPToolAdapter(BaseTool):
         self._client = client
         self._spec = tool_spec
 
+    is_local = False
+    untrusted_output = True
+
+    def is_ready(self) -> bool:
+        return getattr(self._client, "closed", False) is not True
+
     @property
     def spec(self) -> ToolSpec:
         return self._spec

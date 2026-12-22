@@ -5,7 +5,7 @@ import { timeZoneHeaders } from './timezone';
 
 export interface ChatRequest {
   model: string;
-  messages: Array<{ role: string; content: string }>;
+  messages: Array<{ role: string; content: string; timestamp_ms?: number }>;
   stream: true;
   temperature?: number;
   max_tokens?: number;
