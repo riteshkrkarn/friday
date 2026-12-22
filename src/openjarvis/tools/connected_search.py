@@ -14,9 +14,34 @@ from openjarvis.tools._stubs import BaseTool, ToolSpec
 HEADING = "**Connected sources**"
 _LABELS = {"gmail": "Gmail", "notion": "Notion"}
 _SOURCE_TERMS = {
-    "gmail": {"gmail", "inbox", "email", "emails", "mail", "messages"},
-    "notion": {"notion", "notes"},
+    "gmail": {
+        "gmail",
+        "inbox",
+        "email",
+        "emails",
+        "e-mail",
+        "e-mails",
+        "mail",
+        "message",
+        "messages",
+        "correspondence",
+    },
+    "notion": {"notion", "note", "notes", "notebook", "notebooks", "wiki"},
 }
+SOURCE_PATTERNS = {
+    name: re.compile(r"\b(?:" + "|".join(sorted(terms)) + r")\b", re.I)
+    for name, terms in _SOURCE_TERMS.items()
+}
+_DENY = re.compile(
+    r"\b(?:don['’]t|do not|never|without|avoid|skip|exclude|ignore|not|no)\b"
+    r"[^.,;!?\n]{0,60}$",
+    re.I,
+)
+_ONLY = re.compile(
+    r"\bonly\s+(?:(?:use|read|check|search|open|in|from)\s+)?"
+    r"(?:(?:my|our|the)\s+)?$",
+    re.I,
+)
 _COMPARE = {"match", "compare", "same", "agree", "conflict", "consistent", "differ"}
 _DATE = re.compile(
     r"\b(?:\d{4}-\d\d-\d\d|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)"
@@ -25,12 +50,32 @@ _DATE = re.compile(
 )
 
 
-def source_scope(question: str) -> str:
-    """Constrain a model proposal to the sources the user actually named."""
+def source_scope(question: str) -> str | None:
+    """Return a forced scope, an empty string for model choice or None to deny."""
     words = set(re.findall(r"\w+", question.casefold()))
-    mentioned = [name for name, terms in _SOURCE_TERMS.items() if words & terms]
+    mentioned, exclusive, excluded = set(), set(), set()
+    for name, pattern in SOURCE_PATTERNS.items():
+        for match in pattern.finditer(question):
+            mentioned.add(name)
+            before = question[max(0, match.start() - 96) : match.start()]
+            after = question[match.end() : match.end() + 32]
+            if _DENY.search(before):
+                return None
+            if _ONLY.search(before) or re.match(r"\s+only\b", after, re.I):
+                exclusive.add(name)
+            if re.search(
+                r"\bleave\s+(?:(?:my|our|the)\s+)?$", before, re.I
+            ) and re.match(r"\s+(?:alone|out|untouched)\b", after, re.I):
+                excluded.add(name)
+    if exclusive or excluded:
+        allowed = (exclusive or mentioned) - excluded
+        return allowed.pop() if len(allowed) == 1 and len(exclusive) <= 1 else None
     if len(mentioned) == 1:
-        return mentioned[0]
+        return mentioned.pop()
+    if len(mentioned) == 2 and words & {"only", "instead", "except"}:
+        # Don't let an ambiguous restriction fall through to "both".
+        if not re.search(r"\bonly \w+ (?:\w+ )?sessions?\b", question, re.I):
+            return None
     if (
         len(mentioned) == 2
         and words & _COMPARE
@@ -45,15 +90,9 @@ def source_scope(question: str) -> str:
 
 
 def scoped_call(question, call):
-    if re.search(
-        r"\b(?:don['’]t|do not|never|without|avoid|skip|exclude|ignore)\s+"
-        r"(?:(?:read|check|search|use|open|checking|using|reading|searching)\s+)?"
-        r"(?:(?:my|our|the)\s+)?(?:gmail|mail|emails?|inbox|notes|notion|messages)\b",
-        question,
-        re.I,
-    ):
-        return None
     scope = source_scope(question)
+    if scope is None:
+        return None
     if not scope:
         return call
     try:
@@ -247,8 +286,13 @@ class ConnectedSearchTool(BaseTool):
                     result.envelopes[_link(name, meta)] = {
                         key: meta.get(key)
                         for key in (
-                            "author", "reply_to", "title", "thread_id",
-                            "source_id", "labels", "rfc_message_id",
+                            "author",
+                            "reply_to",
+                            "title",
+                            "thread_id",
+                            "source_id",
+                            "labels",
+                            "rfc_message_id",
                         )
                     }
                 result.hits.append(

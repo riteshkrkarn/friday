@@ -9,6 +9,7 @@ from datetime import timedelta
 
 from openjarvis.core.types import Message, Role
 from openjarvis.memory.capture import safe_text
+from openjarvis.tools.connected_search import SOURCE_PATTERNS, source_scope
 
 from .availability import Limit, parse_limit
 from .interpretation import SESSION_QUESTION, resolve
@@ -17,12 +18,6 @@ from .routing import MAX_SESSIONS, Objective, restricted
 
 # These signals restrict which operations can be proposed. No tool identity,
 # address, search result, or permission can be supplied by generated text.
-_SOURCES = {
-    "gmail": re.compile(
-        r"\b(?:e-?mails?|gmail|inbox|mail|messages?|correspondence)\b", re.I
-    ),
-    "notion": re.compile(r"\b(?:notion|notes?|notebooks?|wiki)\b", re.I),
-}
 _PLAN = re.compile(
     r"\b(?:plan(?:ning)?|organi[sz]e|prioriti[sz]e|schedule|structure|arrange|"
     r"agenda|priorities|fit|tackle|focus|map out|work on|do first)\b",
@@ -72,7 +67,9 @@ class Workflow:
 
 
 def candidate(text, history=()):
-    sources = tuple(name for name, pattern in _SOURCES.items() if pattern.search(text))
+    sources = tuple(
+        name for name, pattern in SOURCE_PATTERNS.items() if pattern.search(text)
+    )
     plan = bool(_PLAN.search(text))
     reply = bool(_REPLY.search(text))
     if not sources:
@@ -105,8 +102,12 @@ def candidate(text, history=()):
         if re.search(r"\btomorrow\b", text, re.I)
         else ("week" if re.search(r"\bweek\b", text, re.I) else "today")
     )
+    access = source_scope(text)
+    if access in sources:
+        sources = (access,)
     blocked = (
         len(text) > 1200
+        or access is None
         or any(
             _NEGATIVE.search(m.text) or restricted(m.text)
             for m in history
@@ -184,7 +185,7 @@ def _topic(text):
     text = re.sub(
         r'\b(?:saying|that says|with the words)\s+["“][^"”]+["”]', "", text, flags=re.I
     )
-    for expression in (*_SOURCES.values(), _PLAN, _COUNT):
+    for expression in (*SOURCE_PATTERNS.values(), _PLAN, _COUNT):
         text = expression.sub(" ", text)
     return [w for w in re.findall(r"\w+", text.casefold()) if w not in _GENERAL]
 

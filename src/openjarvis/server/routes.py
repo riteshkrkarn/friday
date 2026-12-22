@@ -1317,7 +1317,7 @@ def _record_completed_exchange(
 ) -> None:
     """Publish or submit a completed exchange without blocking a reply."""
     if not user_text or (assistant_text or "").lstrip().startswith(
-        "**Connected sources**"
+        ("**Connected sources**", "**GitHub skill**", "**GitHub preview**", "**Tool result**")
     ):
         return
     try:

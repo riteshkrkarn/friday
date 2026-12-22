@@ -1270,7 +1270,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 self._emit_turn_end(turns=turns)
                 return AgentResult(
                     content=content, tool_results=[*prior, result], turns=turns,
-                    metadata=usage,
+                    metadata={**usage, "private_sources": True},
                 )
         return None
 
