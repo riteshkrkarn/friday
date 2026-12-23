@@ -7,9 +7,9 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from openjarvis.agents.native_openhands import NativeOpenHandsAgent
-from openjarvis.core.types import ToolCall, ToolResult
-from openjarvis.tools._stubs import BaseTool, ToolExecutor, ToolSpec
+from friday.agents.native_openhands import NativeOpenHandsAgent
+from friday.core.types import ToolCall, ToolResult
+from friday.tools._stubs import BaseTool, ToolExecutor, ToolSpec
 
 
 class BlockingTool(BaseTool):
@@ -67,7 +67,7 @@ def test_agent_does_not_call_model_again_after_tool_cancellation():
 
 
 def test_queued_tool_cancelled_before_start_has_known_outcome(monkeypatch):
-    from openjarvis.tools import _stubs
+    from friday.tools import _stubs
 
     cancelled = threading.Event()
     future = Future()

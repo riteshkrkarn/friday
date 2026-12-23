@@ -172,18 +172,18 @@ idempotency work but do not provide durable deduplication or exactly-once delive
 Timeout enforcement belongs to the transport. The mock explicitly simulates
 timeouts; it does not start a real timer or interrupt running work.
 
-## OpenJarvis integration map
+## Friday integration map
 
 These future integration points are outside the demo's runtime and dependencies.
 
 | Existing interface | Proposed adapter |
 | --- | --- |
-| `rust/crates/openjarvis-agents/src/traits.rs`: `OjAgent::run` | Wrap the laptop workflow as an agent; map `AgentContext` and `AgentResult` metadata to workflow context and results. |
-| `rust/crates/openjarvis-tools/src/traits.rs`: `BaseTool` | Expose device dispatch with a `ToolSpec` argument schema and a `ToolResult` response. |
-| `src/openjarvis/a2a/client.py`: `A2AClient` | Adapt discovery to agent cards and dispatch to the existing `tasks/send` endpoint. |
-| `src/openjarvis/a2a/tool.py`: `A2AAgentTool` | Follow the existing remote-agent-as-tool pattern for Python orchestration. |
-| `rust/crates/openjarvis-core/src/hardware.rs`: `detect_hardware` | Populate laptop compute advertisements; peer discovery still needs its own adapter. |
-| `rust/crates/openjarvis-core/src/types.rs`: `Trace`, `TraceStep` | Record routing, tool calls, and responses in OpenJarvis tracing. |
+| `rust/crates/friday-agents/src/traits.rs`: `OjAgent::run` | Wrap the laptop workflow as an agent; map `AgentContext` and `AgentResult` metadata to workflow context and results. |
+| `rust/crates/friday-tools/src/traits.rs`: `BaseTool` | Expose device dispatch with a `ToolSpec` argument schema and a `ToolResult` response. |
+| `src/friday/a2a/client.py`: `A2AClient` | Adapt discovery to agent cards and dispatch to the existing `tasks/send` endpoint. |
+| `src/friday/a2a/tool.py`: `A2AAgentTool` | Follow the existing remote-agent-as-tool pattern for Python orchestration. |
+| `rust/crates/friday-core/src/hardware.rs`: `detect_hardware` | Populate laptop compute advertisements; peer discovery still needs its own adapter. |
+| `rust/crates/friday-core/src/types.rs`: `Trace`, `TraceStep` | Record routing, tool calls, and responses in Friday tracing. |
 
 Integration needs explicit adaptation. Rust A2A currently uses
 `pending/active/cancelled`, whereas Python uses `submitted/working/canceled`;

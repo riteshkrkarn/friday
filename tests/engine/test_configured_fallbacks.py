@@ -7,11 +7,11 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from openjarvis.engine._base import EngineConnectionError
-from openjarvis.engine._stubs import InferenceEngine, StreamChunk
-from openjarvis.engine.multi import MultiEngine
-from openjarvis.engine.nim import NIMEngine
-from openjarvis.server.app import create_app
+from friday.engine._base import EngineConnectionError
+from friday.engine._stubs import InferenceEngine, StreamChunk
+from friday.engine.multi import MultiEngine
+from friday.engine.nim import NIMEngine
+from friday.server.app import create_app
 
 
 class FakeEngine(InferenceEngine):
@@ -68,9 +68,9 @@ def test_generate_uses_explicit_fallback_and_reports_model(engines):
 
 def test_agent_fallback_keeps_completed_tool_result():
     """A provider failure on the next step must not repeat a completed tool."""
-    from openjarvis.agents.native_openhands import NativeOpenHandsAgent
-    from openjarvis.core.types import Role, ToolResult
-    from openjarvis.tools._stubs import BaseTool, ToolSpec
+    from friday.agents.native_openhands import NativeOpenHandsAgent
+    from friday.core.types import Role, ToolResult
+    from friday.tools._stubs import BaseTool, ToolSpec
 
     class Lookup(BaseTool):
         tool_id = "lookup"
@@ -127,7 +127,7 @@ def test_does_not_retry_bad_requests_or_unconfigured_models(engines):
 
 @pytest.mark.parametrize("failure", [False, True])
 def test_cancelled_inference_never_returns_or_starts_a_fallback(failure):
-    from openjarvis.engine.cancellation import set_inference_cancel_event, reset_inference_cancel_event
+    from friday.engine.cancellation import set_inference_cancel_event, reset_inference_cancel_event
 
     cancelled = threading.Event()
 
@@ -152,9 +152,9 @@ def test_cancelled_inference_never_returns_or_starts_a_fallback(failure):
 
 
 def test_agent_timeout_does_not_start_another_provider_after_late_failure(tmp_path):
-    from openjarvis.agents.native_openhands import NativeOpenHandsAgent
-    from openjarvis.core.config import JarvisConfig
-    from openjarvis.tools.item_tools import ItemStoreTool
+    from friday.agents.native_openhands import NativeOpenHandsAgent
+    from friday.core.config import JarvisConfig
+    from friday.tools.item_tools import ItemStoreTool
 
     started, release, finished = threading.Event(), threading.Event(), threading.Event()
 
@@ -300,7 +300,7 @@ def test_chat_api_reports_fallback_model_in_stream(engines):
 
 
 def test_agent_chat_reports_fallback_model(engines):
-    from openjarvis.agents._stubs import AgentResult
+    from friday.agents._stubs import AgentResult
 
     router, _, _ = engines
 
@@ -329,10 +329,10 @@ def test_agent_chat_reports_fallback_model(engines):
 
 
 def test_late_provider_cannot_block_or_act_in_the_next_request(tmp_path):
-    from openjarvis.agents.native_openhands import NativeOpenHandsAgent
-    from openjarvis.core.config import JarvisConfig
-    from openjarvis.tools.item_store import ItemStore
-    from openjarvis.tools.item_tools import ItemStoreTool
+    from friday.agents.native_openhands import NativeOpenHandsAgent
+    from friday.core.config import JarvisConfig
+    from friday.tools.item_store import ItemStore
+    from friday.tools.item_tools import ItemStoreTool
 
     release, started = threading.Event(), threading.Event()
 

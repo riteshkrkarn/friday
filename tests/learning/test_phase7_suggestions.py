@@ -2,10 +2,10 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from openjarvis.learning.assistance import PreferenceConflict, update_preferences
-from openjarvis.learning.repetition import RepetitionStore
-from openjarvis.learning.suggestions import respond, suggestions
-from openjarvis.tools.item_store import ItemStore
+from friday.learning.assistance import PreferenceConflict, update_preferences
+from friday.learning.repetition import RepetitionStore
+from friday.learning.suggestions import respond, suggestions
+from friday.tools.item_store import ItemStore
 
 
 def test_live_sources_and_persistent_feedback(tmp_path):

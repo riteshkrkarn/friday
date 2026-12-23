@@ -1,5 +1,5 @@
 # Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
-"""Regression: ``jarvis serve`` must wire the ``SystemPromptBuilder`` into the
+"""Regression: ``friday serve`` must wire the ``SystemPromptBuilder`` into the
 agent it constructs, so SOUL.md / MEMORY.md / USER.md reach the model over HTTP.
 
 ``cli/ask.py`` (and ``cli/chat_cmd.py`` and the managed-agent executor) have
@@ -23,14 +23,14 @@ from unittest.mock import MagicMock, patch
 import pytest
 from click.testing import CliRunner
 
-from openjarvis.cli import cli
+from friday.cli import cli
 
 pytest.importorskip("fastapi")
 pytest.importorskip("uvicorn")
 
-# ``openjarvis.cli.serve`` as a package attribute resolves to the click
+# ``friday.cli.serve`` as a package attribute resolves to the click
 # *command* (re-exported); grab the real module to monkeypatch its globals.
-serve_mod = importlib.import_module("openjarvis.cli.serve")
+serve_mod = importlib.import_module("friday.cli.serve")
 
 
 def _fake_engine() -> MagicMock:
@@ -52,13 +52,13 @@ def test_serve_wires_persona_builder_into_served_agent(
     """The agent built on the serve path must carry a SystemPromptBuilder whose
     assembled prompt includes SOUL.md content (regression for the HTTP persona
     loss)."""
-    from openjarvis.agents.monitor_operative import MonitorOperativeAgent
-    from openjarvis.agents.native_openhands import NativeOpenHandsAgent
-    from openjarvis.agents.operative import OperativeAgent
-    from openjarvis.agents.orchestrator import OrchestratorAgent
-    from openjarvis.agents.simple import SimpleAgent
-    from openjarvis.core.config import JarvisConfig
-    from openjarvis.core.registry import AgentRegistry
+    from friday.agents.monitor_operative import MonitorOperativeAgent
+    from friday.agents.native_openhands import NativeOpenHandsAgent
+    from friday.agents.operative import OperativeAgent
+    from friday.agents.orchestrator import OrchestratorAgent
+    from friday.agents.simple import SimpleAgent
+    from friday.core.config import JarvisConfig
+    from friday.core.registry import AgentRegistry
 
     # Persona file with a unique sentinel we can grep for in the built prompt.
     soul = tmp_path / "SOUL.md"
@@ -99,7 +99,7 @@ def test_serve_wires_persona_builder_into_served_agent(
     sec.engine = engine
     sec.capability_policy = None
     sec.audit_logger = None
-    monkeypatch.setattr("openjarvis.security.setup_security", lambda *a, **k: sec)
+    monkeypatch.setattr("friday.security.setup_security", lambda *a, **k: sec)
 
     captured: dict = {}
 
@@ -108,8 +108,8 @@ def test_serve_wires_persona_builder_into_served_agent(
         return MagicMock(name="app")
 
     with (
-        patch("openjarvis.server.app.create_app", side_effect=_capture_create_app),
-        patch("openjarvis.server.daemon.run_server", lambda *a, **k: None),
+        patch("friday.server.app.create_app", side_effect=_capture_create_app),
+        patch("friday.server.daemon.run_server", lambda *a, **k: None),
     ):
         result = CliRunner().invoke(
             cli, ["serve", "--agent", agent_name], catch_exceptions=False

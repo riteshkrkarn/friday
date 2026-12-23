@@ -1,8 +1,8 @@
 from datetime import datetime
 
-from openjarvis.learning import repetition
-from openjarvis.learning.repetition import RepetitionStore, track_chat_request
-from openjarvis.tools.item_store import ItemStore
+from friday.learning import repetition
+from friday.learning.repetition import RepetitionStore, track_chat_request
+from friday.tools.item_store import ItemStore
 
 
 def test_recent_weekday_evidence_and_rejection_survive_restarts(tmp_path, monkeypatch):

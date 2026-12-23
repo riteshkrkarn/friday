@@ -6,20 +6,20 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-from openjarvis.agents.native_openhands import NativeOpenHandsAgent
-from openjarvis.core.config import JarvisConfig
-from openjarvis.security.file_policy import is_sensitive_file
-from openjarvis.server.app import create_app
-from openjarvis.skills.repository import inspect_file
-from openjarvis.skills.sources.github import GitHubResolver
-from openjarvis.skills.sources.public_github import (
+from friday.agents.native_openhands import NativeOpenHandsAgent
+from friday.core.config import JarvisConfig
+from friday.security.file_policy import is_sensitive_file
+from friday.server.app import create_app
+from friday.skills.repository import inspect_file
+from friday.skills.sources.github import GitHubResolver
+from friday.skills.sources.public_github import (
     ReviewError,
     Snapshot,
     inspect_public,
     parse_url,
     requested_repo,
 )
-from openjarvis.tools.calculator import CalculatorTool
+from friday.tools.calculator import CalculatorTool
 from tests.server.test_phase6_reports import ask
 
 ROOT = "/v1/skills"
@@ -222,7 +222,7 @@ def test_preview_expiry_and_disk_failure(setup, monkeypatch):
         store.reviews[view["preview_id"]] = (0, view)
         assert client.post(ROOT, json=approval(view)).status_code == 400
         monkeypatch.setattr(
-            "openjarvis.server.repository_skills.secure_write_json",
+            "friday.server.repository_skills.secure_write_json",
             MagicMock(side_effect=OSError),
         )
         assert client.post(ROOT, json=approval(review(client))).status_code == 400

@@ -6,10 +6,10 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-from openjarvis.agents.native_openhands import NativeOpenHandsAgent
-from openjarvis.core.config import JarvisConfig, load_config
-from openjarvis.server.app import create_app
-from openjarvis.tools.item_tools import ItemStoreTool
+from friday.agents.native_openhands import NativeOpenHandsAgent
+from friday.core.config import JarvisConfig, load_config
+from friday.server.app import create_app
+from friday.tools.item_tools import ItemStoreTool
 
 
 def test_timeout_can_be_loaded_from_toml(tmp_path):
@@ -50,7 +50,7 @@ def test_configured_timeout_controls_agent_stream(tmp_path, timeout, interrupted
 
 @pytest.mark.parametrize("timeout", [0, -1, float("nan"), float("inf"), True, "300"])
 def test_invalid_deadline_returns_clear_error(timeout):
-    from openjarvis.server.routes import _handle_agent_stream
+    from friday.server.routes import _handle_agent_stream
 
     async def call():
         await _handle_agent_stream(None, "test-model", None, timeout_seconds=timeout)
@@ -65,7 +65,7 @@ def test_invalid_deadline_returns_clear_error(timeout):
 def test_nonstream_deadline_preserves_completed_receipt_and_cancels_next_step(tmp_path):
     import threading
 
-    from openjarvis.tools.item_store import ItemStore
+    from friday.tools.item_store import ItemStore
 
     path = str(tmp_path / "items.db")
     release = threading.Event()

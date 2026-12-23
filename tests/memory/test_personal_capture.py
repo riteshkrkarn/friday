@@ -3,13 +3,13 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-from openjarvis.agents.native_openhands import NativeOpenHandsAgent
-from openjarvis.core.config import JarvisConfig
-from openjarvis.memory.capture import capture_turn, remember
-from openjarvis.memory.personal import PersonalMemory, Scope
-from openjarvis.memory.service import build_memory_service
-from openjarvis.server.app import create_app
-from openjarvis.tools.item_tools import ItemStoreTool
+from friday.agents.native_openhands import NativeOpenHandsAgent
+from friday.core.config import JarvisConfig
+from friday.memory.capture import capture_turn, remember
+from friday.memory.personal import PersonalMemory, Scope
+from friday.memory.service import build_memory_service
+from friday.server.app import create_app
+from friday.tools.item_tools import ItemStoreTool
 
 
 def personal_app(path):

@@ -42,33 +42,33 @@ WORKDIR /app
 # Install dependencies from the committed lockfile (#567). See deploy/docker/Dockerfile
 # for the rationale behind the frozen export + --no-deps install.
 COPY pyproject.toml uv.lock README.md ./
-ENV UV_PYTHON_INSTALL_DIR=/opt/openjarvis/python
+ENV UV_PYTHON_INSTALL_DIR=/opt/friday/python
 RUN pip install --no-cache-dir "uv==0.13.8" && \
     uv python install 3.12.16 && \
-    uv venv --python 3.12.16 /opt/openjarvis/venv
-ENV VIRTUAL_ENV=/opt/openjarvis/venv
-ENV PATH="/opt/openjarvis/venv/bin:${PATH}"
+    uv venv --python 3.12.16 /opt/friday/venv
+ENV VIRTUAL_ENV=/opt/friday/venv
+ENV PATH="/opt/friday/venv/bin:${PATH}"
 
 RUN uv export --frozen --no-dev --extra server --no-emit-project > requirements.txt && \
-    uv pip install --python /opt/openjarvis/venv/bin/python --no-deps -r requirements.txt && \
-    uv pip install --python /opt/openjarvis/venv/bin/python --no-deps "maturin>=1.12.6,<2"
+    uv pip install --python /opt/friday/venv/bin/python --no-deps -r requirements.txt && \
+    uv pip install --python /opt/friday/venv/bin/python --no-deps "maturin>=1.12.6,<2"
 
 COPY src/ src/
 COPY rust/ rust/
 COPY scripts/install scripts/install
 COPY deploy/windows deploy/windows
-COPY configs/openjarvis/examples configs/openjarvis/examples
+COPY configs/friday/examples configs/friday/examples
 
-COPY --from=frontend /src/openjarvis/server/static src/openjarvis/server/static/
+COPY --from=frontend /src/friday/server/static src/friday/server/static/
 
-RUN uv pip install --python /opt/openjarvis/venv/bin/python --no-deps . && \
+RUN uv pip install --python /opt/friday/venv/bin/python --no-deps . && \
     maturin build --release \
-        --manifest-path rust/crates/openjarvis-python/Cargo.toml \
-        --interpreter /opt/openjarvis/venv/bin/python \
+        --manifest-path rust/crates/friday-python/Cargo.toml \
+        --interpreter /opt/friday/venv/bin/python \
         --out /tmp/openjarvis-rust-wheel && \
-    uv pip install --python /opt/openjarvis/venv/bin/python --no-deps /tmp/openjarvis-rust-wheel/*.whl && \
+    uv pip install --python /opt/friday/venv/bin/python --no-deps /tmp/openjarvis-rust-wheel/*.whl && \
     python3 -c "import openjarvis_rust; print('openjarvis_rust ok')" && \
-    uv pip uninstall --python /opt/openjarvis/venv/bin/python maturin && \
+    uv pip uninstall --python /opt/friday/venv/bin/python maturin && \
     rm -rf /tmp/openjarvis-rust-wheel rust
 
 # Stage 3: Runtime
@@ -79,20 +79,20 @@ RUN apt-get update && \
     rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /usr/local /usr/local
-COPY --from=builder /opt/openjarvis /opt/openjarvis
+COPY --from=builder /opt/friday /opt/friday
 COPY --from=builder /app /app
 WORKDIR /app
-ENV PATH="/opt/openjarvis/venv/bin:${PATH}"
+ENV PATH="/opt/friday/venv/bin:${PATH}"
 
 # Run as an unprivileged user (#565). NVIDIA device nodes (/dev/nvidia*) are
 # world-accessible, so GPU workloads do not require root.
-RUN groupadd --system --gid 10001 openjarvis && \
-    useradd --system --uid 10001 --gid openjarvis \
-        --create-home --home-dir /home/openjarvis openjarvis
-ENV HOME=/home/openjarvis
-USER openjarvis
+RUN groupadd --system --gid 10001 friday && \
+    useradd --system --uid 10001 --gid friday \
+        --create-home --home-dir /home/friday friday
+ENV HOME=/home/friday
+USER friday
 
 EXPOSE 8005
 
-ENTRYPOINT ["jarvis"]
+ENTRYPOINT ["friday"]
 CMD ["serve", "--host", "0.0.0.0", "--port", "8005"]

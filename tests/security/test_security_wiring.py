@@ -4,19 +4,19 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-from openjarvis.agents._stubs import AgentResult, ToolUsingAgent
-from openjarvis.core.config import (
+from friday.agents._stubs import AgentResult, ToolUsingAgent
+from friday.core.config import (
     CapabilitiesConfig,
     JarvisConfig,
     SecurityConfig,
 )
-from openjarvis.core.events import EventBus
-from openjarvis.core.registry import AgentRegistry
-from openjarvis.core.types import ToolCall
-from openjarvis.security import setup_security
-from openjarvis.security.capabilities import CapabilityPolicy
-from openjarvis.system import JarvisSystem
-from openjarvis.tools.repl import ReplTool
+from friday.core.events import EventBus
+from friday.core.registry import AgentRegistry
+from friday.core.types import ToolCall
+from friday.security import setup_security
+from friday.security.capabilities import CapabilityPolicy
+from friday.system import JarvisSystem
+from friday.tools.repl import ReplTool
 
 
 class _ConcreteAgent(ToolUsingAgent):
@@ -142,7 +142,7 @@ class TestCapabilityPolicyReachesExecutor:
     def test_cli_ask_propagates_runtime_identity_and_limiter(self, monkeypatch) -> None:
         import importlib
 
-        ask_module = importlib.import_module("openjarvis.cli.ask")
+        ask_module = importlib.import_module("friday.cli.ask")
 
         key = "restricted-cli-ask-agent"
         AgentRegistry.register_value(key, _CallingAgent)
@@ -155,7 +155,7 @@ class TestCapabilityPolicyReachesExecutor:
         config.agent.context_from_memory = False
         monkeypatch.setattr(ask_module, "_build_tools", lambda *args: [repl])
         monkeypatch.setattr(
-            "openjarvis.mcp.loader.load_mcp_tools_from_config",
+            "friday.mcp.loader.load_mcp_tools_from_config",
             lambda *args, **kwargs: ([], []),
         )
 

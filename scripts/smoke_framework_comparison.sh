@@ -35,7 +35,7 @@ cd "$REPO_ROOT"
 
 echo "==> Verifying commit pins"
 uv run python -c "
-from openjarvis.evals.comparison.third_party import (
+from friday.evals.comparison.third_party import (
     load_third_party_config, verify_commit_pin,
 )
 cfg = load_third_party_config()
@@ -55,7 +55,7 @@ SMOKE_MODEL="qwen-9b"
 
 for fwk in "${SMOKE_FRAMEWORKS[@]}"; do
   for bench in "${SMOKE_BENCHES[@]}"; do
-    uv run python -m openjarvis.evals.comparison.make_configs \
+    uv run python -m friday.evals.comparison.make_configs \
       --framework "$fwk" \
       --model "$SMOKE_MODEL" \
       --benchmark "$bench" \
@@ -78,13 +78,13 @@ PY
     mkdir -p "$run_dir"
     JARVIS_BACKEND_BASE_URL="$JARVIS_MOCK_LLM_URL" \
     JARVIS_BACKEND_API_KEY="${JARVIS_BACKEND_API_KEY:-smoke}" \
-    uv run python -m openjarvis.evals run --config "$config" \
+    uv run python -m friday.evals run --config "$config" \
       || echo "    FAILED (continuing)"
   done
 done
 
 echo "==> Generating T1 from smoke results"
-uv run python -m openjarvis.evals.comparison.table_gen \
+uv run python -m friday.evals.comparison.table_gen \
     --results-glob "results/smoke/**/*.summary.json" \
     --tables T1 \
     --output-dir results/smoke/tables/

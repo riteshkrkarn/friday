@@ -6,8 +6,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from openjarvis.server import item_routes
-from openjarvis.tools.item_store import IdempotencyConflict, IdempotencyResultGone, ItemStore
+from friday.server import item_routes
+from friday.tools.item_store import IdempotencyConflict, IdempotencyResultGone, ItemStore
 
 
 def test_retries_survive_reopen_and_reject_changed_payload(tmp_path, monkeypatch):

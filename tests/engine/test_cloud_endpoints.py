@@ -25,7 +25,7 @@ def _load_env_keys() -> dict[str, str]:
     return keys
 
 # Check the deployments used for automatic failover, even if another model is healthy.
-_CONFIG = Path(__file__).resolve().parents[2] / "configs/openjarvis/config.toml"
+_CONFIG = Path(__file__).resolve().parents[2] / "configs/friday/config.toml"
 _INTELLIGENCE = tomllib.loads(_CONFIG.read_text(encoding="utf-8"))["intelligence"]
 _NIM_MODELS = [row["model"] for row in _INTELLIGENCE["fallbacks"] if row["engine"] == "nim"]
 

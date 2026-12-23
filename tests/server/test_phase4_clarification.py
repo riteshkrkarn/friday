@@ -6,11 +6,11 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-from openjarvis.agents.native_openhands import NativeOpenHandsAgent
-from openjarvis.core.config import JarvisConfig
-from openjarvis.server.app import create_app
-from openjarvis.tools.item_store import ItemStore
-from openjarvis.tools.item_tools import ItemStoreTool
+from friday.agents.native_openhands import NativeOpenHandsAgent
+from friday.core.config import JarvisConfig
+from friday.server.app import create_app
+from friday.tools.item_store import ItemStore
+from friday.tools.item_tools import ItemStoreTool
 
 
 @pytest.mark.parametrize("stream", [False, True])

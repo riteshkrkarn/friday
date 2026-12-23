@@ -12,19 +12,19 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from openjarvis.agents.native_openhands import NativeOpenHandsAgent
-from openjarvis.connectors import chat_sources
-from openjarvis.core.config import JarvisConfig
-from openjarvis.core.events import EventType
-from openjarvis.engine.cloud import CloudEngine
-from openjarvis.engine.nim import NIMEngine
-from openjarvis.server.app import create_app
-from openjarvis.skills.integrations import IntegrationTool
-from openjarvis.tools.calculator import CalculatorTool
-from openjarvis.tools.connected_search import ConnectedSearchTool
-from openjarvis.tools.item_store import ItemStore
-from openjarvis.tools.item_tools import ItemStoreTool
-from openjarvis.traces.store import TraceStore
+from friday.agents.native_openhands import NativeOpenHandsAgent
+from friday.connectors import chat_sources
+from friday.core.config import JarvisConfig
+from friday.core.events import EventType
+from friday.engine.cloud import CloudEngine
+from friday.engine.nim import NIMEngine
+from friday.server.app import create_app
+from friday.skills.integrations import IntegrationTool
+from friday.tools.calculator import CalculatorTool
+from friday.tools.connected_search import ConnectedSearchTool
+from friday.tools.item_store import ItemStore
+from friday.tools.item_tools import ItemStoreTool
+from friday.traces.store import TraceStore
 from tests.server.test_phase9_planning import history, reply
 from tests.server.test_phase12_catalog import ParcelLookup, propose
 from tests.server.test_phase13_sources import active, index, isolated_profile, proposal

@@ -55,8 +55,8 @@ def _ask_once(j, demo_channel, backend):
 
 
 def main():
-    from openjarvis import Jarvis
-    from openjarvis.tools.storage.dense import DenseMemory
+    from friday import Jarvis
+    from friday.tools.storage.dense import DenseMemory
 
     sys.path.insert(0, str(_THIS.parents[1] / "scripts"))
     from index_docs import build_index  # type: ignore

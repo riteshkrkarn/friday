@@ -20,7 +20,7 @@ if [[ -z "$MODEL" ]]; then
     exit 2
 fi
 
-OPENJARVIS_HOME="${OPENJARVIS_HOME:-$HOME/.openjarvis}"
+OPENJARVIS_HOME="${FRIDAY_HOME:-${OPENJARVIS_HOME:-$HOME/.openjarvis}}"
 STATE_DIR="$OPENJARVIS_HOME/.state/models"
 MODEL_STATE_DIR="$STATE_DIR/v1"
 mkdir -p "$MODEL_STATE_DIR"

@@ -3,8 +3,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from openjarvis.capture.quick_capture import capture_audio
-from openjarvis.tools.item_store import (
+from friday.capture.quick_capture import capture_audio
+from friday.tools.item_store import (
     IdempotencyConflict,
     IdempotencyResultGone,
     ItemStore,

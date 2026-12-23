@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""OpenJarvis Twitter Bot — @OpenJarvisAI reactive mention handler.
+"""Friday Twitter Bot — @OpenJarvisAI reactive mention handler.
 
 Listens for @mentions and responds: answers questions, creates GitHub issues
 for bugs/feature requests, acknowledges praise, ignores spam. Like @grok.
@@ -96,7 +96,7 @@ DEMO_TWEETS = [
 #     honest deferral.
 #
 # Threshold rationale: see tests/tools/storage/test_dense.py. With
-# nomic-embed-text on the OpenJarvis fixture corpus, relevant queries
+# nomic-embed-text on the Friday fixture corpus, relevant queries
 # top-1 scored 0.50-0.74 (median 0.68) and off-topic scored 0.40-0.51
 # (median 0.47). 0.55 biases toward deferral on borderline queries —
 # safer for public Twitter than grounding on a weak match.
@@ -515,7 +515,7 @@ def _build_dense_backend_or_none():
 def _run_demo(model: str, engine_key: str) -> None:
     """Process sample mentions through the agent without Twitter API access."""
     try:
-        from openjarvis import Jarvis
+        from friday import Jarvis
     except ImportError:
         click.echo(
             "Error: openjarvis is not installed. "
@@ -524,7 +524,7 @@ def _run_demo(model: str, engine_key: str) -> None:
         )
         sys.exit(1)
 
-    click.echo("OpenJarvis Twitter Bot — Demo Mode (reactive only)")
+    click.echo("Friday Twitter Bot — Demo Mode (reactive only)")
     click.echo(f"Model: {model}  |  Engine: {engine_key}")
     click.echo("=" * 60)
 
@@ -780,10 +780,10 @@ def _run_live(
         react to mentions that arrive AFTER boot.
     """
     try:
-        from openjarvis import Jarvis
-        from openjarvis.channels._stubs import ChannelStatus
-        from openjarvis.channels.twitter_channel import TwitterChannel
-        from openjarvis.core.types import ToolResult
+        from friday import Jarvis
+        from friday.channels._stubs import ChannelStatus
+        from friday.channels.twitter_channel import TwitterChannel
+        from friday.core.types import ToolResult
     except ImportError:
         click.echo(
             "Error: openjarvis is not installed. "
@@ -793,7 +793,7 @@ def _run_live(
         sys.exit(1)
 
     mode_label = "Dry-Run" if dry_run else "Live"
-    click.echo(f"OpenJarvis Twitter Bot — {mode_label} Mode")
+    click.echo(f"Friday Twitter Bot — {mode_label} Mode")
     click.echo(f"Model: {model}  |  Engine: {engine_key}")
     click.echo("=" * 60)
 
@@ -864,7 +864,7 @@ def _run_live(
     # ------------------------------------------------------------------
     http_restore = None
     if dry_run:
-        from openjarvis.tools.http_request import HttpRequestTool
+        from friday.tools.http_request import HttpRequestTool
         _orig_execute = HttpRequestTool.execute
 
         def _dry_http_execute(self, **params):  # noqa: ANN001
@@ -1027,7 +1027,7 @@ def main(
     dry_run: bool,
     index_docs: bool,
 ) -> None:
-    """OpenJarvis Twitter bot — reactive @OpenJarvisAI mention handler.
+    """Friday Twitter bot — reactive @OpenJarvisAI mention handler.
 
     Polls for @mentions, classifies them (question, bug, feature request,
     praise, spam), and responds appropriately — including creating GitHub

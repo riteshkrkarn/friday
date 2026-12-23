@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from openjarvis.core.config import (
+from friday.core.config import (
     AgentConfig,
     HardwareInfo,
     JarvisConfig,

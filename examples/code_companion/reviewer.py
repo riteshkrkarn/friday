@@ -53,7 +53,7 @@ def main(
     and an overall assessment.
     """
     try:
-        from openjarvis import Jarvis
+        from friday import Jarvis
     except ImportError:
         click.echo(
             "Error: openjarvis is not installed. "

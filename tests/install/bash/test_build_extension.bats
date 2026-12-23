@@ -4,8 +4,8 @@ setup() {
     TEST_TMPDIR=$(mktemp -d)
     export OPENJARVIS_HOME="$TEST_TMPDIR/.openjarvis"
     mkdir -p "$OPENJARVIS_HOME/.state"
-    mkdir -p "$OPENJARVIS_HOME/src/rust/crates/openjarvis-python"
-    touch "$OPENJARVIS_HOME/src/rust/crates/openjarvis-python/Cargo.toml"
+    mkdir -p "$OPENJARVIS_HOME/src/rust/crates/friday-python"
+    touch "$OPENJARVIS_HOME/src/rust/crates/friday-python/Cargo.toml"
     export UV_STUB_LOG="$TEST_TMPDIR/uv.log"
     : > "$UV_STUB_LOG"
     export PYTHON_STUB_LOG="$TEST_TMPDIR/python.log"
@@ -54,7 +54,7 @@ teardown() {
     UV_STUB_EXIT=0 run bash "$SCRIPT"
     [ "$status" -eq 0 ]
     grep -Fx "VIRTUAL_ENV=$OPENJARVIS_HOME/.venv" "$UV_STUB_LOG"
-    grep -Fx "maturin develop --uv -m $OPENJARVIS_HOME/src/rust/crates/openjarvis-python/Cargo.toml" "$UV_STUB_LOG"
+    grep -Fx "maturin develop --uv -m $OPENJARVIS_HOME/src/rust/crates/friday-python/Cargo.toml" "$UV_STUB_LOG"
     grep -Fx "$OPENJARVIS_HOME/.venv/bin/python -c import openjarvis_rust" "$PYTHON_STUB_LOG"
     [ ! -d "$OPENJARVIS_HOME/src/.venv" ]
 }
@@ -80,7 +80,7 @@ teardown() {
 
 @test "fails before compilation when the manifest is missing" {
     touch "$OPENJARVIS_HOME/.state/extension-built"
-    rm -f "$OPENJARVIS_HOME/src/rust/crates/openjarvis-python/Cargo.toml"
+    rm -f "$OPENJARVIS_HOME/src/rust/crates/friday-python/Cargo.toml"
     run bash "$SCRIPT"
     [ "$status" -ne 0 ]
     [ ! -s "$UV_STUB_LOG" ]

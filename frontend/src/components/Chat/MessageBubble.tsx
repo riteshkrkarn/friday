@@ -153,7 +153,7 @@ export function MessageBubble({ message, isLive = false, previousReview, latest 
           style={{
             background: 'var(--user-block-bg)',
             color: 'var(--user-block-text)',
-            borderRadius: 2,
+            borderRadius: 'var(--friday-bubble)',
             whiteSpace: 'pre-wrap',
             wordBreak: 'break-word',
           }}

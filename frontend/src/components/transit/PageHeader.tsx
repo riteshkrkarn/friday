@@ -15,7 +15,8 @@ export function PageHeader({ title, meta, description, actions, className = '' }
   return (
     <header className={`tn-page-header ${className}`}>
       <div className="min-w-0 flex-1">
-        <h1 className="tn-page-title">{title}</h1>
+        <div className="tn-eyebrow"><i className="friday-route" aria-hidden="true" /> Friday</div>
+        <h1 className="tn-page-title">{title}<span className="tn-end" aria-hidden="true">.</span></h1>
         {meta != null && (
           <p className="tn-mono text-[13px] mt-1" style={{ color: 'var(--color-text-secondary)' }}>
             {meta}

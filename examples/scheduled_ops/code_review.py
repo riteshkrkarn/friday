@@ -7,7 +7,7 @@ Run manually::
 
 Or register as a scheduled task::
 
-    jarvis scheduler create "Weekly code review" --type cron --value "0 8 * * 1"
+    friday scheduler create "Weekly code review" --type cron --value "0 8 * * 1"
 """
 
 from __future__ import annotations
@@ -62,7 +62,7 @@ def main(repo_path: str, days: int, model: str | None, engine_key: str | None) -
     )
 
     try:
-        from openjarvis import Jarvis
+        from friday import Jarvis
 
         kwargs: dict[str, str | None] = {}
         if model:

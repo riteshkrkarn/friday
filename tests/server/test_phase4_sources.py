@@ -3,13 +3,13 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-from openjarvis.agents.native_openhands import NativeOpenHandsAgent
-from openjarvis.core.config import JarvisConfig
-from openjarvis.memory.store import Fact
-from openjarvis.server.app import create_app
-from openjarvis.tools.item_store import ItemStore
-from openjarvis.tools.item_tools import ItemStoreTool
-from openjarvis.tools.storage._stubs import RetrievalResult
+from friday.agents.native_openhands import NativeOpenHandsAgent
+from friday.core.config import JarvisConfig
+from friday.memory.store import Fact
+from friday.server.app import create_app
+from friday.tools.item_store import ItemStore
+from friday.tools.item_tools import ItemStoreTool
+from friday.tools.storage._stubs import RetrievalResult
 
 
 @pytest.mark.parametrize("stream", [False, True])

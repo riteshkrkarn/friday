@@ -7,7 +7,7 @@ Run manually::
 
 Or register as a scheduled task::
 
-    jarvis scheduler create "Run daily digest" --type cron --value "0 9 * * *"
+    friday scheduler create "Run daily digest" --type cron --value "0 9 * * *"
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ def main(topics: str, model: str | None, engine_key: str | None) -> None:
     )
 
     try:
-        from openjarvis import Jarvis
+        from friday import Jarvis
 
         kwargs: dict[str, str | None] = {}
         if model:

@@ -3,12 +3,12 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-from openjarvis.agents.native_openhands import NativeOpenHandsAgent
-from openjarvis.engine._base import EngineConnectionError
-from openjarvis.engine.multi import MultiEngine
-from openjarvis.memory.evaluate import evaluate
-from openjarvis.server.app import create_app
-from openjarvis.tools.item_tools import ItemStoreTool
+from friday.agents.native_openhands import NativeOpenHandsAgent
+from friday.engine._base import EngineConnectionError
+from friday.engine.multi import MultiEngine
+from friday.memory.evaluate import evaluate
+from friday.server.app import create_app
+from friday.tools.item_tools import ItemStoreTool
 from tests.memory.test_personal_capture import personal_app
 
 

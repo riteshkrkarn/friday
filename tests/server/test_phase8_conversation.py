@@ -5,8 +5,8 @@ from datetime import date
 import pytest
 from fastapi.testclient import TestClient
 
-from openjarvis.agents.specialists.routing import route
-from openjarvis.tools.item_store import ItemStore
+from friday.agents.specialists.routing import route
+from friday.tools.item_store import ItemStore
 from tests.server.test_phase6_reports import ask
 from tests.server.test_phase6_stores import friday
 

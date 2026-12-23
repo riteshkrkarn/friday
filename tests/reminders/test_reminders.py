@@ -9,7 +9,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from openjarvis.reminders.service import (
+from friday.reminders.service import (
     DEFAULT_REMINDER_EMAIL,
     WebNotificationStore,
     build_reminder_digest,
@@ -17,10 +17,10 @@ from openjarvis.reminders.service import (
     register_reminder_jobs,
     run_daily_reminders,
 )
-from openjarvis.scheduler.scheduler import TaskScheduler
-from openjarvis.scheduler.store import SchedulerStore
-from openjarvis.server import reminder_routes
-from openjarvis.tools.item_store import ItemStore
+from friday.scheduler.scheduler import TaskScheduler
+from friday.scheduler.store import SchedulerStore
+from friday.server import reminder_routes
+from friday.tools.item_store import ItemStore
 
 
 @pytest.fixture()
@@ -101,8 +101,8 @@ def test_deliver_reminder_order_and_fallbacks(stores):
 
 
 def test_real_channel_contract_and_failed_delivery_are_reported(stores, monkeypatch):
-    from openjarvis.channels.email_channel import EmailChannel
-    from openjarvis.channels.telegram import TelegramChannel
+    from friday.channels.email_channel import EmailChannel
+    from friday.channels.telegram import TelegramChannel
 
     item_store, web_store = stores
     item_store.add_item("Deadline", "task", due_date="2026-11-26")

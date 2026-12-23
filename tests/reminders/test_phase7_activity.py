@@ -3,11 +3,11 @@ from unittest.mock import Mock
 
 import pytest
 
-from openjarvis.learning.repetition import RepetitionStore
-from openjarvis.reminders.delivery import scheduled_activity
-from openjarvis.reminders.scheduler import DailyReminderScheduler
-from openjarvis.reminders.service import DeliveryReport
-from openjarvis.tools.item_store import ItemStore
+from friday.learning.repetition import RepetitionStore
+from friday.reminders.delivery import scheduled_activity
+from friday.reminders.scheduler import DailyReminderScheduler
+from friday.reminders.service import DeliveryReport
+from friday.tools.item_store import ItemStore
 
 
 def test_history_reports_real_channels_not_scheduler_claims(tmp_path):

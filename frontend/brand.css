@@ -1,0 +1,40 @@
+/* Friday's shared colors and route mark, for both the website and the workspace. */
+:root {
+  --friday-ink: #0b1826;
+  --friday-paper: #fafaf7;
+  --friday-sky: #87cfff;
+  --friday-mist: #e2f4ff;
+  --friday-orange: #ff5b13;
+  --friday-mint: #84e1bd;
+  --friday-bubble: 18px 18px 3px 18px;
+}
+
+.friday-route {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 50px;
+  height: 12px;
+  color: inherit;
+  background: linear-gradient(currentColor, currentColor) center / 100% 2px no-repeat;
+}
+.friday-route::before, .friday-route::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  border-radius: 100%;
+}
+.friday-route::before {
+  left: 0;
+  width: 8px;
+  height: 8px;
+  background: currentColor;
+  box-shadow: 20px 0 0 -1px var(--route-surface, var(--friday-paper)), 20px 0 0 1px currentColor;
+}
+.friday-route::after {
+  right: 0;
+  width: 10px;
+  height: 10px;
+  background: var(--friday-orange);
+}

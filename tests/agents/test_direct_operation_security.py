@@ -6,13 +6,13 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from openjarvis.agents.claude_code import ClaudeCodeAgent
-from openjarvis.agents.hybrid.baseline_cloud import BaselineCloudAgent
-from openjarvis.agents.hybrid.mini_swe_agent import MiniSWEAgent
-from openjarvis.agents.opencode import OpenCodeAgent
-from openjarvis.agents.openhands import OpenHandsAgent
-from openjarvis.core.events import EventBus, EventType
-from openjarvis.security.capabilities import CapabilityPolicy
+from friday.agents.claude_code import ClaudeCodeAgent
+from friday.agents.hybrid.baseline_cloud import BaselineCloudAgent
+from friday.agents.hybrid.mini_swe_agent import MiniSWEAgent
+from friday.agents.opencode import OpenCodeAgent
+from friday.agents.openhands import OpenHandsAgent
+from friday.core.events import EventBus, EventType
+from friday.security.capabilities import CapabilityPolicy
 
 
 class _RecordingLimiter:

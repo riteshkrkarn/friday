@@ -4,11 +4,11 @@ A personalized daily briefing that collects data from your connected services, s
 
 ## Quickstart (5 minutes)
 
-### 1. Install and set up OpenJarvis
+### 1. Install and set up Friday
 
 ```bash
-git clone https://github.com/open-jarvis/OpenJarvis.git
-cd OpenJarvis
+git clone https://github.com/riteshkrkarn/friday.git
+cd friday
 uv sync --extra dev
 ```
 
@@ -170,7 +170,7 @@ For example: `CARTESIA_MODEL=sonic-3.5 jarvis digest --fresh`.
 
 ### Persona
 
-The `persona` field loads a prompt file from `configs/openjarvis/prompts/personas/{name}.md`. The default `jarvis` persona delivers briefings with dry British wit, prioritizes urgent items, and interprets health data as trends rather than raw numbers.
+The `persona` field loads a prompt file from `configs/friday/prompts/personas/{name}.md`. The default `jarvis` persona delivers briefings with dry British wit, prioritizes urgent items, and interprets health data as trends rather than raw numbers.
 
 To create a custom persona, add a new `.md` file in the personas directory.
 
@@ -195,7 +195,7 @@ Add any RSS or Atom feed to `~/.openjarvis/connectors/news_rss.json`:
 The digest is also available via the FastAPI server:
 
 ```bash
-jarvis serve  # Start the server
+friday serve  # Start the server
 
 # GET  /api/digest           — Get today's digest text
 # GET  /api/digest/audio     — Stream the digest audio (MP3)

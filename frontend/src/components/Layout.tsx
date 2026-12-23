@@ -41,7 +41,7 @@ export function Layout() {
 
   const navigate = useNavigate();
   const location = useLocation();
-  const isChat = location.pathname === '/';
+  const isChat = location.pathname === '/chat';
   const conversationTitle = isChat
     ? conversations.find((c) => c.id === activeId)?.title
     : undefined;

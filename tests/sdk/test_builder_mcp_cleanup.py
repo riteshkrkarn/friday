@@ -16,18 +16,18 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from openjarvis.core.config import JarvisConfig
-from openjarvis.system.builder import SystemBuilder
+from friday.core.config import JarvisConfig
+from friday.system.builder import SystemBuilder
 
 
 @pytest.fixture
 def _mock_mcp_stack():
     """Patch MCPClient / transports / MCPToolProvider so no real I/O happens."""
     with (
-        patch("openjarvis.mcp.client.MCPClient") as MockClient,
-        patch("openjarvis.mcp.transport.StreamableHTTPTransport") as MockHttp,
-        patch("openjarvis.mcp.transport.StdioTransport") as MockStdio,
-        patch("openjarvis.tools.mcp_adapter.MCPToolProvider") as MockProvider,
+        patch("friday.mcp.client.MCPClient") as MockClient,
+        patch("friday.mcp.transport.StreamableHTTPTransport") as MockHttp,
+        patch("friday.mcp.transport.StdioTransport") as MockStdio,
+        patch("friday.tools.mcp_adapter.MCPToolProvider") as MockProvider,
     ):
         MockProvider.return_value.discover.return_value = []
         MockClient.return_value.initialize.return_value = None

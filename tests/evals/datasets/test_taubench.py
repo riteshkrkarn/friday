@@ -9,7 +9,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from openjarvis.evals.datasets import taubench
+from friday.evals.datasets import taubench
 
 
 def _mock_direct_url(monkeypatch, direct_url):

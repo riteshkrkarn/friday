@@ -13,20 +13,20 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from openjarvis.capture.hotkey_listener import DoubleTapDetector, HotkeyCaptureRunner
-from openjarvis.capture.quick_capture import (
+from friday.capture.hotkey_listener import DoubleTapDetector, HotkeyCaptureRunner
+from friday.capture.quick_capture import (
     capture_audio,
     capture_text,
     extract_item_fields,
     transcribe_audio,
 )
-from openjarvis.capture.telegram_fallback import (
+from friday.capture.telegram_fallback import (
     capture_message_key,
     handle_telegram_capture,
     register_telegram_capture_handler,
 )
-from openjarvis.server import item_routes
-from openjarvis.tools.item_store import ItemStore
+from friday.server import item_routes
+from friday.tools.item_store import ItemStore
 
 
 @pytest.fixture()
@@ -133,9 +133,9 @@ def test_capture_audio_saves_item_in_store(store):
 
 
 def test_voice_notification_failure_does_not_report_a_saved_capture_as_failed(store, monkeypatch):
-    monkeypatch.setattr("openjarvis.capture.hotkey_listener.record_until_silence", lambda: b"audio")
+    monkeypatch.setattr("friday.capture.hotkey_listener.record_until_silence", lambda: b"audio")
     monkeypatch.setattr(
-        "openjarvis.capture.hotkey_listener.capture_audio",
+        "friday.capture.hotkey_listener.capture_audio",
         lambda *args, **kwargs: capture_text("Save my task", store=store),
     )
     notified = MagicMock(side_effect=RuntimeError("notification failed"))
@@ -186,7 +186,7 @@ def test_telegram_capture_and_handler(store):
     assert "Usage:" in usage
 
     reply = handle_telegram_capture(
-        "/capture Submit OpenJarvis project due 2026-12-10",
+        "/capture Submit Friday project due 2026-12-10",
         store=store,
     )
     assert reply.startswith("Saved [project]:")
@@ -342,11 +342,11 @@ def test_concurrent_keyed_captures_reuse_first_saved_extraction(tmp_path):
 
 
 def test_telegram_capture_is_routed_by_connected_system(tmp_path, monkeypatch):
-    from openjarvis.channels._stubs import ChannelMessage
-    from openjarvis.channels.telegram import TelegramChannel
-    from openjarvis.core.config import JarvisConfig
-    from openjarvis.core.events import EventBus
-    from openjarvis.system import JarvisSystem
+    from friday.channels._stubs import ChannelMessage
+    from friday.channels.telegram import TelegramChannel
+    from friday.core.config import JarvisConfig
+    from friday.core.events import EventBus
+    from friday.system import JarvisSystem
 
     config = JarvisConfig()
     config.sessions.db_path = str(tmp_path / "sessions.db")
@@ -355,7 +355,7 @@ def test_telegram_capture_is_routed_by_connected_system(tmp_path, monkeypatch):
     system.ask = MagicMock()
     handler = MagicMock(return_value="Saved [task]: Submit demo")
     monkeypatch.setattr(
-        "openjarvis.capture.telegram_fallback.handle_telegram_capture", handler
+        "friday.capture.telegram_fallback.handle_telegram_capture", handler
     )
     channel = TelegramChannel(bot_token="test")
     channel.send = MagicMock(return_value=True)
@@ -378,11 +378,11 @@ def test_telegram_capture_is_routed_by_connected_system(tmp_path, monkeypatch):
 
 
 def test_connected_telegram_capture_reuses_redelivered_message(tmp_path, monkeypatch):
-    from openjarvis.channels._stubs import ChannelMessage
-    from openjarvis.channels.telegram import TelegramChannel
-    from openjarvis.core.config import JarvisConfig
-    from openjarvis.core.events import EventBus
-    from openjarvis.system import JarvisSystem
+    from friday.channels._stubs import ChannelMessage
+    from friday.channels.telegram import TelegramChannel
+    from friday.core.config import JarvisConfig
+    from friday.core.events import EventBus
+    from friday.system import JarvisSystem
 
     monkeypatch.setenv("OPENJARVIS_HOME", str(tmp_path / "home"))
     config = JarvisConfig()

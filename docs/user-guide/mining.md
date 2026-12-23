@@ -1,6 +1,6 @@
 # Pearl Mining
 
-OpenJarvis can mine the Pearl Proof-of-Useful-Work chain through local LLM
+Friday can mine the Pearl Proof-of-Useful-Work chain through local LLM
 inference. The primary v1 path supports NVIDIA H100/H200 hosts running vLLM
 with Pearl's Docker miner. The consolidated Pearl integration also includes
 experimental Apple Silicon and CPU providers through the same `MiningProvider`
@@ -39,7 +39,7 @@ uv run jarvis mine status
 
 `mine init` writes a `[mining]` config section and resolves the Pearl Docker
 image. If Pearl has not published a suitable image for the pinned ref,
-OpenJarvis falls back to building from the pinned Pearl source checkout. First
+Friday falls back to building from the pinned Pearl source checkout. First
 builds can take 30-60 minutes.
 
 On a shared NVIDIA host, restrict the miner to idle GPUs:
@@ -75,7 +75,7 @@ Run:
 jarvis mine models
 ```
 
-OpenJarvis only lists Pearl-compatible models published by the Pearl Research
+Friday only lists Pearl-compatible models published by the Pearl Research
 Labs Hugging Face org. Raw Hugging Face base models such as
 `meta-llama/Llama-3.3-70B-Instruct` or `google/gemma-4-31B-it` are not mineable
 by themselves; they need corresponding `pearl-ai/*-pearl` variants.
@@ -90,7 +90,7 @@ pearl-ai/Llama-3.1-8B-Instruct-pearl
 
 `pearl-ai/Llama-3.3-70B-Instruct-pearl` is the default validated model.
 Additional public `pearl-ai/*` artifacts may remain marked `planned` until they
-pass the OpenJarvis H100/H200 validation run.
+pass the Friday H100/H200 validation run.
 
 When validating a Pearl org model on a mining host, run:
 
@@ -111,16 +111,16 @@ models.
 
 ## v1 Scope
 
-v1 is solo mining only. OpenJarvis does not take fees, custody funds, generate
+v1 is solo mining only. Friday does not take fees, custody funds, generate
 wallet keys, run pools, or operate `pearld`. Users provide their own Pearl node
 and payout address.
 
 Unsupported in this PR:
 
-- Pool mining and the future 20% OpenJarvis fee model
+- Pool mining and the future 20% Friday fee model
 - AMD GPU mining and non-Pearl backends
 - RTX 4090 or other non-Hopper NVIDIA GPUs
-- Wallet generation or transaction signing inside OpenJarvis
+- Wallet generation or transaction signing inside Friday
 
 ## Troubleshooting
 

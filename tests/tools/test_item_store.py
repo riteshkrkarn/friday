@@ -9,10 +9,9 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from openjarvis.core.registry import ToolRegistry
-from openjarvis.server import item_routes
-from openjarvis.tools.item_store import ItemStore
-from openjarvis.tools.item_tools import ItemStoreTool
+from friday.server import item_routes
+from friday.tools.item_store import ItemStore
+from friday.tools.item_tools import ItemStoreTool
 
 
 @pytest.fixture()
@@ -29,7 +28,7 @@ def store(tmp_path):
 
 def test_existing_store_updates_after_module_reload(store):
     import importlib
-    import openjarvis.tools.item_store as item_store_module
+    import friday.tools.item_store as item_store_module
 
     item = store.add_item("Existing task", "task")
     importlib.reload(item_store_module)
@@ -74,7 +73,7 @@ def test_achievement_and_completed_project_flag_needs_update(store):
     ach = store.add_item("Won 1st Place at Hack", "achievement")
     assert ach.needs_update is True
 
-    proj = store.add_item("OpenJarvis Fork", "project", status="in_progress")
+    proj = store.add_item("Friday Fork", "project", status="in_progress")
     assert proj.needs_update is False
 
     proj_done = store.update_item(proj.id, status="done")

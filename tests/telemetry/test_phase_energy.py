@@ -8,11 +8,11 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from openjarvis.core.events import EventBus, EventType
-from openjarvis.core.types import Message, Role, TelemetryRecord
-from openjarvis.telemetry.aggregator import TelemetryAggregator
-from openjarvis.telemetry.instrumented_engine import InstrumentedEngine
-from openjarvis.telemetry.store import TelemetryStore
+from friday.core.events import EventBus, EventType
+from friday.core.types import Message, Role, TelemetryRecord
+from friday.telemetry.aggregator import TelemetryAggregator
+from friday.telemetry.instrumented_engine import InstrumentedEngine
+from friday.telemetry.store import TelemetryStore
 
 # ---------------------------------------------------------------------------
 # Helpers

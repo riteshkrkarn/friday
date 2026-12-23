@@ -1,4 +1,4 @@
-"""Tests for ``jarvis model convert`` command."""
+"""Tests for ``friday model convert`` command."""
 
 from __future__ import annotations
 
@@ -13,9 +13,9 @@ from unittest.mock import MagicMock
 import pytest
 from click.testing import CliRunner
 
-from openjarvis.cli.model import model
+from friday.cli.model import model
 
-model_module = importlib.import_module("openjarvis.cli.model")
+model_module = importlib.import_module("friday.cli.model")
 
 
 class TestModelConvert:
@@ -591,7 +591,7 @@ class TestModelConvert:
         assert (output_dir / "Modelfile").read_text(encoding="utf-8") == (
             "FROM ./some--repo.f16.gguf\n"
         )
-        assert "jarvis chat --engine ollama --model repo" in result.output
+        assert "friday chat --engine ollama --model repo" in result.output
 
     @pytest.mark.parametrize("engine", ["vllm", "sglang"])
     def test_direct_hf_engines_are_noop(

@@ -6,7 +6,7 @@ from datetime import date, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from openjarvis.tools.item_store import ItemStore
+from friday.tools.item_store import ItemStore
 from tests.memory.test_personal_capture import personal_app
 from tests.server.test_phase6_reports import ask
 from tests.server.test_phase6_stores import friday

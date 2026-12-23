@@ -10,10 +10,10 @@ import httpx
 import pytest
 import respx
 
-from openjarvis.core.registry import EngineRegistry
-from openjarvis.core.types import Message, Role
-from openjarvis.engine._base import EngineConnectionError
-from openjarvis.engine.openai_compat_engines import LemonadeEngine
+from friday.core.registry import EngineRegistry
+from friday.core.types import Message, Role
+from friday.engine._base import EngineConnectionError
+from friday.engine.openai_compat_engines import LemonadeEngine
 
 
 @pytest.fixture()

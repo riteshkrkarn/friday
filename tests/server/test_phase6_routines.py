@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 
-from openjarvis.learning.repetition import track_chat_request
+from friday.learning.repetition import track_chat_request
 from tests.server.test_phase6_reports import ask
 from tests.server.test_phase6_stores import friday
 

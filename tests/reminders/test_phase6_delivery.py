@@ -5,11 +5,11 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from openjarvis.reminders import service
-from openjarvis.reminders.delivery import DeliveryConflict, deliver_once
-from openjarvis.reminders.scheduler import DailyReminderScheduler
-from openjarvis.server.reminder_routes import router
-from openjarvis.tools.item_store import ItemStore
+from friday.reminders import service
+from friday.reminders.delivery import DeliveryConflict, deliver_once
+from friday.reminders.scheduler import DailyReminderScheduler
+from friday.server.reminder_routes import router
+from friday.tools.item_store import ItemStore
 
 
 def test_delivery_failure_does_not_hide_completed_channels_or_send_on_retry(

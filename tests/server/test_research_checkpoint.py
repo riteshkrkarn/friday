@@ -7,13 +7,13 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-from openjarvis.agents.native_openhands import NativeOpenHandsAgent
-from openjarvis.core.config import JarvisConfig
-from openjarvis.core.types import ToolResult
-from openjarvis.server.app import create_app
-from openjarvis.tools.item_store import ItemStore
-from openjarvis.tools.item_tools import ItemStoreTool
-from openjarvis.tools.web_search import WebSearchTool
+from friday.agents.native_openhands import NativeOpenHandsAgent
+from friday.core.config import JarvisConfig
+from friday.core.types import ToolResult
+from friday.server.app import create_app
+from friday.tools.item_store import ItemStore
+from friday.tools.item_tools import ItemStoreTool
+from friday.tools.web_search import WebSearchTool
 
 
 def _app(path, engine, timeout):
@@ -49,7 +49,9 @@ def test_interrupted_research_reuses_only_same_request_after_restart(tmp_path, m
     request = {"model": "test-model", "stream": True, "request_id": "synthetic-research",
                "messages": [{"role": "user", "content": "Summarize https://example.com/event"}]}
     try:
-        with TestClient(_app(path, engine, 0.2)) as client:
+        # Allow the checkpoint to be written on a cold Windows filesystem.
+        # The mock model remains blocked until after the timeout is observed.
+        with TestClient(_app(path, engine, 1.0)) as client:
             first = client.post("/v1/chat/completions", json=request)
             assert '"reason":"timeout"' in first.text
             assert "Synthetic finding about a conference." in first.text
@@ -275,7 +277,7 @@ def test_retry_across_midnight_respects_relative_dates(tmp_path, monkeypatch, qu
         def now(cls, tz=None):
             return datetime(2026, 1, day[0], 12, tzinfo=timezone.utc).astimezone(tz)
 
-    monkeypatch.setattr("openjarvis.server.routes.datetime", FrozenDatetime)
+    monkeypatch.setattr("friday.server.routes.datetime", FrozenDatetime)
     monkeypatch.setattr(WebSearchTool, "execute", lambda self, **kwargs:
                         ToolResult(tool_name="web_search", content="Previous-day finding"))
     first = MagicMock()
@@ -319,8 +321,8 @@ def test_sensitive_search_arguments_are_not_stored_for_replay(tmp_path, monkeypa
 
 
 def test_cache_only_replay_never_starts_a_missing_web_request(tmp_path, monkeypatch):
-    from openjarvis.core.types import ToolCall
-    from openjarvis.tools._stubs import ToolExecutor
+    from friday.core.types import ToolCall
+    from friday.tools._stubs import ToolExecutor
 
     search = MagicMock(return_value=ToolResult(tool_name="web_search", content="unexpected"))
     monkeypatch.setattr(WebSearchTool, "execute", search)

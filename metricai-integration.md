@@ -5,11 +5,11 @@ Friday records one event per AI provider attempt. An agent run that tries NVIDIA
 ## Enable a Friday workspace
 
 1. Create a dedicated MetricAI project. Turn off [prompt and output storage](https://metricai.live/docs/settings/data-privacy). Supply its key as `METRICAI_API_KEY` in the server or CLI environment. Keep the secret out of the repository and the frontend.
-2. In the active [config](configs/openjarvis/config.toml), change the existing `[metricai]` setting to `enabled = true`. Export defaults to off, even if a key exists. Friday's analytics and local telemetry preferences remain separate.
+2. In the active [config](configs/friday/config.toml), change the existing `[metricai]` setting to `enabled = true`. Export defaults to off, even if a key exists. Friday's analytics and local telemetry preferences remain separate.
 3. From the project root, start Friday with the optional SDK. Keep any other extras your deployment uses.
 
 ```powershell
-$env:OPENJARVIS_CONFIG = Join-Path (Get-Location) 'configs\openjarvis\config.toml'
+$env:OPENJARVIS_CONFIG = Join-Path (Get-Location) 'configs\friday\config.toml'
 uv run --extra server --extra inference-cloud --extra metricai friday serve
 ```
 
@@ -23,9 +23,9 @@ uv run --extra server --extra inference-cloud --extra metricai friday serve
 
 ## How counting works
 
-- [Provider adapters](src/openjarvis/core/ai_metering.py) capture model calls, first-token timing, outcomes, and reported usage. Streaming updates replace earlier snapshots. Missing fields remain unknown. No data is inferred from generated text. The [manual SDK](https://metricai.live/docs/guides/manual-tracking) sends usage metadata only. Prompts, responses, tool arguments, URLs and raw provider errors stay out of these events.
+- [Provider adapters](src/friday/core/ai_metering.py) capture model calls, first-token timing, outcomes, and reported usage. Streaming updates replace earlier snapshots. Missing fields remain unknown. No data is inferred from generated text. The [manual SDK](https://metricai.live/docs/guides/manual-tracking) sends usage metadata only. Prompts, responses, tool arguments, URLs and raw provider errors stay out of these events.
 - [Sessions](https://metricai.live/docs/guides/sessions) group model calls in one execution. Agent, tool, step and parent tags identify the caller. The local installation has an opaque identity per database and project key. No session is exported for an execution with zero AI calls.
-- Each provider retry or fallback gets a new event ID. The HTTP hooks on supported provider clients only observe explicitly scoped model calls. Friday's [SQLite outbox](src/openjarvis/telemetry/metricai_export.py) reuses the [same idempotency key](https://metricai.live/docs/platform/idempotency) for every delivery attempt, including after restart. SDK provider instrumentation, buffering and SDK delivery retries are disabled. Avoid a second proxy or automatic tracker for the same clients.
+- Each provider retry or fallback gets a new event ID. The HTTP hooks on supported provider clients only observe explicitly scoped model calls. Friday's [SQLite outbox](src/friday/telemetry/metricai_export.py) reuses the [same idempotency key](https://metricai.live/docs/platform/idempotency) for every delivery attempt, including after restart. SDK provider instrumentation, buffering and SDK delivery retries are disabled. Avoid a second proxy or automatic tracker for the same clients.
 - The outbox defaults to `metricai.db` under the Friday configuration directory. Set `db_path` under `[metricai]` to change it. A worker retries missing acknowledgements with backoff, drains briefly on shutdown, and resumes when the same key and database are available. Drain the queue before rotating keys. Old events never move to a different credential. The queue holds 10,000 pending events per key and keeps 200 recent delivered events. Storage failures or a full queue can drop events. Check the dashboard counters. Inference continues during a MetricAI outage.
 - Turn the setting off and restart to stop recording and sending. Pending data stays in SQLite. To resume delivery, enable the same configuration again.
 
@@ -34,10 +34,10 @@ uv run --extra server --extra inference-cloud --extra metricai friday serve
 
 | Boundary | What to capture |
 | --- | --- |
-| [Agents](src/openjarvis/agents/native_openhands.py), [specialists](src/openjarvis/agents/specialists/coordinator.py) and [tools](src/openjarvis/tools/_stubs.py) | Label AI calls by role and purpose, such as planning, [research](src/openjarvis/server/research_router.py) or verification. Local steps and cached results generate no usage events. |
-| [NIM](src/openjarvis/engine/nim.py), [cloud](src/openjarvis/engine/cloud.py) and [fallbacks](src/openjarvis/engine/multi.py) | Cover `generate`, `stream` and `stream_full`. Preserve provider-reported tokens before estimation, including usage-only final chunks. Record model, first-token latency and provider outcome once per attempt. Missing usage stays unknown. |
-| [Embeddings](src/openjarvis/memory/search.py), [voice](src/openjarvis/speech) and [AI search](src/openjarvis/tools/web_search.py) | Report tokens, audio seconds, characters or credits only for actual AI service calls, such as OpenAI embeddings, Deepgram transcription or Tavily search. |
-| [Direct model clients](src/openjarvis/agents/hybrid), CLI, SDK and background jobs | Check for AI calls that bypass the main engine. Require each new AI client to use the same metering path. |
+| [Agents](src/friday/agents/native_openhands.py), [specialists](src/friday/agents/specialists/coordinator.py) and [tools](src/friday/tools/_stubs.py) | Label AI calls by role and purpose, such as planning, [research](src/friday/server/research_router.py) or verification. Local steps and cached results generate no usage events. |
+| [NIM](src/friday/engine/nim.py), [cloud](src/friday/engine/cloud.py) and [fallbacks](src/friday/engine/multi.py) | Cover `generate`, `stream` and `stream_full`. Preserve provider-reported tokens before estimation, including usage-only final chunks. Record model, first-token latency and provider outcome once per attempt. Missing usage stays unknown. |
+| [Embeddings](src/friday/memory/search.py), [voice](src/friday/speech) and [AI search](src/friday/tools/web_search.py) | Report tokens, audio seconds, characters or credits only for actual AI service calls, such as OpenAI embeddings, Deepgram transcription or Tavily search. |
+| [Direct model clients](src/friday/agents/hybrid), CLI, SDK and background jobs | Check for AI calls that bypass the main engine. Require each new AI client to use the same metering path. |
 
 </details>
 

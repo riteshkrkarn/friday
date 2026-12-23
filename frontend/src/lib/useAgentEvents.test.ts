@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { buildWsProtocols, buildWsUrl } from './useAgentEvents';
 
-const SETTINGS_KEY = 'openjarvis-settings';
+const SETTINGS_KEY = 'friday-settings';
 
 class MemoryStorage {
   private store = new Map<string, string>();

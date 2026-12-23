@@ -1,11 +1,11 @@
 from datetime import date
 
-from openjarvis.reminders.service import build_reminder_digest
-from openjarvis.reports.morning_brief import (
+from friday.reminders.service import build_reminder_digest
+from friday.reports.morning_brief import (
     BriefPreferencesStore,
     generate_morning_brief,
 )
-from openjarvis.tools.item_store import ItemStore
+from friday.tools.item_store import ItemStore
 
 
 def test_done_history_never_displaces_active_deadlines(tmp_path):

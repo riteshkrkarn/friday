@@ -2,9 +2,9 @@ from datetime import datetime, timezone
 
 import pytest
 
-from openjarvis.memory.personal import PersonalMemory
-from openjarvis.memory.summaries import summary
-from openjarvis.memory.timeline import correct
+from friday.memory.personal import PersonalMemory
+from friday.memory.summaries import summary
+from friday.memory.timeline import correct
 
 
 def test_rollups_only_rebuild_affected_windows(tmp_path):

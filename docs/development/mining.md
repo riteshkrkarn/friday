@@ -1,12 +1,12 @@
 # Adding a Mining Provider
 
-The `openjarvis.mining` subsystem follows the same registry pattern as engines,
+The `friday.mining` subsystem follows the same registry pattern as engines,
 agents, tools, memory, and channels. New mining paths should be provider
 modules, not special cases in the CLI or engine layer.
 
 ## Provider Contract
 
-Every provider implements `openjarvis.mining.MiningProvider`:
+Every provider implements `friday.mining.MiningProvider`:
 
 - `detect(hw, engine_id, model)` is pure capability detection. It must not
   start subprocesses, hit the network, or mutate state.
@@ -21,7 +21,7 @@ Register providers through `MinerRegistry` and expose idempotent
 `ensure_registered()`:
 
 ```python
-from openjarvis.core.registry import MinerRegistry
+from friday.core.registry import MinerRegistry
 
 
 def ensure_registered() -> None:

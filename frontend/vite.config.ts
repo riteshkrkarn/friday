@@ -1,6 +1,6 @@
 // Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 import path from 'path';
-import { defineConfig } from 'vite';
+import { defineConfig, type Connect } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
@@ -10,9 +10,17 @@ import { VitePWA } from 'vite-plugin-pwa';
 // than failing the build, so the package/app stays publishable without it.
 // jarvis gui sets the proxy target without exposing an absolute API URL to the
 // browser, so requests stay on Vite's origin even on a custom frontend port.
-const apiTarget = process.env.OPENJARVIS_VITE_PROXY_TARGET
+const apiTarget = process.env.FRIDAY_VITE_PROXY_TARGET
+  || process.env.OPENJARVIS_VITE_PROXY_TARGET
   || process.env.VITE_API_URL
   || 'http://localhost:8005';
+
+// Keep the landing page out of the app's SPA fallback and its service worker.
+const homePath = /^\/(?:landing\/?)?(?=\?|$)/;
+const serveHome: Connect.NextHandleFunction = (req, _res, next) => {
+  if (req.url) req.url = req.url.replace(homePath, '/landing/index.html');
+  next();
+};
 
 export default defineConfig({
   resolve: {
@@ -21,6 +29,25 @@ export default defineConfig({
     },
   },
   plugins: [
+    {
+      name: 'friday-home',
+      configureServer(server) {
+        server.middlewares.use(serveHome);
+      },
+      configurePreviewServer(server) {
+        server.middlewares.use(serveHome);
+      },
+      transformIndexHtml: {
+        order: 'pre',
+        handler(html, ctx) {
+          // In development the browser resolves relative URLs against /.
+          // Production builds already emit absolute URLs for these assets.
+          if (ctx.server && ctx.path === '/landing/index.html') {
+            return html.replaceAll('="./', '="/landing/');
+          }
+        },
+      },
+    },
     react(),
     tailwindcss(),
     VitePWA({
@@ -28,9 +55,10 @@ export default defineConfig({
       manifest: {
         name: 'Friday',
         short_name: 'Friday',
-        description: 'Personal AI assistant built on OpenJarvis',
-        theme_color: '#141414',
-        background_color: '#141414',
+        description: 'Friday, your personal AI assistant',
+        start_url: '/chat',
+        theme_color: '#0b1826',
+        background_color: '#0b1826',
         display: 'standalone',
         icons: [
           { src: 'favicon.svg', sizes: 'any', type: 'image/svg+xml' },
@@ -40,16 +68,20 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
-        navigateFallbackDenylist: [/^\/v1\//, /^\/health/, /^\/dashboard/, /^\/api\//],
+        directoryIndex: null,
+        navigateFallbackDenylist: [homePath, /^\/v1\//, /^\/health/, /^\/dashboard/, /^\/api\//],
       },
     }),
   ],
   build: {
-    outDir: '../src/openjarvis/server/static',
+    outDir: '../src/friday/server/static',
     emptyOutDir: true,
+    // The server's content policy permits same-origin images, including small SVGs.
+    assetsInlineLimit: file => file.endsWith('.svg') ? false : undefined,
     // Preserve the Vite 6 browser baseline for existing desktop webviews.
     target: ['es2020', 'edge88', 'firefox78', 'chrome87', 'safari14'],
     rolldownOptions: {
+      input: ['index.html', 'landing/index.html'],
       output: {
         codeSplitting: {
           groups: [

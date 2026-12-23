@@ -1,4 +1,5 @@
 // Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
+import { storageKey } from '../lib/storage-key';
 import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode, type RefObject } from 'react';
 import { Check, Sun, Moon, Monitor, Download, Upload, Trash2 } from 'lucide-react';
 import { useAppStore, type ThemeMode } from '../lib/store';
@@ -24,7 +25,7 @@ import { PersonalMemoryPanel } from './PersonalMemoryPanel';
 import { LineMap, PageHeader, SectionHeading, Station, StatusText } from '../components/transit';
 import { lineColor, type Line, type StationState } from '../lib/transit-lines';
 
-const CLOUD_KEY_STATUS_CHANGED = 'openjarvis-cloud-key-status-changed';
+const CLOUD_KEY_STATUS_CHANGED = 'friday-cloud-key-status-changed';
 
 /** Control widths: full width in the single-column layout, fixed beside the label from md up. */
 const FIELD = 'tn-input md:w-64';
@@ -302,7 +303,7 @@ function Segmented<T extends string>({
       role="group"
       aria-label={label}
       className="inline-flex w-full md:w-auto"
-      style={{ border: '2px solid var(--color-input-border)', borderRadius: 2 }}
+        style={{ border: '1px solid var(--color-input-border)', borderRadius: 12, overflow: 'hidden' }}
     >
       {options.map((opt, i) => {
         const active = value === opt.value;
@@ -511,7 +512,7 @@ export function SettingsPage() {
   };
 
   const handleExport = () => {
-    const data = localStorage.getItem('openjarvis-conversations') || '{}';
+    const data = localStorage.getItem(storageKey('conversations')) || '{}';
     const blob = new Blob([data], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -533,7 +534,7 @@ export function SettingsPage() {
         try {
           const data = JSON.parse(ev.target?.result as string);
           if (data.version === 1) {
-            localStorage.setItem('openjarvis-conversations', JSON.stringify(data));
+            localStorage.setItem(storageKey('conversations'), JSON.stringify(data));
             useAppStore.getState().loadConversations();
             showSaved();
           }
@@ -551,7 +552,7 @@ export function SettingsPage() {
       setTimeout(() => setConfirmClear(false), 3000);
       return;
     }
-    localStorage.removeItem('openjarvis-conversations');
+    localStorage.removeItem(storageKey('conversations'));
     useAppStore.getState().loadConversations();
     setConfirmClear(false);
     showSaved();
@@ -642,7 +643,7 @@ export function SettingsPage() {
               aria-label="API URL"
               value={settings.apiUrl}
               onChange={(e) => { updateSettings({ apiUrl: e.target.value }); showSaved(); }}
-              placeholder="http://localhost:8000"
+              placeholder="http://localhost:8005"
               className={`${FIELD} tn-mono`}
             />
           </SettingRow>
@@ -652,7 +653,7 @@ export function SettingsPage() {
               aria-label="API key"
               value={settings.apiKey}
               onChange={(e) => { updateSettings({ apiKey: e.target.value }); showSaved(); }}
-              placeholder="OPENJARVIS_API_KEY"
+              placeholder="FRIDAY_API_KEY"
               autoComplete="off"
               className={`${FIELD} tn-mono`}
             />
@@ -822,7 +823,7 @@ export function SettingsPage() {
           {!speechBackendAvailable && speechBackendAvailable !== null && (
             <p className="text-[13px] py-3" style={{ color: 'var(--color-text-secondary)' }}>
               Set up a speech backend to use voice input.
-              See the <a href="https://open-jarvis.github.io/OpenJarvis/user-guide/tools/" target="_blank" rel="noopener noreferrer" className="underline" style={linkStyle}>documentation</a> for details.
+                See the <a href="https://github.com/riteshkrkarn/friday#choosing-tools-in-chat" target="_blank" rel="noopener noreferrer" className="underline" style={linkStyle}>documentation</a> for details.
             </p>
           )}
         </Section>
@@ -859,16 +860,16 @@ export function SettingsPage() {
         <Section title="About" id="settings-about">
           <div className="py-4 text-[14px]" style={{ color: 'var(--color-text-secondary)' }}>
             <p className="mb-1">
-              <span className="font-bold" style={{ color: 'var(--color-text)' }}>Friday</span>, built on OpenJarvis: programming abstractions for on-device AI.
+              <span className="font-bold" style={{ color: 'var(--color-text)' }}>Friday</span> is your personal AI assistant for tasks, plans, email, and notes.
             </p>
             <p className="text-[13px]" style={{ color: 'var(--color-text-tertiary)' }}>
-              Part of Intelligence Per Watt, a research initiative at Stanford SAIL.
+              Open source under the Apache 2.0 license.
             </p>
             <div className="flex gap-5 mt-3 text-[13px]">
-              <a href="https://openjarvis.stanford.edu/" target="_blank" rel="noopener noreferrer" className="underline" style={linkStyle}>
+              <a href="https://github.com/riteshkrkarn/friday" target="_blank" rel="noopener noreferrer" className="underline" style={linkStyle}>
                 Project site
               </a>
-              <a href="https://open-jarvis.github.io/OpenJarvis/" target="_blank" rel="noopener noreferrer" className="underline" style={linkStyle}>
+              <a href="https://github.com/riteshkrkarn/friday#quick-start" target="_blank" rel="noopener noreferrer" className="underline" style={linkStyle}>
                 Documentation
               </a>
             </div>

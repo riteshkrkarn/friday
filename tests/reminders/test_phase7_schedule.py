@@ -3,8 +3,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from openjarvis.learning.repetition import RepetitionStore, track_chat_request
-from openjarvis.reminders.scheduler import DailyReminderScheduler
+from friday.learning.repetition import RepetitionStore, track_chat_request
+from friday.reminders.scheduler import DailyReminderScheduler
 
 
 def proposed(path):
@@ -61,7 +61,7 @@ def test_old_mismatched_schedule_is_inert(tmp_path):
 
 
 def test_pause_quiet_hours_and_last_second_rejection(tmp_path, monkeypatch):
-    from openjarvis.learning.assistance import update_preferences
+    from friday.learning.assistance import update_preferences
 
     path = str(tmp_path / "data.db")
     rule = proposed(path)

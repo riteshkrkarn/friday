@@ -58,7 +58,7 @@ The default backend using SQLite's built-in FTS5 full-text search extension. Zer
 - **Dependencies:** None (built into Python)
 
 ```python
-from openjarvis.core.registry import MemoryRegistry
+from friday.core.registry import MemoryRegistry
 
 backend = MemoryRegistry.create("sqlite", db_path="./memory.db")
 doc_id = backend.store("Hello world", source="test.txt")
@@ -156,8 +156,8 @@ Combines a sparse retriever and a dense retriever using Reciprocal Rank Fusion (
 - **Dependencies:** Depends on sub-backends
 
 ```python
-from openjarvis.tools.storage.bm25 import BM25Memory
-from openjarvis.tools.storage.faiss_backend import FAISSMemory
+from friday.tools.storage.bm25 import BM25Memory
+from friday.tools.storage.faiss_backend import FAISSMemory
 
 sparse = BM25Memory()
 dense = FAISSMemory()
@@ -173,7 +173,7 @@ backend = MemoryRegistry.create(
 ```
 
 !!! note "Backward compatibility"
-    The old `from openjarvis.memory.bm25 import BM25Memory` still works via backward-compatibility shims, but new code should use the canonical `openjarvis.tools.storage.*` imports.
+    The old `from friday.memory.bm25 import BM25Memory` still works via backward-compatibility shims, but new code should use the canonical `friday.tools.storage.*` imports.
 
 | Parameter       | Default | Description                              |
 |-----------------|---------|------------------------------------------|
@@ -272,8 +272,8 @@ files use their dedicated readers instead of this check.
 
 ```python
 from pathlib import Path
-from openjarvis.tools.storage.chunking import ChunkConfig
-from openjarvis.tools.storage.ingest import ingest_path
+from friday.tools.storage.chunking import ChunkConfig
+from friday.tools.storage.ingest import ingest_path
 
 # Default chunking
 chunks = ingest_path(Path("./docs/"))
@@ -313,7 +313,7 @@ When memory context injection is enabled (the default), queries are automaticall
 The following context was retrieved from the knowledge base.
 Use it to inform your response, citing sources where applicable:
 
-[Source: docs/intro.md] OpenJarvis is a modular AI framework...
+[Source: docs/intro.md] Friday is a modular AI framework...
 
 [Source: docs/config.md] Configuration is stored in TOML format...
 ```
@@ -323,7 +323,7 @@ Use it to inform your response, citing sources where applicable:
 === "CLI"
 
     ```bash
-    jarvis ask --no-context "Tell me about Python"
+    friday ask --no-context "Tell me about Python"
     ```
 
 === "Python SDK"
@@ -338,27 +338,27 @@ Use it to inform your response, citing sources where applicable:
 
 ```bash
 # Index a directory
-jarvis memory index ./docs/
+friday memory index ./docs/
 
 # Index with custom chunking
-jarvis memory index ./notes/ --chunk-size 256 --chunk-overlap 32
+friday memory index ./notes/ --chunk-size 256 --chunk-overlap 32
 
 # Search the memory store
-jarvis memory search "machine learning"
+friday memory search "machine learning"
 
 # Search with more results
-jarvis memory search -k 10 "neural networks"
+friday memory search -k 10 "neural networks"
 
 # Show memory statistics
-jarvis memory stats
+friday memory stats
 ```
 
 ## SDK Usage
 
 ```python
-from openjarvis import Jarvis
+from friday import Friday
 
-j = Jarvis()
+j = Friday()
 
 # Index documents
 result = j.memory.index("./docs/", chunk_size=512, chunk_overlap=64)

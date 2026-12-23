@@ -2,7 +2,7 @@
 
 ``openjarvis_rust`` is the native PyO3 extension. It is NOT published to PyPI,
 so it must not appear in the published ``desktop`` extra — listing it there
-breaks ``pip install openjarvis[desktop]`` at install time. It lives in the uv
+breaks ``pip install friday-assistant[desktop]`` at install time. It lives in the uv
 ``desktop-native`` dependency group instead (excluded from wheel metadata),
 which the desktop app installs from source via
 ``uv sync --group desktop-native``.
@@ -25,7 +25,7 @@ PYPROJECT = ROOT / "pyproject.toml"
 DESKTOP_LIB_RS = ROOT / "frontend" / "src-tauri" / "src" / "lib.rs"
 WINDOWS_INSTALL_PS1 = ROOT / "deploy" / "windows" / "install.ps1"
 QUICKSTART_SH = ROOT / "scripts" / "quickstart.sh"
-CLAUDE_RUNNER = ROOT / "src" / "openjarvis" / "agents" / "claude_code_runner"
+CLAUDE_RUNNER = ROOT / "src" / "friday" / "agents" / "claude_code_runner"
 
 
 def _pyproject() -> dict:
@@ -36,7 +36,7 @@ def test_openjarvis_rust_not_in_published_desktop_extra() -> None:
     desktop = _pyproject()["project"]["optional-dependencies"]["desktop"]
     assert not any("openjarvis-rust" in dep for dep in desktop), (
         "openjarvis-rust must not be in the published `desktop` extra — it is "
-        "not on PyPI, so it breaks `pip install openjarvis[desktop]`."
+        "not on PyPI, so it breaks `pip install friday-assistant[desktop]`."
     )
 
 
@@ -62,7 +62,7 @@ def test_openjarvis_rust_lives_in_uv_dependency_group() -> None:
 
 def test_openjarvis_rust_has_local_uv_path_source() -> None:
     src = _pyproject()["tool"]["uv"]["sources"]["openjarvis-rust"]
-    assert src["path"] == "rust/crates/openjarvis-python"
+    assert src["path"] == "rust/crates/friday-python"
 
 
 def test_desktop_app_syncs_the_native_group() -> None:
@@ -96,7 +96,7 @@ def test_windows_installer_failure_does_not_exit_interactive_host() -> None:
 
 
 def test_quickstart_installs_web_search_dependencies() -> None:
-    quickstart = QUICKSTART_SH.read_text()
+    quickstart = QUICKSTART_SH.read_text(encoding="utf-8")
     assert "--extra tools-search" in quickstart
     assert "already running on port 8000" in quickstart
 
@@ -104,7 +104,7 @@ def test_quickstart_installs_web_search_dependencies() -> None:
 def test_claude_runner_wheel_maps_only_runtime_files() -> None:
     wheel = _pyproject()["tool"]["hatch"]["build"]["targets"]["wheel"]
     force_include = wheel["force-include"]
-    source = "src/openjarvis/agents/claude_code_runner"
+    source = "src/friday/agents/claude_code_runner"
 
     assert source not in force_include
     for filename in ("index.mjs", "package.json"):
@@ -123,8 +123,9 @@ def test_sdist_omits_desktop_binaries_and_rebuilds_runtime_wheel(tmp_path) -> No
     project = tmp_path / "project"
     project.mkdir()
     runtime_sources = (
+        "src/friday/__init__.py",
         "src/openjarvis/__init__.py",
-        "src/openjarvis/templates/data/assistant.toml",
+        "src/friday/templates/data/assistant.toml",
     )
     force_include = _pyproject()["tool"]["hatch"]["build"]["targets"]["wheel"][
         "force-include"
@@ -161,10 +162,10 @@ def test_sdist_omits_desktop_binaries_and_rebuilds_runtime_wheel(tmp_path) -> No
     (project / desktop_source).parent.mkdir(parents=True)
     (project / desktop_source).write_text("// desktop source\n")
     generated_assets = {
-        "src/openjarvis/server/static/index.html": (
+        "src/friday/server/static/index.html": (
             '<script src="assets/app.js"></script>'
         ),
-        "src/openjarvis/server/static/assets/app.js": "// generated frontend\n",
+        "src/friday/server/static/assets/app.js": "// generated frontend\n",
     }
     for relative, contents in generated_assets.items():
         asset = project / relative
@@ -202,6 +203,5 @@ def test_sdist_omits_desktop_binaries_and_rebuilds_runtime_wheel(tmp_path) -> No
         else:
             for path in (project / source).rglob("*"):
                 if path.is_file():
-                    assert f"{destination}/{path.relative_to(project / source)}" in (
-                        wheel_files
-                    )
+                    relative = path.relative_to(project / source).as_posix()
+                    assert f"{destination}/{relative}" in wheel_files

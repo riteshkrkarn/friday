@@ -5,10 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from openjarvis.skills import isolated
-from openjarvis.skills.approved_sources import GITHUB, SELLBIRD, YOUTUBE
-from openjarvis.skills.integrations import _example
-from openjarvis.skills.sources.public_github import ReviewError
+from friday.skills import isolated
+from friday.skills.approved_sources import GITHUB, SELLBIRD, YOUTUBE
+from friday.skills.integrations import _example
+from friday.skills.sources.public_github import ReviewError
 
 WORKER = Path("deploy/skill-runtime/worker.py").resolve()
 

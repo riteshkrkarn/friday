@@ -3,9 +3,9 @@ from datetime import date
 import pytest
 from fastapi.testclient import TestClient
 
-from openjarvis.agents.daily import reports_for
-from openjarvis.reminders.service import WebNotificationStore
-from openjarvis.tools.item_store import ItemStore
+from friday.agents.daily import reports_for
+from friday.reminders.service import WebNotificationStore
+from friday.tools.item_store import ItemStore
 from tests.server.test_phase6_stores import friday
 
 
@@ -73,7 +73,7 @@ def test_missing_source_keeps_verified_sections_and_retry_can_recover(
             def fail(*args, **kwargs):
                 raise OSError("PRIVATE")
 
-            m.setattr("openjarvis.reminders.service.build_reminder_digest", fail)
+            m.setattr("friday.reminders.service.build_reminder_digest", fail)
             r = ask(c, "What needs my attention today?")
             assert r.json()["interruption_reason"] == "partial_report"
             assert (

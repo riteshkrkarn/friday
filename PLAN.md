@@ -15,7 +15,7 @@ The [eight-phase roadmap](AGENT_ROADMAP.md) tracks delivery. The [context and me
 The sections below record the original product scope and early choices. The current design requires no local language model.
 
 ## Base
-- OpenJarvis (open source, Apache 2.0), running on your Windows laptop.
+- Friday (open source, Apache 2.0), running on your Windows laptop.
 - Cloud model: NVIDIA NIM (your current setup).
 
 ## v1 Features (in scope)

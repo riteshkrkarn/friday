@@ -8,19 +8,19 @@ description: End-to-end tutorial — install skills, use them with an agent, dis
 This tutorial walks through the complete skills lifecycle: installing skills from public sources, using them with a local agent, discovering patterns from trace history, and optimizing skill descriptions with DSPy. By the end you will have a working skills setup that improves over time.
 
 !!! note "Before you begin"
-    This tutorial assumes OpenJarvis is installed with Ollama running and a model available (e.g., `qwen3.5:9b`). If you have not completed setup yet, start with the [Quick Start guide](../getting-started/quickstart.md).
+    This tutorial assumes Friday is installed with Ollama running and a model available (e.g., `qwen3.5:9b`). If you have not completed setup yet, start with the [Quick Start guide](../getting-started/quickstart.md).
 
 ## Step 1: Install Skills from Hermes Agent
 
-OpenJarvis can import skills from the [Hermes Agent](https://github.com/NousResearch/hermes-agent) skill library maintained by NousResearch. Let's install a few useful ones.
+Friday can import skills from the [Hermes Agent](https://github.com/NousResearch/hermes-agent) skill library maintained by NousResearch. Let's install a few useful ones.
 
 ```bash
 # Install individual skills
-jarvis skill install hermes:llm-wiki
-jarvis skill install hermes:arxiv
+friday skill install hermes:llm-wiki
+friday skill install hermes:arxiv
 
 # Or bulk install an entire category
-jarvis skill sync hermes --category research
+friday skill sync hermes --category research
 ```
 
 The first install clones the Hermes repo to `~/.openjarvis/skill-cache/hermes/` (one-time, ~5s). Subsequent installs reuse the cache.
@@ -28,7 +28,7 @@ The first install clones the Hermes repo to `~/.openjarvis/skill-cache/hermes/` 
 Verify what's installed:
 
 ```bash
-jarvis skill list
+friday skill list
 ```
 
 You should see a table with each skill's name, description, version, and tags.
@@ -38,7 +38,7 @@ You should see a table with each skill's name, description, version, and tags.
 Let's look at what the `llm-wiki` skill contains:
 
 ```bash
-jarvis skill info llm-wiki
+friday skill info llm-wiki
 ```
 
 This shows the skill's metadata — author, description, tags, capabilities, whether it has structured steps or markdown instructions, and its invocation flags.
@@ -62,7 +62,7 @@ This shows the source (`hermes:llm-wiki`), the git commit it was imported from, 
 Now let's ask the agent a question that should trigger skill usage:
 
 ```bash
-jarvis ask --agent orchestrator "Use the llm-wiki skill to explain how model entries should be organized" \
+friday ask --agent orchestrator "Use the llm-wiki skill to explain how model entries should be organized" \
   --engine ollama --model qwen3.5:9b
 ```
 
@@ -75,7 +75,7 @@ The agent will:
 Try the other installed skill too:
 
 ```bash
-jarvis ask --agent orchestrator "Use the arxiv skill to outline how you would research transformer efficiency" \
+friday ask --agent orchestrator "Use the arxiv skill to outline how you would research transformer efficiency" \
   --engine ollama --model qwen3.5:9b
 ```
 
@@ -118,13 +118,13 @@ EOF
 Verify it's discovered:
 
 ```bash
-jarvis skill list
+friday skill list
 ```
 
 You should see `my-reviewer` in the table. Try it:
 
 ```bash
-jarvis ask --agent orchestrator "Use the my-reviewer skill to review this function: def login(user, pwd): return db.query(f'SELECT * FROM users WHERE name={user} AND pass={pwd}')" \
+friday ask --agent orchestrator "Use the my-reviewer skill to review this function: def login(user, pwd): return db.query(f'SELECT * FROM users WHERE name={user} AND pass={pwd}')" \
   --engine ollama --model qwen3.5:9b
 ```
 
@@ -136,15 +136,15 @@ For the learning loop to work, we need traces. Run several queries that use skil
 
 ```bash
 # Tracing is disabled in the generated config until you opt in
-jarvis config set traces.enabled true
+friday config set traces.enabled true
 
 # Generate a few traces
-jarvis ask --agent orchestrator "Use llm-wiki to describe a model entry"
-jarvis ask --agent orchestrator "Use my-reviewer to review: def add(a,b): return a+b"
-jarvis ask --agent orchestrator "Use llm-wiki to describe an evaluation entry"
-jarvis ask --agent orchestrator "Use my-reviewer to review: lambda x: x**2"
-jarvis ask --agent orchestrator "Use llm-wiki to describe a dataset entry"
-jarvis ask --agent orchestrator "Use my-reviewer to review: def square(x): return x*x"
+friday ask --agent orchestrator "Use llm-wiki to describe a model entry"
+friday ask --agent orchestrator "Use my-reviewer to review: def add(a,b): return a+b"
+friday ask --agent orchestrator "Use llm-wiki to describe an evaluation entry"
+friday ask --agent orchestrator "Use my-reviewer to review: lambda x: x**2"
+friday ask --agent orchestrator "Use llm-wiki to describe a dataset entry"
+friday ask --agent orchestrator "Use my-reviewer to review: def square(x): return x*x"
 ```
 
 Each query produces one trace in `~/.openjarvis/traces.db`. An invoked skill's tool-call step includes the `skill`, `skill_source`, and `skill_kind` metadata tags.
@@ -155,13 +155,13 @@ Mine the trace store for recurring tool sequences:
 
 ```bash
 # Preview without writing
-jarvis skill discover --dry-run --min-frequency 2 --min-outcome 0
+friday skill discover --dry-run --min-frequency 2 --min-outcome 0
 
 # Write discovered patterns as skill manifests
-jarvis skill discover --min-frequency 2 --min-outcome 0
+friday skill discover --min-frequency 2 --min-outcome 0
 ```
 
-Discovered skills land in `~/.openjarvis/skills/discovered/` and automatically appear in `jarvis skill list` on the next session.
+Discovered skills land in `~/.openjarvis/skills/discovered/` and automatically appear in `friday skill list` on the next session.
 
 Discovery requires recurring sequences of at least two tool calls. `--min-outcome 0` includes new traces that have not yet been scored.
 
@@ -182,8 +182,8 @@ This produces overlay files at `~/.openjarvis/learning/skills/<skill-name>/optim
 Inspect what was produced:
 
 ```bash
-jarvis skill show-overlay llm-wiki
-jarvis skill show-overlay my-reviewer
+friday skill show-overlay llm-wiki
+friday skill show-overlay my-reviewer
 ```
 
 The next time you run a query, the agent sees the optimized descriptions and few-shot examples in its system prompt.
@@ -194,7 +194,7 @@ Run a quick benchmark to see if skills + optimization actually help:
 
 ```bash
 # Smoke test: 4 conditions × 1 seed × 5 tasks
-jarvis bench skills --max-samples 5 --seeds 42
+friday bench skills --max-samples 5 --seeds 42
 ```
 
 This runs the PinchBench benchmark in four conditions (no skills, skills on, DSPy-optimized, GEPA-optimized) and produces a markdown report at `docs/superpowers/results/`.
@@ -225,13 +225,13 @@ Now skills are automatically synced from Hermes on session start, and the optimi
 
 | Concept | What you did |
 |---------|-------------|
-| **Installing skills** | `jarvis skill install hermes:arxiv` — imported from public sources |
-| **Using skills** | `jarvis ask --agent orchestrator "Use the llm-wiki skill..."` — a tool-capable agent invokes skills |
+| **Installing skills** | `friday skill install hermes:arxiv` — imported from public sources |
+| **Using skills** | `friday ask --agent orchestrator "Use the llm-wiki skill..."` — a tool-capable agent invokes skills |
 | **Creating skills** | Wrote a `SKILL.md` with YAML frontmatter and markdown instructions |
 | **Generating traces** | Enabled tracing and ran skill-using queries to populate the trace store |
-| **Discovering patterns** | `jarvis skill discover` — mined traces for recurring tool sequences |
+| **Discovering patterns** | `friday skill discover` — mined traces for recurring tool sequences |
 | **Optimizing skills** | `jarvis optimize skills --policy dspy` — improved descriptions + few-shot examples |
-| **Benchmarking** | `jarvis bench skills` — measured the impact across 4 conditions |
+| **Benchmarking** | `friday bench skills` — measured the impact across 4 conditions |
 | **Auto configuration** | Added `[skills]` and `[learning.skills]` config sections |
 
 ## Next Steps

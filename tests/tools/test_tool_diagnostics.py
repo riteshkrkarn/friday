@@ -6,8 +6,8 @@ import threading
 
 import pytest
 
-from openjarvis.core.types import ToolCall, ToolResult
-from openjarvis.tools._stubs import BaseTool, ToolExecutor, ToolSpec
+from friday.core.types import ToolCall, ToolResult
+from friday.tools._stubs import BaseTool, ToolExecutor, ToolSpec
 
 
 class DiagnosticTool(BaseTool):
@@ -32,7 +32,7 @@ def test_tool_step_diagnostics_are_bounded_and_redacted(caplog, mode):
     release = threading.Event()
     executor = ToolExecutor([DiagnosticTool(mode, release)])
     try:
-        with caplog.at_level(logging.INFO, logger="openjarvis.tools._stubs"):
+        with caplog.at_level(logging.INFO, logger="friday.tools._stubs"):
             executor.execute(ToolCall(id="call", name="diagnostic", arguments=json.dumps({"token": "secret argument"})))
     finally:
         release.set()

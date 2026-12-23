@@ -16,10 +16,10 @@ from unittest import mock
 
 import pytest
 
-from openjarvis.core.registry import EngineRegistry
-from openjarvis.core.types import Message, Role
-from openjarvis.engine._base import EngineConnectionError
-from openjarvis.engine.cloud import (
+from friday.core.registry import EngineRegistry
+from friday.core.types import Message, Role
+from friday.engine._base import EngineConnectionError
+from friday.engine.cloud import (
     _ATLASCLOUD_POPULAR,
     PRICING,
     CloudEngine,
@@ -30,8 +30,8 @@ from openjarvis.engine.cloud import (
     _is_openai_model,
     estimate_cost,
 )
-from openjarvis.intelligence.model_catalog import BUILTIN_MODELS
-from openjarvis.server import cloud_router
+from friday.intelligence.model_catalog import BUILTIN_MODELS
+from friday.server import cloud_router
 from tests.engine.conftest import CLOUD_KEY_ENV_VARS
 
 _ALL_CLOUD_KEYS = CLOUD_KEY_ENV_VARS

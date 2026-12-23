@@ -6,11 +6,11 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from openjarvis.agents.specialists.availability import Limit
-from openjarvis.agents.specialists.followups import prepare
-from openjarvis.agents.specialists.interpretation import resolve
-from openjarvis.core.types import Message, Role
-from openjarvis.tools.item_store import ItemStore
+from friday.agents.specialists.availability import Limit
+from friday.agents.specialists.followups import prepare
+from friday.agents.specialists.interpretation import resolve
+from friday.core.types import Message, Role
+from friday.tools.item_store import ItemStore
 from tests.server.test_phase6_reports import ask
 from tests.server.test_phase6_stores import friday
 from tests.server.test_phase9_planning import history, reply

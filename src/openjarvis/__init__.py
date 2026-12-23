@@ -1,35 +1,46 @@
-"""OpenJarvis — modular AI assistant backend with composable intelligence primitives."""
+"""Compatibility imports for clients written before the Friday package rename."""
 
 from __future__ import annotations
 
-from importlib.metadata import PackageNotFoundError
-from importlib.metadata import version as _pkg_version
-from typing import TYPE_CHECKING, Any
+import importlib
+import importlib.abc
+import importlib.util
+import sys
 
-if TYPE_CHECKING:
-    from openjarvis.sdk import Jarvis, JarvisSystem, MemoryHandle, SystemBuilder
-
-try:
-    __version__ = _pkg_version("openjarvis")
-except PackageNotFoundError:  # pragma: no cover — uninstalled source tree
-    __version__ = "0.0.0+unknown"
-
-__all__ = ["Jarvis", "JarvisSystem", "MemoryHandle", "SystemBuilder", "__version__"]
-
-_SDK_EXPORTS = {"Jarvis", "JarvisSystem", "MemoryHandle", "SystemBuilder"}
+import friday
 
 
-def __getattr__(name: str) -> Any:
-    """Load SDK exports lazily so lightweight CLI diagnostics can start safely."""
-    if name not in _SDK_EXPORTS:
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
-    from openjarvis import sdk
-
-    value = getattr(sdk, name)
-    globals()[name] = value
-    return value
+def _canonical(fullname: str) -> str:
+    name = "friday" + fullname[len("openjarvis") :]
+    return name.replace(".evals.backends.jarvis_", ".evals.backends.friday_")
 
 
-def __dir__() -> list[str]:
-    return sorted(set(globals()) | _SDK_EXPORTS)
+class _LegacyImports(importlib.abc.MetaPathFinder, importlib.abc.Loader):
+    """Map old dotted names to the same objects, including registries and state."""
+
+    def find_spec(self, fullname, path, target=None):
+        if not fullname.startswith("openjarvis."):
+            return None
+        canonical = _canonical(fullname)
+        spec = importlib.util.find_spec(canonical)
+        if spec is None:
+            return None
+        return importlib.util.spec_from_loader(
+            fullname, self, is_package=spec.submodule_search_locations is not None
+        )
+
+    def create_module(self, spec):
+        return None
+
+    def exec_module(self, module):
+        name = module.__name__
+        sys.modules[name] = importlib.import_module(_canonical(name))
+
+    def get_code(self, fullname):
+        # Support existing python -m openjarvis.<entrypoint> invocations.
+        spec = importlib.util.find_spec(_canonical(fullname))
+        return spec.loader.get_code(spec.name)
+
+
+sys.meta_path.insert(0, _LegacyImports())
+sys.modules[__name__] = friday

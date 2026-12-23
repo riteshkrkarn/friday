@@ -82,7 +82,7 @@ def test_schedule_api_conflict_and_reject(tmp_path):
 
 
 def test_legacy_accept_cannot_race_a_rejection(tmp_path, monkeypatch):
-    from openjarvis.learning.repetition import RepetitionStore
+    from friday.learning.repetition import RepetitionStore
 
     path = tmp_path / "race.db"
     with TestClient(friday(path)[0]) as c:

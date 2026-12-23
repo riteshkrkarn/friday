@@ -10,15 +10,15 @@ import os
 import pytest
 from fastapi.testclient import TestClient
 
-from openjarvis.agents.native_openhands import NativeOpenHandsAgent
-from openjarvis.core.config import JarvisConfig
-from openjarvis.engine.cloud import CloudEngine
-from openjarvis.server import item_routes
-from openjarvis.server.app import create_app
-from openjarvis.tools.item_store import ItemStore
-from openjarvis.tools.item_tools import ItemStoreTool
-from openjarvis.tools.web_search import WebSearchTool
-from openjarvis.core.types import ToolResult
+from friday.agents.native_openhands import NativeOpenHandsAgent
+from friday.core.config import JarvisConfig
+from friday.engine.cloud import CloudEngine
+from friday.server import item_routes
+from friday.server.app import create_app
+from friday.tools.item_store import ItemStore
+from friday.tools.item_tools import ItemStoreTool
+from friday.tools.web_search import WebSearchTool
+from friday.core.types import ToolResult
 
 
 pytestmark = pytest.mark.skipif(
@@ -202,9 +202,9 @@ def test_cloud_agent_can_follow_up_after_link_and_task(tmp_path, monkeypatch):
 
 
 def test_live_cloud_fallback_keeps_completed_synthetic_lookup(tmp_path, monkeypatch):
-    from openjarvis.engine._base import EngineConnectionError
-    from openjarvis.engine._stubs import InferenceEngine
-    from openjarvis.engine.multi import MultiEngine
+    from friday.engine._base import EngineConnectionError
+    from friday.engine._stubs import InferenceEngine
+    from friday.engine.multi import MultiEngine
 
     model = os.getenv("FRIDAY_TEST_MODEL", "groq/openai/gpt-oss-20b")
     searches = []

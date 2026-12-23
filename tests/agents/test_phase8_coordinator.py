@@ -2,12 +2,12 @@ from datetime import date
 from threading import Event
 from unittest.mock import Mock
 
-from openjarvis.agents.specialists.coordinator import coordinate
-from openjarvis.agents.specialists.planning import PortfolioAgent, Review
-from openjarvis.agents.specialists.routing import route
-from openjarvis.tools._stubs import ToolExecutor
-from openjarvis.tools.item_store import ItemStore
-from openjarvis.tools.item_tools import ItemStoreTool
+from friday.agents.specialists.coordinator import coordinate
+from friday.agents.specialists.planning import PortfolioAgent, Review
+from friday.agents.specialists.routing import route
+from friday.tools._stubs import ToolExecutor
+from friday.tools.item_store import ItemStore
+from friday.tools.item_tools import ItemStoreTool
 
 DAY = date(2027, 1, 1)
 

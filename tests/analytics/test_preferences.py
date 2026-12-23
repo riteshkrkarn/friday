@@ -12,11 +12,11 @@ import tomllib
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from openjarvis.analytics.client import AnalyticsClient
-from openjarvis.core.config import JarvisConfig, load_config
-from openjarvis.core.events import EventBus, EventType
-from openjarvis.server import analytics_routes
-from openjarvis.server.auth_middleware import AuthMiddleware
+from friday.analytics.client import AnalyticsClient
+from friday.core.config import JarvisConfig, load_config
+from friday.core.events import EventBus, EventType
+from friday.server import analytics_routes
+from friday.server.auth_middleware import AuthMiddleware
 
 
 @pytest.fixture

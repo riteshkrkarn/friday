@@ -184,8 +184,18 @@ export function InputArea() {
         el.setSelectionRange(text.length, text.length);
       });
     };
+    const onReview = () => {
+      const prompt = 'Review this code for bugs and edge cases. Suggest fixes and tests.\n\n';
+      setDeepResearch(false);
+      setInput(current => current.startsWith(prompt) ? current : prompt + current);
+      requestAnimationFrame(() => textareaRef.current?.focus());
+    };
     window.addEventListener('friday:compose', onCompose);
-    return () => window.removeEventListener('friday:compose', onCompose);
+    window.addEventListener('friday:code-review', onReview);
+    return () => {
+      window.removeEventListener('friday:compose', onCompose);
+      window.removeEventListener('friday:code-review', onReview);
+    };
   }, [setDeepResearch]);
 
   useEffect(() => {
@@ -742,14 +752,14 @@ export function InputArea() {
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder={selectedModel ? 'Ask Friday or run a command...' : 'Pick a model first (⌘K)...'}
+          placeholder={selectedModel ? 'Ask Friday anything…' : 'Pick a model first (⌘K)...'}
           rows={1}
           aria-label="Message"
-          className="block w-full bg-transparent outline-none resize-none text-[15px] leading-[22px] px-3 pt-3 pb-1"
+          className="block w-full bg-transparent outline-none resize-none text-[15px] leading-[22px] px-4 pt-4 pb-2"
           style={{ color: 'var(--color-text)', maxHeight: '200px' }}
           disabled={streamState.isStreaming || modelLoading}
         />
-        <div className="flex items-center gap-2 px-2 pb-2 pt-1">
+        <div className="flex items-center gap-2 px-3 pb-3 pt-1">
           <button
             type="button"
             onClick={() => setDeepResearch(!deepResearch)}

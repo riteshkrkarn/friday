@@ -5,13 +5,13 @@ from unittest.mock import Mock
 
 from fastapi.testclient import TestClient
 
-from openjarvis.core.config import JarvisConfig
-from openjarvis.server.app import create_app
+from friday.core.config import JarvisConfig
+from friday.server.app import create_app
 
 
 def test_windows_hotkey_starts_and_stops_with_server(monkeypatch):
-    import openjarvis.capture.hotkey_listener as hotkey_module
-    import openjarvis.server.app as app_module
+    import friday.capture.hotkey_listener as hotkey_module
+    import friday.server.app as app_module
 
     runner = Mock()
     runner_class = Mock(return_value=runner)
@@ -45,7 +45,7 @@ def test_windows_hotkey_starts_and_stops_with_server(monkeypatch):
 
 
 def test_missing_speech_dependencies_are_reported(monkeypatch):
-    import openjarvis.server.app as app_module
+    import friday.server.app as app_module
 
     monkeypatch.setattr(app_module, "sys", SimpleNamespace(platform="win32"))
     original_find_spec = app_module.importlib.util.find_spec

@@ -8,11 +8,11 @@ from unittest.mock import patch
 import pytest
 from click.testing import CliRunner
 
-from openjarvis.cli import cli
-from openjarvis.core.config import JarvisConfig, SkillSourceConfig
-from openjarvis.skills.sources.github import GitHubResolver
-from openjarvis.skills.sources.hermes import HermesResolver
-from openjarvis.skills.sources.openclaw import OpenClawResolver
+from friday.cli import cli
+from friday.core.config import JarvisConfig, SkillSourceConfig
+from friday.skills.sources.github import GitHubResolver
+from friday.skills.sources.hermes import HermesResolver
+from friday.skills.sources.openclaw import OpenClawResolver
 
 
 @pytest.fixture(params=["hermes", "openclaw", "github"])
@@ -84,7 +84,7 @@ def test_install_uses_cached_skill_and_displays_warning(
     monkeypatch.setenv("OPENJARVIS_HOME", str(tmp_path / "installed"))
     with (
         patch("subprocess.run", side_effect=failed_pull),
-        patch("openjarvis.cli.skill_cmd._get_resolver", return_value=resolver),
+        patch("friday.cli.skill_cmd._get_resolver", return_value=resolver),
     ):
         result = CliRunner().invoke(
             cli, ["skill", "install", f"{resolver.name}:cached"]
@@ -102,7 +102,7 @@ def test_cache_cannot_satisfy_missing_skill(resolver, tmp_path, monkeypatch):
     monkeypatch.setenv("OPENJARVIS_HOME", str(tmp_path / "installed"))
     with (
         patch("subprocess.run", side_effect=failed_pull),
-        patch("openjarvis.cli.skill_cmd._get_resolver", return_value=resolver),
+        patch("friday.cli.skill_cmd._get_resolver", return_value=resolver),
     ):
         result = CliRunner().invoke(
             cli, ["skill", "install", f"{resolver.name}:missing"]
@@ -117,8 +117,8 @@ def test_update_does_not_claim_refresh_succeeded(resolver):
     cfg.skills.sources = [SkillSourceConfig(source=resolver.name)]
     with (
         patch("subprocess.run", side_effect=failed_pull),
-        patch("openjarvis.cli.skill_cmd._get_resolver", return_value=resolver),
-        patch("openjarvis.cli.skill_cmd.load_config", return_value=cfg),
+        patch("friday.cli.skill_cmd._get_resolver", return_value=resolver),
+        patch("friday.cli.skill_cmd.load_config", return_value=cfg),
     ):
         result = CliRunner().invoke(cli, ["skill", "update"])
     assert "may be stale" in result.output

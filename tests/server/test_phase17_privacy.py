@@ -3,10 +3,10 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from openjarvis.agents.specialists.connected_intent import candidate
-from openjarvis.connectors import chat_sources
-from openjarvis.core.events import EventType
-from openjarvis.tools.connected_search import lookup_fallback
+from friday.agents.specialists.connected_intent import candidate
+from friday.connectors import chat_sources
+from friday.core.events import EventType
+from friday.tools.connected_search import lookup_fallback
 from tests.server.test_phase6_reports import ask
 from tests.server.test_phase13_sources import (
     active,

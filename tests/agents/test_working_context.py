@@ -1,10 +1,10 @@
 from unittest.mock import MagicMock
 
-from openjarvis.agents._stubs import AgentContext
-from openjarvis.agents.native_openhands import NativeOpenHandsAgent
-from openjarvis.agents.working_context import WorkingContext
-from openjarvis.core.types import Message, Role, ToolResult
-from openjarvis.tools.web_search import WebSearchTool
+from friday.agents._stubs import AgentContext
+from friday.agents.native_openhands import NativeOpenHandsAgent
+from friday.agents.working_context import WorkingContext
+from friday.core.types import Message, Role, ToolResult
+from friday.tools.web_search import WebSearchTool
 
 
 def test_goal_correction_and_open_question_survive_compression_and_link(monkeypatch):

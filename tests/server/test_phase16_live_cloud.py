@@ -5,11 +5,11 @@ import os
 import httpx
 import pytest
 
-from openjarvis.agents.native_openhands import NativeOpenHandsAgent
-from openjarvis.agents.specialists.budget import specialist_budget
-from openjarvis.agents.specialists.connected_intent import candidate, model_workflow
-from openjarvis.engine.cloud import CloudEngine
-from openjarvis.engine.nim import NIMEngine
+from friday.agents.native_openhands import NativeOpenHandsAgent
+from friday.agents.specialists.budget import specialist_budget
+from friday.agents.specialists.connected_intent import candidate, model_workflow
+from friday.engine.cloud import CloudEngine
+from friday.engine.nim import NIMEngine
 
 pytestmark = pytest.mark.skipif(
     os.getenv("FRIDAY_RUN_CLOUD_TESTS") != "1", reason="consumes provider quota"

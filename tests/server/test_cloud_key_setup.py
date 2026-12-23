@@ -9,10 +9,10 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from openjarvis.core import credentials
-from openjarvis.core.types import Message, Role
-from openjarvis.engine.nim import NIMEngine
-from openjarvis.server import cloud_router, routes
+from friday.core import credentials
+from friday.core.types import Message, Role
+from friday.engine.nim import NIMEngine
+from friday.server import cloud_router, routes
 
 
 # ---------------------------------------------------------------------------
@@ -266,7 +266,7 @@ def test_nim_stream_and_stream_full_fall_back_to_reasoning_content(monkeypatch):
         def stream(self, *args, **kwargs):
             return FakeResponse()
 
-    import openjarvis.engine.nim as nim_mod
+    import friday.engine.nim as nim_mod
 
     monkeypatch.setattr(nim_mod.httpx, "AsyncClient", FakeAsyncClient)
 

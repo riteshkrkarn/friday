@@ -3,11 +3,11 @@ from unittest.mock import MagicMock
 
 from fastapi.testclient import TestClient
 
-from openjarvis.agents.native_openhands import NativeOpenHandsAgent
-from openjarvis.core.config import JarvisConfig
-from openjarvis.reminders.scheduler import DailyReminderScheduler
-from openjarvis.server.app import create_app
-from openjarvis.tools.item_tools import ItemStoreTool
+from friday.agents.native_openhands import NativeOpenHandsAgent
+from friday.core.config import JarvisConfig
+from friday.reminders.scheduler import DailyReminderScheduler
+from friday.server.app import create_app
+from friday.tools.item_tools import ItemStoreTool
 
 
 def friday(path):
@@ -42,10 +42,10 @@ def test_each_app_shares_its_store_across_chat_today_brief_rules_and_reminders(
 ):
     path = tmp_path / "college.db"
     monkeypatch.setattr(
-        "openjarvis.reminders.service._default_email_channel", lambda: None
+        "friday.reminders.service._default_email_channel", lambda: None
     )
     monkeypatch.setattr(
-        "openjarvis.reminders.service._default_telegram_channel", lambda: None
+        "friday.reminders.service._default_telegram_channel", lambda: None
     )
     with (
         TestClient(friday(path)[0]) as c,

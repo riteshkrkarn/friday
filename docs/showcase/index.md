@@ -1,11 +1,11 @@
 ---
 title: Showcase
-description: What people actually do with OpenJarvis — outcomes first, scripts later
+description: What people actually do with Friday — outcomes first, scripts later
 ---
 
 # Showcase
 
-These are stories from people who use OpenJarvis day to day. Each entry shows the **result** — a screenshot, a paragraph of context, and a short link to the docs that explain how to build it. If you're trying to figure out whether OpenJarvis is worth a weekend of your time, start here.
+These are stories from people who use Friday day to day. Each entry shows the **result** — a screenshot, a paragraph of context, and a short link to the docs that explain how to build it. If you're trying to figure out whether Friday is worth a weekend of your time, start here.
 
 !!! tip "New here?"
     The Showcase answers *"what's possible?"*. When you find something you want for yourself, follow the **How I set this up** link at the bottom of each page — it lands on a [Tutorial](../tutorials/index.md) that walks through the build.
@@ -58,15 +58,15 @@ These are stories from people who use OpenJarvis day to day. Each entry shows th
 
 ## Share your setup
 
-The Showcase grows from real users. If you've built something interesting on top of OpenJarvis — or just have a configuration you're proud of — the format is simple and the bar is low:
+The Showcase grows from real users. If you've built something interesting on top of Friday — or just have a configuration you're proud of — the format is simple and the bar is low:
 
 1. **One-sentence hook**: what does this *do for you*?
 2. **A screenshot or 15-second screen recording**: the visible result.
 3. **2–3 short paragraphs**: when you use it, why it's nice (cost, privacy, speed, calm).
-4. **"How I set this up →"**: a link to the relevant [Tutorial](../tutorials/index.md), [User Guide](../user-guide/cli.md), or [Recipe](https://github.com/open-jarvis/OpenJarvis/tree/main/src/openjarvis/recipes/data).
+4. **"How I set this up →"**: a link to the relevant [Tutorial](../tutorials/index.md), [User Guide](../user-guide/cli.md), or [Recipe](https://github.com/open-jarvis/OpenJarvis/tree/main/src/friday/recipes/data).
 
 See [Contributing a Showcase Entry](CONTRIBUTING.md) for the template and the editorial conventions (screenshot sizing, what to redact, tone).
 
 ## Want to talk to other people doing this?
 
-The **`#config-showcase`** channel in the [OpenJarvis Discord](https://discord.gg/openjarvis) is where people post and discuss personal setups. Drop a screenshot, ask "how would I do X?", or browse what others have shared.
+The **`#config-showcase`** channel in the [Friday Discord](https://discord.gg/openjarvis) is where people post and discuss personal setups. Drop a screenshot, ask "how would I do X?", or browse what others have shared.

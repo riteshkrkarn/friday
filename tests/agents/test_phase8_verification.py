@@ -3,11 +3,11 @@ from datetime import date, timedelta
 
 import pytest
 
-from openjarvis.agents.specialists.planning import Proposal, Review, Session
-from openjarvis.agents.specialists.research import Finding, Research
-from openjarvis.agents.specialists.routing import Objective
-from openjarvis.agents.specialists.sources import Evidence, Record
-from openjarvis.agents.specialists.verification import (
+from friday.agents.specialists.planning import Proposal, Review, Session
+from friday.agents.specialists.research import Finding, Research
+from friday.agents.specialists.routing import Objective
+from friday.agents.specialists.sources import Evidence, Record
+from friday.agents.specialists.verification import (
     proposal_lines,
     research_lines,
     review_lines,

@@ -1,12 +1,12 @@
 # Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
-"""Regression tests for tool selection during ``jarvis serve`` startup."""
+"""Regression tests for tool selection during ``friday serve`` startup."""
 
 from __future__ import annotations
 
 import pytest
 
-from openjarvis.cli.serve import _resolve_allowed_tools, _resolve_server_cors_origins
-from openjarvis.core.config import JarvisConfig, load_config
+from friday.cli.serve import _resolve_allowed_tools, _resolve_server_cors_origins
+from friday.core.config import JarvisConfig, load_config
 
 
 @pytest.mark.parametrize(
@@ -57,7 +57,7 @@ def test_serve_defaults_tools_when_no_selection_is_configured():
 def test_friday_sample_config_exposes_item_store():
     from pathlib import Path
 
-    path = Path(__file__).resolve().parents[2] / "configs" / "openjarvis" / "config.toml"
+    path = Path(__file__).resolve().parents[2] / "configs" / "friday" / "config.toml"
     allowed, explicit = _resolve_allowed_tools(load_config(path))
 
     assert explicit is True
@@ -91,14 +91,14 @@ def _repopulate_cli_registries() -> None:
     import importlib
     import sys
 
-    import openjarvis.agents  # noqa: F401
-    import openjarvis.tools  # noqa: F401
-    import openjarvis.tools.storage  # noqa: F401
-    from openjarvis.core.registry import AgentRegistry, MemoryRegistry, ToolRegistry
+    import friday.agents  # noqa: F401
+    import friday.tools  # noqa: F401
+    import friday.tools.storage  # noqa: F401
+    from friday.core.registry import AgentRegistry, MemoryRegistry, ToolRegistry
 
     if not AgentRegistry.keys():
         for mod_name in list(sys.modules):
-            if mod_name.startswith("openjarvis.agents.") and not mod_name.endswith(
+            if mod_name.startswith("friday.agents.") and not mod_name.endswith(
                 "_stubs"
             ):
                 try:
@@ -107,21 +107,12 @@ def _repopulate_cli_registries() -> None:
                     pass
 
     if not ToolRegistry.keys():
-        for mod_name in list(sys.modules):
-            if (
-                mod_name.startswith("openjarvis.tools.")
-                and not mod_name.endswith("_stubs")
-                and not mod_name.endswith("agent_tools")
-            ):
-                try:
-                    importlib.reload(sys.modules[mod_name])
-                except Exception:
-                    pass
+        friday.tools.restore_builtin_tools()
 
     if not MemoryRegistry.keys():
         for mod_name in list(sys.modules):
             if mod_name.startswith(
-                "openjarvis.tools.storage."
+                "friday.tools.storage."
             ) and not mod_name.endswith("_stubs"):
                 try:
                     importlib.reload(sys.modules[mod_name])
@@ -132,8 +123,8 @@ def _repopulate_cli_registries() -> None:
 def test_build_serve_tools_wires_memory_llm_and_channel_deps():
     from unittest.mock import MagicMock
 
-    from openjarvis.cli.serve import _build_serve_tools
-    from openjarvis.tools.storage._stubs import MemoryBackend, RetrievalResult
+    from friday.cli.serve import _build_serve_tools
+    from friday.tools.storage._stubs import MemoryBackend, RetrievalResult
 
     class _InMemoryBackend(MemoryBackend):
         backend_id = "in-memory-test"
@@ -215,11 +206,11 @@ def test_serve_injects_memory_and_channel_backends_into_resolved_tools(
     pytest.importorskip("fastapi")
     pytest.importorskip("uvicorn")
 
-    from openjarvis.cli import cli
-    from openjarvis.core.registry import MemoryRegistry
-    from openjarvis.system import JarvisSystem
+    from friday.cli import cli
+    from friday.core.registry import MemoryRegistry
+    from friday.system import JarvisSystem
 
-    serve_mod = importlib.import_module("openjarvis.cli.serve")
+    serve_mod = importlib.import_module("friday.cli.serve")
     _repopulate_cli_registries()
 
     config = JarvisConfig()
@@ -255,7 +246,7 @@ def test_serve_injects_memory_and_channel_backends_into_resolved_tools(
     monkeypatch.setattr(serve_mod, "discover_engines", lambda *a, **k: {})
     monkeypatch.setattr(serve_mod, "discover_models", lambda *a, **k: {})
     monkeypatch.setattr(
-        "openjarvis.system.builder.SystemBuilder._resolve_channel",
+        "friday.system.builder.SystemBuilder._resolve_channel",
         lambda *args, **kwargs: channel_backend,
     )
 
@@ -264,7 +255,7 @@ def test_serve_injects_memory_and_channel_backends_into_resolved_tools(
     sec.capability_policy = None
     sec.rate_limiter = None
     sec.audit_logger = None
-    monkeypatch.setattr("openjarvis.security.setup_security", lambda *a, **k: sec)
+    monkeypatch.setattr("friday.security.setup_security", lambda *a, **k: sec)
 
     captured: dict = {}
 
@@ -275,8 +266,8 @@ def test_serve_injects_memory_and_channel_backends_into_resolved_tools(
     create_app = MagicMock(return_value=MagicMock())
 
     with (
-        patch("openjarvis.server.app.create_app", create_app),
-        patch("openjarvis.server.daemon.run_server", lambda *a, **k: None),
+        patch("friday.server.app.create_app", create_app),
+        patch("friday.server.daemon.run_server", lambda *a, **k: None),
     ):
         result = CliRunner().invoke(cli, ["serve"], catch_exceptions=False)
 

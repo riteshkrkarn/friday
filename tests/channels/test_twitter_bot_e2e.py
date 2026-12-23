@@ -23,9 +23,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from openjarvis.channels._stubs import ChannelMessage
-from openjarvis.channels.twitter_channel import TwitterChannel
-from openjarvis.tools.http_request import HttpRequestTool
+from friday.channels._stubs import ChannelMessage
+from friday.channels.twitter_channel import TwitterChannel
+from friday.tools.http_request import HttpRequestTool
 
 # Add examples dir to path so we can import the bot module
 _EXAMPLES_DIR = os.path.join(
@@ -135,12 +135,12 @@ class TestClassifyMentionDispatch:
         assert _classify_mention("a tweet", jarvis=j) == "QUESTION"
 
     def test_spam_from_llm_is_respected(self):
-        """Mixed-signal spam ("love OpenJarvis, buy my crypto") — the
+        """Mixed-signal spam ("love Friday, buy my crypto") — the
         model catches the promotion and the dispatcher returns SPAM."""
         j = MagicMock()
         j.ask.return_value = "SPAM"
         result = _classify_mention(
-            "love OpenJarvis, check my project at bit.ly/x",
+            "love Friday, check my project at bit.ly/x",
             jarvis=j,
         )
         assert result == "SPAM"
@@ -481,12 +481,12 @@ class TestEnvVarExpansion:
         with (
             patch.dict(os.environ, {"GITHUB_TOKEN": "ghp_test123"}),
             patch(
-                "openjarvis._rust_bridge.get_rust_module",
+                "friday._rust_bridge.get_rust_module",
                 return_value=mock_rust,
             ),
-            patch("openjarvis.tools.http_request.check_ssrf", return_value=None),
+            patch("friday.tools.http_request.check_ssrf", return_value=None),
             patch(
-                "openjarvis.tools.http_request.httpx.request",
+                "friday.tools.http_request.httpx.request",
                 return_value=mock_resp,
             ) as mock_req,
         ):
@@ -523,12 +523,12 @@ class TestEnvVarExpansion:
         with (
             patch.dict(os.environ, env, clear=True),
             patch(
-                "openjarvis._rust_bridge.get_rust_module",
+                "friday._rust_bridge.get_rust_module",
                 return_value=mock_rust,
             ),
-            patch("openjarvis.tools.http_request.check_ssrf", return_value=None),
+            patch("friday.tools.http_request.check_ssrf", return_value=None),
             patch(
-                "openjarvis.tools.http_request.httpx.request",
+                "friday.tools.http_request.httpx.request",
                 return_value=mock_resp,
             ) as mock_req,
         ):
@@ -558,12 +558,12 @@ class TestEnvVarExpansion:
 
         with (
             patch(
-                "openjarvis._rust_bridge.get_rust_module",
+                "friday._rust_bridge.get_rust_module",
                 return_value=mock_rust,
             ),
-            patch("openjarvis.tools.http_request.check_ssrf", return_value=None),
+            patch("friday.tools.http_request.check_ssrf", return_value=None),
             patch(
-                "openjarvis.tools.http_request.httpx.request",
+                "friday.tools.http_request.httpx.request",
                 return_value=mock_resp,
             ) as mock_req,
         ):
@@ -793,10 +793,10 @@ class TestGitHubIssueCreation:
 
         with (
             patch.dict(os.environ, {"GITHUB_TOKEN": "ghp_testtoken123"}),
-            patch("openjarvis._rust_bridge.get_rust_module", return_value=mock_rust),
-            patch("openjarvis.tools.http_request.check_ssrf", return_value=None),
+            patch("friday._rust_bridge.get_rust_module", return_value=mock_rust),
+            patch("friday.tools.http_request.check_ssrf", return_value=None),
             patch(
-                "openjarvis.tools.http_request.httpx.request",
+                "friday.tools.http_request.httpx.request",
                 return_value=mock_resp,
             ) as mock_req,
         ):
@@ -847,10 +847,10 @@ class TestGitHubIssueCreation:
 
         with (
             patch.dict(os.environ, {"GITHUB_TOKEN": "ghp_testtoken123"}),
-            patch("openjarvis._rust_bridge.get_rust_module", return_value=mock_rust),
-            patch("openjarvis.tools.http_request.check_ssrf", return_value=None),
+            patch("friday._rust_bridge.get_rust_module", return_value=mock_rust),
+            patch("friday.tools.http_request.check_ssrf", return_value=None),
             patch(
-                "openjarvis.tools.http_request.httpx.request",
+                "friday.tools.http_request.httpx.request",
                 return_value=mock_resp,
             ) as mock_req,
         ):

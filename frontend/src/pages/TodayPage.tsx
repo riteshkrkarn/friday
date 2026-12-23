@@ -639,7 +639,7 @@ export function TodayPage() {
               </>
             }
             actions={
-              <button type="button" onClick={() => navigate('/', { state: { discussToday: true } })} className="tn-btn">
+              <button type="button" onClick={() => navigate('/chat', { state: { discussToday: true } })} className="tn-btn">
                 <MessageSquare size={16} aria-hidden="true" />
                 Discuss in Chat
               </button>
@@ -672,7 +672,7 @@ export function TodayPage() {
                 disabled={busy}
                 onChange={(e) => setNewTitle(e.target.value)}
                 aria-label="Quick capture"
-                placeholder="Capture a hackathon, project, task or win"
+                placeholder="What do you want to track?"
                 className="flex-1 min-w-0 h-11 bg-transparent text-[17px] outline-none"
                 style={{ color: 'var(--color-text)' }}
               />

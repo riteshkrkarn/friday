@@ -3,10 +3,9 @@
   <img alt="Friday" src="assets/Friday_Horizontal_Logo.jpg" width="420">
 
   <h1>Friday</h1>
-  <p><i>A personal AI assistant built on top of <a href="https://github.com/open-jarvis/OpenJarvis">OpenJarvis</a> (Apache 2.0).</i></p>
+  <p><i>A personal AI assistant for conversations, tasks and the tools you use every day.</i></p>
 
   <p>
-    <img src="https://img.shields.io/badge/base-OpenJarvis-blue" alt="Base: OpenJarvis">
     <img src="https://img.shields.io/badge/python-3.11%E2%80%933.13-blue" alt="Python 3.11-3.13">
     <img src="https://img.shields.io/badge/inference-NVIDIA%20NIM%20%2B%20Groq-ff5722" alt="Inference: NVIDIA NIM + Groq">
     <img src="https://img.shields.io/badge/license-Apache%202.0-green" alt="License: Apache 2.0">
@@ -31,7 +30,7 @@ Use PowerShell from the repository root. The [backend](pyproject.toml) requires 
 
 ### 1. Configure API keys
 
-Create an untracked `.env` file in the repository root. Set the key for each provider you want to use. The [shipped configuration](configs/openjarvis/config.toml) starts with NVIDIA NIM and can fall back to Groq when both are configured.
+Create an untracked `.env` file in the repository root. Set the key for each provider you want to use. The [shipped configuration](configs/friday/config.toml) starts with NVIDIA NIM and can fall back to Groq when both are configured.
 
 ```env
 NIM_API_KEY=nvapi-...
@@ -41,11 +40,11 @@ GROQ_API_KEY=gsk_...
 ### 2. Start the backend
 
 ```powershell
-$env:OPENJARVIS_CONFIG = Join-Path (Get-Location) 'configs\openjarvis\config.toml'
+$env:FRIDAY_CONFIG = Join-Path (Get-Location) 'configs\friday\config.toml'
 uv run --extra server friday serve
 ```
 
-This selects Friday's checked-in configuration for the current PowerShell session. Omit the environment variable to use your existing OpenJarvis configuration instead.
+This selects Friday's checked-in configuration for the current PowerShell session. Omit the environment variable to use your existing Friday configuration instead.
 By default, the API server starts on `http://127.0.0.1:8005` with live request and engine telemetry logs. The active configuration or `--port` can override this.
 
 The checked-in configuration allows up to 300 seconds for both streamed and non-streamed agent requests. To adjust the overall deadline, change `agent_stream_timeout_seconds` under `[server]` in your active configuration and restart the backend. The default is 120 seconds. The value must be a positive finite number. Individual tools and providers can have shorter limits.
@@ -62,7 +61,9 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:5173`. If you changed the backend port, set `OPENJARVIS_VITE_PROXY_TARGET` to its full URL before running `npm run dev`. Run `npm run build` to bundle into `src/openjarvis/server/static/`.
+Open [Friday](http://localhost:5173/) and select **Get started** to enter the app. Bookmark [Chat](http://localhost:5173/chat) to skip the landing page.
+
+If you changed the backend port, set `FRIDAY_VITE_PROXY_TARGET` to its full URL before running `npm run dev`. Run `npm run build` to bundle the homepage and app into `src/friday/server/static/`.
 
 <details>
 <summary>Optional voice capture, reminders and Telegram setup</summary>
@@ -90,11 +91,11 @@ From the repository root, run the API and recovery tests with scripted models an
 
 ```powershell
 uv run --extra server --extra dev --extra inference-cloud pytest -q tests/server/test_phase3_api_workflow.py tests/server/test_phase4_direct_lookup.py tests/server/test_research_checkpoint.py tests/server/test_phase4_workflow.py
-uv run --extra server python -m openjarvis.memory.evaluate
+uv run --extra server python -m friday.memory.evaluate
 npm --prefix frontend test
 ```
 
-The [memory evaluation](src/openjarvis/memory/evaluate.py) uses temporary databases and simulated embeddings. For live provider checks, run `uv run --extra server --extra dev pytest tests/engine/test_cloud_endpoints.py -v`. The [agent testing guide](test.md) covers opt-in cloud scenarios and manual web and desktop checks. Live tests use provider quota.
+The [memory evaluation](src/friday/memory/evaluate.py) uses temporary databases and simulated embeddings. For live provider checks, run `uv run --extra server --extra dev pytest tests/engine/test_cloud_endpoints.py -v`. The [agent testing guide](test.md) covers opt-in cloud scenarios and manual web and desktop checks. Live tests use provider quota.
 
 ---
 
@@ -102,13 +103,19 @@ The [memory evaluation](src/openjarvis/memory/evaluate.py) uses temporary databa
 
 The [landing page](frontend/landing/index.html) uses local artwork and a scripted Chat preview. It runs without the backend, provider keys or connected accounts.
 
-From `frontend`, run `npm install` if needed, then `npm run dev:landing` and open [localhost:5174](http://localhost:5174/). Use `npm run build:landing` to create the static site in `frontend/landing/dist/` and `npm run preview:landing` to check it on port 4174. The app and desktop builds stay separate.
+From `frontend`, run `npm install` if needed, then `npm run dev:landing` and open [localhost:5174](http://localhost:5174/). Use `npm run build:landing` to create the static site in `frontend/landing/dist/` and `npm run preview:landing` to check it on port 4174. Both standalone previews send **Get started** to the main app on port 5173. When hosting just the static site, route `/chat` to your Friday app.
 
 ---
 
 ## Technical architecture
 
-The [React and TypeScript client](frontend/src/components/Chat/InputArea.tsx) runs in a browser through Vite or in the [Tauri desktop shell](frontend/src-tauri). Both use the same local FastAPI server. The Python package and configuration variables retain the `openjarvis` name inherited from the base project.
+The [React and TypeScript client](frontend/src/components/Chat/InputArea.tsx) runs in a browser through Vite or in the [Tauri desktop shell](frontend/src-tauri). Both use the same local FastAPI server. The landing page and workspace share [brand styles](frontend/brand.css) and a [design guide](DESIGN.md).
+
+### Upgrading an existing checkout
+
+Run `uv sync --extra server` from the project root to install the renamed `friday-assistant` distribution. Keep any other extras you normally use. The CLI is `friday`, and Python clients can use `from friday import Friday`. The `jarvis` command and `openjarvis` imports remain available for existing scripts.
+
+Use `FRIDAY_CONFIG` for the config file, `FRIDAY_HOME` for the profile directory and `FRIDAY_API_KEY` for the local server key. Each takes precedence over its earlier `OPENJARVIS_` equivalent. Existing profiles, browser storage and desktop credentials stay in place. No data migration is needed.
 
 ```mermaid
 flowchart TD
@@ -125,13 +132,13 @@ flowchart TD
     API <-->|Opt-in capture and recall| Memory
 ```
 
-At startup, [`friday serve`](src/openjarvis/cli/serve.py) loads the agent selected by `[server].agent`. The shipped `native_openhands` configuration requests `code_interpreter`, `web_search`, `file_read`, `calculator`, `think` and `item_store`. Check `GET /v1/capabilities` to see which tools loaded and which features are available elsewhere in the app.
+At startup, [`friday serve`](src/friday/cli/serve.py) loads the agent selected by `[server].agent`. The shipped `native_openhands` configuration requests `code_interpreter`, `web_search`, `file_read`, `calculator`, `think` and `item_store`. Check `GET /v1/capabilities` to see which tools loaded and which features are available elsewhere in the app.
 
 ### Choosing tools in Chat
 
 Ask **“Which tools can you use?”** for the current list, what each tool does and what needs setup. To get work done, describe the outcome. Try **“A group of 17 split a bill of 843.75 with a 13% tip. What does each person owe?”** or **“Which of my saved projects are still underway?”** For a simple rewrite, Friday can answer directly.
 
-The [live catalog](src/openjarvis/tools/catalog.py) uses the tools attached to the running agent. It orders them by relevant terms in the request and keeps all eligible choices available. The model chooses by meaning from their descriptions and input fields in its usual chat turn. This adds no separate routing call. Exact local workflows still work without inference.
+The [live catalog](src/friday/tools/catalog.py) uses the tools attached to the running agent. It orders them by relevant terms in the request and keeps all eligible choices available. The model chooses by meaning from their descriptions and input fields in its usual chat turn. This adds no separate routing call. Exact local workflows still work without inference.
 
 `GET /v1/capabilities` returns callable tools in `chat_tools`. Each entry includes its stable ID, description, input schema, required permissions, data destinations and readiness. `unavailable_tools` lists setup or confirmation problems. Disabled and policy-denied tools are omitted. A skill that needs a missing or disabled tool appears under **Needs setup**. A ready tool can still fail at execution, for example if a network service goes down. The selected chat model may receive tool results.
 
@@ -139,7 +146,7 @@ Configure the startup list with `[agent].tools` or the `[tools].enabled` overrid
 
 ### Ask about Gmail and Notion
 
-Open **Data Sources → Sources**. The [shipped configuration](configs/openjarvis/config.toml) enables `connected_sources = true` under `[server]` for the native Chat agent. If you maintain your own configuration, add that setting and restart Friday. Keep your server profile private. Selections belong to that profile and apply to everyone using its Chat.
+Open **Data Sources → Sources**. The [shipped configuration](configs/friday/config.toml) enables `connected_sources = true` under `[server]` for the native Chat agent. If you maintain your own configuration, add that setting and restart Friday. Keep your server profile private. Selections belong to that profile and apply to everyone using its Chat.
 
 1. **Gmail** · Enable the Gmail API in your Google Cloud project. Create a Web application OAuth client with the exact redirect address Friday displays. Enter the client ID and secret in Data Sources and select a Google account. Friday requests [Gmail read-only access](https://developers.google.com/workspace/gmail/api/auth/scopes) separately. Google grants mailbox read access. Your selection in Friday limits indexing to up to 100 recent messages per [selected label](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/list). The IMAP entry uses a separate general index.
 2. **Notion** · Create an [internal connection](https://www.notion.so/my-integrations) with Read content. Share the relevant pages with it and enter the secret in Data Sources. Choose individual pages or [data sources](https://developers.notion.com/reference/query-a-data-source). A data source includes its rows and properties. Select child pages separately to include their text.
@@ -195,20 +202,20 @@ Use a trusted local Docker daemon and image. Friday resolves this local tag to a
 
 For Sellbird, run the local dashboard and select the absolute path to its data folder on the server. The folder must already contain `dashboard.json` and `agent-token`. Never paste a token into Chat. Friday verifies the dashboard identity before sending the token to loopback. Reconnect after the dashboard restarts. Setup checks read the queue. Counts and study recommendations are formatted locally. Your question still goes to the Chat model for tool selection. Previous replies remain visible in Chat.
 
-**LearnHarness.** Download the companion under Skills. Extract `friday-export/dist/` under `<learning data>/plugins/` in LearnHarness 0.9.3 or later. Review the [companion source](src/openjarvis/skills/learnharness) before enabling this trusted local plugin. Use **Export for Friday** in LearnHarness, choose sessions and download the JSON. Select that file in Skills and review the titles before enabling access. The companion uses read-only `ctx.learning.listSessions()`. It exports titles, last activity, session type and unfinished-work indicators. Friday stores the selected summaries in memory for this server session. This path does not require Docker.
+**LearnHarness.** Download the companion under Skills. Extract `friday-export/dist/` under `<learning data>/plugins/` in LearnHarness 0.9.3 or later. Review the [companion source](src/friday/skills/learnharness) before enabling this trusted local plugin. Use **Export for Friday** in LearnHarness, choose sessions and download the JSON. Select that file in Skills and review the titles before enabling access. The companion uses read-only `ctx.learning.listSessions()`. It exports titles, last activity, session type and unfinished-work indicators. Friday stores the selected summaries in memory for this server session. This path does not require Docker.
 
 New GitHub repositories can still provide guides. Running arbitrary scripts, shell commands or MCP methods requires a separately reviewed adapter. See [integration verification](test.md#phase-xv-tool-execution) for offline coverage and live setup checks.
 
 ### How a chat request runs
 
-1. **Build context.** The [chat route](src/openjarvis/server/routes.py) reads the supplied messages and adds Friday's [runtime capabilities](src/openjarvis/server/capabilities.py). The [working context](src/openjarvis/agents/working_context.py) tracks the goal, constraints, corrections, candidate item IDs and last question. Under prompt pressure, the agent can shorten older turns and retrieve excerpts from the originals.
-2. **Choose a path.** A first-turn request such as “List my open tasks” can go directly to the item tool with the standard prompt. For more complex requests, the [native agent](src/openjarvis/agents/native_openhands.py) can alternate model calls and tool results for up to 10 turns in the shipped configuration.
-3. **Execute and verify.** The [tool executor](src/openjarvis/tools/_stubs.py) applies policy and cancellation checks. For supported changes, the [item tool](src/openjarvis/tools/item_tools.py) checks the target and fields against the request. The server compares the actual results with the requested changes before confirming completion.
+1. **Build context.** The [chat route](src/friday/server/routes.py) reads the supplied messages and adds Friday's [runtime capabilities](src/friday/server/capabilities.py). The [working context](src/friday/agents/working_context.py) tracks the goal, constraints, corrections, candidate item IDs and last question. Under prompt pressure, the agent can shorten older turns and retrieve excerpts from the originals.
+2. **Choose a path.** A first-turn request such as “List my open tasks” can go directly to the item tool with the standard prompt. For more complex requests, the [native agent](src/friday/agents/native_openhands.py) can alternate model calls and tool results for up to 10 turns in the shipped configuration.
+3. **Execute and verify.** The [tool executor](src/friday/tools/_stubs.py) applies policy and cancellation checks. For supported changes, the [item tool](src/friday/tools/item_tools.py) checks the target and fields against the request. The server compares the actual results with the requested changes before confirming completion.
 4. **Return progress.** Non-streaming chat returns JSON. Streaming chat uses server-sent events (SSE), including `tool_call_start`, `tool_result` and `request_interrupted`. Client-supplied `tools` select the caller-managed function-calling path and bypass the server agent loop.
 
 ### Cloud routing and recovery
 
-The [model router](src/openjarvis/engine/multi.py) follows the ordered `[[intelligence.fallbacks]]` entries in [config.toml](configs/openjarvis/config.toml). The default is `nvidia/nemotron-3.5-super-vl-120b-a12b`, followed by `groq/openai/gpt-oss-120b`. Eligible provider failures can switch models before output begins. A fallback can receive the same conversation and tool evidence as the original model.
+The [model router](src/friday/engine/multi.py) follows the ordered `[[intelligence.fallbacks]]` entries in [config.toml](configs/friday/config.toml). The default is `nvidia/nemotron-3.5-super-vl-120b-a12b`, followed by `groq/openai/gpt-oss-120b`. Eligible provider failures can switch models before output begins. A fallback can receive the same conversation and tool evidence as the original model.
 
 For example, ask Friday to compare two links and save a registration task. If one required page fails, Friday can return the available findings and pause before saving. Use **Retry request** in the same chat. Friday checks current tool permissions, reuses eligible results and retries missing reads. If an external action might already have happened, check the affected service before starting a new request.
 
@@ -243,13 +250,13 @@ For a follow-up, include the previous user and assistant turns in `messages`, ke
 | Data | Where it lives | How Friday uses it |
 | --- | --- | --- |
 | Current conversation | Messages supplied with the request | Reconstructs working context for that run. A conversation ID alone cannot restore the transcript. |
-| Tasks, projects, hackathons and achievements | [`items.db`](src/openjarvis/tools/item_store.py) in the local data directory | Chat and [Today’s item API](src/openjarvis/server/item_routes.py) read and write the same SQLite records. |
+| Tasks, projects, hackathons and achievements | [`items.db`](src/friday/tools/item_store.py) in the local data directory | Chat and [Today’s item API](src/friday/server/item_routes.py) read and write the same SQLite records. |
 | Pending chat retry | [Browser or desktop webview storage](frontend/src/lib/chat-retry.ts) | Retains the original messages and IDs for up to 24 hours. Session storage is the fallback. |
 | Recovery evidence | SQLite tables in `items.db` | Keeps bounded tool outcomes, eligible web results and item receipts for 24 hours. Expired entries are cleaned up on later writes. Creation keys have separate retention. |
-| Personal history | [`personal.db`](src/openjarvis/memory/personal.py) in the local data directory | Stores facts, events, decisions, preferences, commitments, sources, relationships, search indexes and period summaries. The [Memory panel](frontend/src/pages/PersonalMemoryPanel.tsx) manages the default scope. |
-| Legacy facts and documents | [Local facts](src/openjarvis/memory/store.py) in `memory_facts.jsonl` and [SQLite document search](src/openjarvis/tools/storage/sqlite.py) in `memory.db` by default | The local profile imports eligible facts once as private entries. Personal memory replaces the legacy background extractor. Document injection remains off in the shipped configuration. |
+| Personal history | [`personal.db`](src/friday/memory/personal.py) in the local data directory | Stores facts, events, decisions, preferences, commitments, sources, relationships, search indexes and period summaries. The [Memory panel](frontend/src/pages/PersonalMemoryPanel.tsx) manages the default scope. |
+| Legacy facts and documents | [Local facts](src/friday/memory/store.py) in `memory_facts.jsonl` and [SQLite document search](src/friday/tools/storage/sqlite.py) in `memory.db` by default | The local profile imports eligible facts once as private entries. Personal memory replaces the legacy background extractor. Document injection remains off in the shipped configuration. |
 
-The [default data directory](src/openjarvis/core/paths.py) is `~/.openjarvis`. Set `OPENJARVIS_HOME` to a directory outside the source tree to override it. `OPENJARVIS_CONFIG` selects the configuration file. Local storage still allows selected messages, tool results and relevant context to be sent to a configured cloud provider.
+The [default data directory](src/friday/core/paths.py) is `~/.openjarvis`. Set `FRIDAY_HOME` to a directory outside the source tree to override it. `FRIDAY_CONFIG` selects the configuration file. Local storage still allows selected messages, tool results and relevant context to be sent to a configured cloud provider.
 
 **Try personal memory.** Open **Settings → Memory** with the shipped configuration. Save “My capstone project is Aurora” and search for “capstone” there. Both operations stay local. Capture, chat recall, cloud processing and semantic search all start off.
 
@@ -304,7 +311,7 @@ You can also ask **“What should I work on today after class?”** or **“Whic
 
 **Natural phrasing.** Try “I've only got time for one session today” followed by “Plan my day”, or “How should I structure my day? I can squeeze in two blocks.” Friday handles familiar requests locally. For an unfamiliar day or week request or a possible missed limit, it can ask the configured chat model to interpret the request and selected recent user messages in one tool-free call. This may send those messages to a cloud provider. The interpreter gets no Today records, saved memories, assistant replies or tool output. Friday checks that the answer cites your words and fits the supported limits before the local planner uses it.
 
-The [Friday configuration](configs/openjarvis/config.toml) enables `planning_interpreter` under `[server]`. Other configurations default to off. Change the setting and restart the backend to switch it on or off. API clients can opt out per request with `"allow_planning_model": false`. This controls the planning interpreter only. When Friday detects an unresolved limit and interpretation is disabled, fails validation or takes too long (up to 30 seconds), it asks for a session count. Reply with a number from zero to seven.
+The [Friday configuration](configs/friday/config.toml) enables `planning_interpreter` under `[server]`. Other configurations default to off. Change the setting and restart the backend to switch it on or off. API clients can opt out per request with `"allow_planning_model": false`. This controls the planning interpreter only. When Friday detects an unresolved limit and interpretation is disabled, fails validation or takes too long (up to 30 seconds), it asks for a session count. Reply with a number from zero to seven.
 
 **Following up.** In the same chat, try “Plan my day”, “Actually, I only have 30 minutes”, then “One”. Friday asks how many sessions fit and keeps the time budget with your answer. Say “What about tomorrow?” to plan the following day, or “Move the second one to tomorrow” to revise a specific suggested session. Work due earlier is flagged. These suggestions leave Today unchanged. For an unfamiliar correction, the interpreter can receive the latest message and the active planning period.
 
@@ -314,7 +321,7 @@ The web chat includes each turn's original timestamp. Friday uses your chat time
 
 With **Allow cloud processing** and **Use shared memories in chat** enabled, the planner can also use confirmed, shared preferences such as “I prefer one session per day”. A local lookup extracts limits from eligible records in the active scope. The planner never sends those records to a model. Recent statements in chat take priority. Conflicting saved limits prompt a question.
 
-The [coordinator](src/openjarvis/agents/specialists/coordinator.py) uses the built-in item and web tools under current permissions. Portfolio reviews run locally. For research, the configured model may receive up to eight short passages per page to select a quote. The selector receives no tools, chat history or Today records. Friday shows direct excerpts and marks the review partial if screening flags sensitive text, if the model returns an invalid answer or if selection times out. Only supply pages you are comfortable sharing.
+The [coordinator](src/friday/agents/specialists/coordinator.py) uses the built-in item and web tools under current permissions. Portfolio reviews run locally. For research, the configured model may receive up to eight short passages per page to select a quote. The selector receives no tools, chat history or Today records. Friday shows direct excerpts and marks the review partial if screening flags sensitive text, if the model returns an invalid answer or if selection times out. Only supply pages you are comfortable sharing.
 
 Check `specialists` in `GET /v1/capabilities` for available roles. Custom system prompts or caller-supplied tools can change routing. Chat returns `specialists` in JSON or `specialist_progress` events while streaming. A missing required page blocks the proposed plan. If a tool reaches its rate limit, wait for the reported delay before retrying. For `partial_delegation`, retry with the original messages and both IDs to reuse eligible pages under current permissions and refresh Today. See the [workflow checks](test.md#phase-viii-workflows).
 
@@ -339,11 +346,11 @@ Check `specialists` in `GET /v1/capabilities` for available roles. Custom system
 
 ### v1 Status
 1. **Cloud Model Setup & Tests:** Swappable NIM/Groq inference backed by [test_cloud_key_setup.py](tests/server/test_cloud_key_setup.py) and [test_cloud_endpoints.py](tests/engine/test_cloud_endpoints.py).
-2. **Item Store (SQLite + Tool + API):** Tracks `hackathon`, `project`, `task`, and `achievement` items with title, type, due date, status, `needs_update` flag, and notes via [item_store.py](src/openjarvis/tools/item_store.py), `item_store` agent tool, and `/v1/items` routes.
-3. **Quick Capture Flow:** Windows `Right Ctrl` double-tap hotkey listener ([hotkey_listener.py](src/openjarvis/capture/hotkey_listener.py)), configurable Whisper or Deepgram STT ([quick_capture.py](src/openjarvis/capture/quick_capture.py)), Telegram `/capture` fallback ([telegram_fallback.py](src/openjarvis/capture/telegram_fallback.py)), and `POST /v1/items/capture`.
-4. **Smart Reminders:** Daily overdue/upcoming deadline checks and resume/portfolio update reminders ([service.py](src/openjarvis/reminders/service.py)) with configured delivery and `/v1/reminders` routes.
-5. **Personalized Reports:** Morning brief and custom reports ([morning_brief.py](src/openjarvis/reports/morning_brief.py)) built from your saved items and remembered include/exclude preferences via `/v1/brief`.
-6. **Repetition Learning:** [Learns daily and weekly patterns](src/openjarvis/learning/repetition.py) from recent activity. New schedules require approval.
+2. **Item Store (SQLite + Tool + API):** Tracks `hackathon`, `project`, `task`, and `achievement` items with title, type, due date, status, `needs_update` flag, and notes via [item_store.py](src/friday/tools/item_store.py), `item_store` agent tool, and `/v1/items` routes.
+3. **Quick Capture Flow:** Windows `Right Ctrl` double-tap hotkey listener ([hotkey_listener.py](src/friday/capture/hotkey_listener.py)), configurable Whisper or Deepgram STT ([quick_capture.py](src/friday/capture/quick_capture.py)), Telegram `/capture` fallback ([telegram_fallback.py](src/friday/capture/telegram_fallback.py)), and `POST /v1/items/capture`.
+4. **Smart Reminders:** Daily overdue/upcoming deadline checks and resume/portfolio update reminders ([service.py](src/friday/reminders/service.py)) with configured delivery and `/v1/reminders` routes.
+5. **Personalized Reports:** Morning brief and custom reports ([morning_brief.py](src/friday/reports/morning_brief.py)) built from your saved items and remembered include/exclude preferences via `/v1/brief`.
+6. **Repetition Learning:** [Learns daily and weekly patterns](src/friday/learning/repetition.py) from recent activity. New schedules require approval.
 
 ### Later / v2
 - **Finance (Bills & Income):** Manual voice/text tracking of recurring or one-time bills and expected income (deferred to v2).
@@ -362,11 +369,11 @@ Check `specialists` in `GET /v1/capabilities` for available roles. Custom system
 This project is built on **[OpenJarvis](https://github.com/open-jarvis/OpenJarvis)** (*Personal AI, On Personal Devices*), created as part of the Intelligence Per Watt initiative at Hazy Research and the Scaling Intelligence Lab at Stanford SAIL.
 
 <details>
-<summary>OpenJarvis Citation</summary>
+<summary>Friday Citation</summary>
 
 ```bibtex
 @misc{saadfalcon2026openjarvispersonalaipersonal,
-      title={OpenJarvis: Personal AI, On Personal Devices}, 
+      title={OpenJarvis: Personal AI, On Personal Devices},
       author={Jon Saad-Falcon and Avanika Narayan and Robby Manihani and Tanvir Bhathal and Herumb Shandilya and Hakki Orhun Akengin and Gabriel Bo and Andrew Park and Matthew Hart and Caia Costello and Chuan Li and Christopher Ré and Azalia Mirhoseini},
       year={2026},
       eprint={2605.17172},

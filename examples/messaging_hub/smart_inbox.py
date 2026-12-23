@@ -91,7 +91,7 @@ def _print_table(results: list[dict[str, str]]) -> None:
 def _run_demo(model: str, engine_key: str) -> None:
     """Process sample messages through the agent for classification."""
     try:
-        from openjarvis import Jarvis
+        from friday import Jarvis
     except ImportError:
         click.echo(
             "Error: openjarvis is not installed. "
@@ -196,7 +196,7 @@ def _run_channel(channel: str, model: str, engine_key: str) -> None:
     help_text = setup_help.get(
         channel,
         f"Channel '{channel}' requires appropriate credentials.\n"
-        f"Run: jarvis channel list   to see available channels.\n",
+        f"Run: friday channel list   to see available channels.\n",
     )
 
     click.echo(help_text)
@@ -207,10 +207,10 @@ def _run_channel(channel: str, model: str, engine_key: str) -> None:
 
     # Demonstrate how the channel integration would work
     click.echo("Example integration code:\n")
-    click.echo("  from openjarvis import Jarvis")
+    click.echo("  from friday import Jarvis")
     click.echo(f'  j = Jarvis(model="{model}", engine_key="{engine_key}")')
     click.echo("  # Listen for incoming messages on the channel")
-    click.echo(f'  # See: jarvis channel status  (to verify "{channel}" is connected)')
+    click.echo(f'  # See: friday channel status  (to verify "{channel}" is connected)')
     click.echo('  response = j.ask(message, agent="orchestrator",')
     click.echo('                   tools=["think", "memory_store", "memory_search"])')
     click.echo()

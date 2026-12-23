@@ -1,11 +1,11 @@
 from datetime import date, timedelta
 
-from openjarvis.agents.specialists.planning import (
+from friday.agents.specialists.planning import (
     PlanningAgent,
     PortfolioAgent,
     WorkloadAgent,
 )
-from openjarvis.agents.specialists.sources import Evidence, Record, SourceError
+from friday.agents.specialists.sources import Evidence, Record, SourceError
 
 DAY = date(2027, 1, 20)
 

@@ -3,15 +3,15 @@
 
 from __future__ import annotations
 
-from openjarvis.cli.serve import _resolve_server_model
+from friday.cli.serve import _resolve_server_model
 
 
 def test_startup_uses_explicit_fallback_when_default_is_unavailable(monkeypatch):
     import importlib
 
-    from openjarvis.core.config import IntelligenceFallbackConfig, JarvisConfig
+    from friday.core.config import IntelligenceFallbackConfig, JarvisConfig
 
-    module = importlib.import_module("openjarvis.cli.serve")
+    module = importlib.import_module("friday.cli.serve")
     config = JarvisConfig()
     config.intelligence.default_model = "primary"
     config.intelligence.fallbacks = [
@@ -37,9 +37,9 @@ def test_startup_uses_explicit_fallback_when_default_is_unavailable(monkeypatch)
 def test_startup_honors_legacy_fallback_model(monkeypatch):
     import importlib
 
-    from openjarvis.core.config import JarvisConfig
+    from friday.core.config import JarvisConfig
 
-    module = importlib.import_module("openjarvis.cli.serve")
+    module = importlib.import_module("friday.cli.serve")
     config = JarvisConfig()
     config.intelligence.default_model = "primary"
     config.intelligence.fallback_model = "groq/model"
@@ -53,7 +53,7 @@ def test_startup_honors_legacy_fallback_model(monkeypatch):
     resolved, model = module._resolve_startup_engine(config, None, None)
     assert resolved[0] == "cloud"
     assert model == "groq/model"
-from openjarvis.core.config import JarvisConfig
+from friday.core.config import JarvisConfig
 
 
 class _FakeEngine:

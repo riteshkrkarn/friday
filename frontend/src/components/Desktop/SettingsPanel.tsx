@@ -1,4 +1,5 @@
 // Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
+import { storageKey } from '../../lib/storage-key';
 import { useState, useEffect } from 'react';
 import type React from 'react';
 
@@ -18,7 +19,7 @@ const DEFAULT_SETTINGS: Settings = {
   theme: 'dark',
 };
 
-const STORAGE_KEY = 'openjarvis-settings';
+const STORAGE_KEY = storageKey('settings');
 
 function loadSettings(): Settings {
   try {

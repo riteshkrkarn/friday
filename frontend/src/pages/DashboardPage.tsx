@@ -43,7 +43,7 @@ export function DashboardPage() {
                   title="No requests yet"
                   body="Send a message and this page fills in: cost on this device next to the cloud price, power draw, and a trace of every step."
                   action={
-                    <button type="button" onClick={() => navigate('/')} className="tn-btn tn-btn-primary">
+                    <button type="button" onClick={() => navigate('/chat')} className="tn-btn tn-btn-primary">
                       <MessageSquare size={16} aria-hidden="true" />
                       Open Chat
                     </button>

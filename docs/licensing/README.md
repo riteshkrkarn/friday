@@ -12,7 +12,7 @@ At the time of inspection, `main` was the only published branch. Several other b
 
 ## Upstream and attribution
 
-- The root [LICENSE](../../LICENSE) is Apache License 2.0 and contains the OpenJarvis copyright notice. The [README](../../README.md) and [NOTICE](../../NOTICE) identify OpenJarvis as the base.
+- The root [LICENSE](../../LICENSE) is Apache License 2.0 and contains the Friday copyright notice. The [README](../../README.md) and [NOTICE](../../NOTICE) identify Friday as the base.
 - The inspected OpenJarvis `main` was `a626c1b359cbcd989328f96556e0b53f86bd7ae2`. The Git merge base with Friday was `c05ebe99e524a269a08d017ce3730a436ab4c46b`. A merge base identifies shared history for comparison, not a legal determination of authorship or the scope of the upstream license.
 - The tracked files in both the current Friday checkout and inspected upstream tree contained a root `LICENSE` and no file named `NOTICE`. The repository search did not establish whether individual assets or bundled dependencies carry separate notices.
 - [Modified upstream file candidates](modified-upstream-files.txt) lists paths present in the merge base and modified in Friday at `79a7bfb2b070c3f3bbd3daa5dcb2e55da4a8664a`. It is an inventory for review. It does not itself establish compliance with the Apache license's requirement for notices on modified files. It excludes new, deleted and renamed paths, and cannot resolve the origin of imported code or assets.
@@ -24,7 +24,7 @@ At the time of inspection, `main` was the only published branch. Several other b
 2. **Desktop license metadata.** The Python package declares Apache 2.0, while `frontend/src-tauri/Cargo.toml` declares MIT. The same MIT declaration exists in the inspected OpenJarvis upstream. Confirm the intended license and whether there are separate applicable terms before changing this metadata or presenting the desktop package as exclusively Apache-licensed.
 3. **Assets and dependencies.** Inventory the licenses and attribution requirements for shipped code, fonts, icons, logos, media, and transitive dependencies in each source or binary distribution. The retained OpenJarvis-branded assets and demo reel need particular review for copyright, trademark and branding permissions. A dependency manifest alone is not proof of a package's redistribution rights.
 4. **Distribution contents.** Confirm that source archives, Python wheels, desktop installers and any future binary releases include the applicable license and notices. Check each artifact independently. Do not remove existing upstream copyright or attribution notices.
-5. **Name and branding.** Review the rights to the Friday name and logos in the intended markets and avoid implying endorsement by OpenJarvis. This inventory does not include a trademark clearance search.
+5. **Name and branding.** Review the rights to the Friday name and logos in the intended markets and avoid implying endorsement by Friday. This inventory does not include a trademark clearance search.
 
 The [Apache 2.0 license](https://apache.org/licenses/LICENSE-2.0.html) is the primary source for its redistribution and trademark conditions. The [Apache licensing guide](https://infra.apache.org/licensing-howto.html) explains that notice and license contents depend on what is actually included in a distribution.
 

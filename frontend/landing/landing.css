@@ -1,3 +1,5 @@
+@import "../brand.css";
+
 @font-face {
   font-family: Archivo;
   src: url('@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2') format('woff2');
@@ -13,11 +15,11 @@
 }
 
 :root {
-  --ink: #0b1826;
-  --orange: #ff5b13;
-  --paper: #fafaf7;
-  --sky: #87cfff;
-  --mint: #84e1bd;
+  --ink: var(--friday-ink);
+  --orange: var(--friday-orange);
+  --paper: var(--friday-paper);
+  --sky: var(--friday-sky);
+  --mint: var(--friday-mint);
   --slate: #495866;
   --station: var(--paper);
   color: var(--ink);
@@ -99,6 +101,7 @@ nav a:hover::after, .text-link:hover::after { transform: scaleX(1); }
 .button:hover { background: #254363; }
 .button .icon:last-child, .text-link .icon { transition: transform .2s; }
 .button:hover .icon:last-child, .text-link:hover .icon { transform: translate(2px,-2px); }
+.primary:hover .icon:last-child { transform: translateX(3px); }
 .github { gap: 9px; justify-self: end; padding: 13px 20px; font-size: .975rem; }
 .menu { display: none; }
 
@@ -292,7 +295,8 @@ h3 { font-size: clamp(1.4rem, 1.95vw, 2rem); line-height: 1.18; font-weight: 670
   padding: 16px clamp(22px, 2.3vw, 40px);
 }
 .example-bar { color: white; background: var(--ink); }
-.example-bar img { outline: 1px solid #81909e; border-radius: 6px; }
+.example-bar img { background: var(--sky); border-radius: 8px; padding: 2px; }
+.example-bar .friday-route { --route-surface: var(--ink); color: var(--sky); margin-left: 5px; }
 .example-bar span:first-child { font-size: 1.25rem; font-weight: 660; gap: 12px; }
 .caption { font-size: .73rem; font-weight: 580; }
 /* Reserve space for the longest reply so the controls stay in place. */
@@ -306,8 +310,8 @@ h3 { font-size: clamp(1.4rem, 1.95vw, 2rem); line-height: 1.18; font-weight: 670
   max-width: 85%;
   margin-left: auto;
   padding: 15px 20px;
-  border-radius: 18px 18px 2px 18px;
-  background: #e2f4ff;
+  border-radius: var(--friday-bubble);
+  background: var(--friday-mist);
 }
 .response { margin-top: 32px; }
 .response p { margin-top: 9px; }
@@ -540,6 +544,7 @@ details[open] summary::after { content: "−"; }
   .back { grid-row: 1; grid-column: 3; justify-self: end; }
 }
 @media (max-width: 380px) {
+  .example-bar .friday-route { display: none; }
   .mast { gap: 8px; }
   .actions { gap: 13px; }
   .watch, .primary { font-size: .86rem; }

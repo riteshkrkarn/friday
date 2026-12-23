@@ -1,4 +1,4 @@
-"""Tests for openjarvis.evals.comparison.table_gen."""
+"""Tests for friday.evals.comparison.table_gen."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import pytest
 
 pl = pytest.importorskip("polars")
 
-from openjarvis.evals.comparison.table_gen import (  # noqa: E402
+from friday.evals.comparison.table_gen import (  # noqa: E402
     MixedCommitError,
     ResultsFrame,
     load_results,
@@ -91,11 +91,11 @@ class TestLoadResults:
 
 class TestRenderBooktabs:
     def test_emits_valid_tabular(self) -> None:
-        from openjarvis.evals.comparison.table_gen import _render_booktabs
+        from friday.evals.comparison.table_gen import _render_booktabs
 
         df = pl.DataFrame(
             {
-                "row": ["hermes", "openjarvis"],
+                "row": ["hermes", "friday"],
                 "col1": [0.42, 0.55],
                 "col2": [0.30, 0.40],
             }
@@ -108,17 +108,17 @@ class TestRenderBooktabs:
         )
         assert "\\begin{tabular}" in fragment
         assert "\\end{tabular}" in fragment
-        assert "hermes" in fragment and "openjarvis" in fragment
+        assert "hermes" in fragment and "friday" in fragment
         assert "0.42" in fragment
         assert "\\documentclass{standalone}" in standalone
         assert fragment in standalone
 
     def test_missing_cell_renders_em_dash(self) -> None:
-        from openjarvis.evals.comparison.table_gen import _render_booktabs
+        from friday.evals.comparison.table_gen import _render_booktabs
 
         df = pl.DataFrame(
             {
-                "row": ["hermes", "openjarvis"],
+                "row": ["hermes", "friday"],
                 "col1": [None, 0.55],
             },
             schema={"row": pl.Utf8, "col1": pl.Float64},
@@ -134,7 +134,7 @@ class TestRenderBooktabs:
 
 class TestT1Builder:
     def test_t1_builds_from_synthetic_results(self) -> None:
-        from openjarvis.evals.comparison.table_gen import (
+        from friday.evals.comparison.table_gen import (
             ResultsFrame,
             _build_t1,
         )
@@ -143,7 +143,7 @@ class TestT1Builder:
             {
                 "framework": [
                     "hermes",
-                    "openjarvis",
+                    "friday",
                     "openclaw",
                     "openjarvis-distilled",
                 ],
@@ -166,7 +166,7 @@ class TestT1Builder:
 
 class TestT2Builder:
     def test_t2_emits_efficiency_table(self) -> None:
-        from openjarvis.evals.comparison.table_gen import (
+        from friday.evals.comparison.table_gen import (
             ResultsFrame,
             _build_t2,
         )
@@ -174,9 +174,9 @@ class TestT2Builder:
         rows = []
         for fwk, model in [
             ("hermes", "qwen-9b"),
-            ("openjarvis", "qwen-9b"),
+            ("friday", "qwen-9b"),
             ("hermes", "claude-opus-46"),
-            ("openjarvis", "claude-opus-46"),
+            ("friday", "claude-opus-46"),
         ]:
             for metric, mean in [
                 ("latency_seconds", 5.0),
@@ -213,11 +213,11 @@ class TestT3to7Builders:
         ["_build_t3", "_build_t4", "_build_t5", "_build_t6", "_build_t7"],
     )
     def test_builder_emits_tabular(self, builder_name: str) -> None:
-        import openjarvis.evals.comparison.table_gen as m
+        import friday.evals.comparison.table_gen as m
 
         builder = getattr(m, builder_name)
         rows = []
-        for fwk in ["hermes", "openjarvis"]:
+        for fwk in ["hermes", "friday"]:
             for bench in ["gaia", "pinchbench"]:
                 for metric in [
                     "accuracy",
@@ -248,7 +248,7 @@ class TestT3to7Builders:
 
 class TestTableBuilderRegistry:
     def test_registry_has_all_seven(self) -> None:
-        from openjarvis.evals.comparison.table_gen import _TABLE_BUILDERS
+        from friday.evals.comparison.table_gen import _TABLE_BUILDERS
 
         assert set(_TABLE_BUILDERS.keys()) == {
             "T1",
@@ -265,7 +265,7 @@ class TestTableGenCLI:
     def test_cli_writes_fragment_and_preview(self, tmp_path: Path) -> None:
         from click.testing import CliRunner
 
-        from openjarvis.evals.comparison.table_gen import main
+        from friday.evals.comparison.table_gen import main
 
         results_dir = tmp_path / "results"
         results_dir.mkdir()

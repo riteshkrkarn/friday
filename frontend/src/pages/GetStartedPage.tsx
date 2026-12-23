@@ -46,7 +46,7 @@ const WALKTHROUGH_STEPS: WalkthroughStep[] = [
       'Smart auto-named chat history with inline rename & delete',
     ],
     actionLabel: 'Open Chat',
-    actionPath: '/',
+    actionPath: '/chat',
     icon: MessageSquare,
   },
   {
@@ -189,7 +189,7 @@ function Section({
 
 /** Quick links to the main sections of the workspace. */
 const WORKSPACE_MAP = [
-  { letter: 'C', label: 'Chat', desc: 'Talk to Friday, run tools & Deep Research', path: '/' },
+  { letter: 'C', label: 'Chat', desc: 'Talk to Friday, run tools & Deep Research', path: '/chat' },
   { letter: 'T', label: 'Today', desc: 'Morning brief, Item Store & learned rules', path: '/today' },
   { letter: 'D', label: 'Data Sources', desc: 'Local folders, Email & Telegram channels', path: '/data-sources' },
   { letter: 'S', label: 'Skills', desc: 'Review and enable GitHub skills for Chat', path: '/skills' },
@@ -222,7 +222,7 @@ export function GetStartedPage() {
           title="Walkthrough"
           description="Six stops through what Friday does, each with a button that takes you there."
           actions={
-            <button type="button" onClick={() => navigate('/')} className="tn-btn">
+            <button type="button" onClick={() => navigate('/chat')} className="tn-btn">
               <MessageSquare size={16} aria-hidden="true" />
               Open Chat
             </button>
@@ -393,11 +393,11 @@ export function GetStartedPage() {
                 <p className="text-[13px]" style={{ color: SECONDARY }}>
                   Start the Friday API server and Web UI locally:
                 </p>
-                <CodeBlock code={'jarvis serve --port 8000'} />
+                <CodeBlock code={'friday serve --port 8005'} />
                 <p className="text-[13px]" style={{ color: SECONDARY }}>
                   Run diagnostics or start the interactive CLI:
                 </p>
-                <CodeBlock code={'jarvis doctor\njarvis chat'} />
+                <CodeBlock code={'friday doctor\nfriday chat'} />
               </Section>
             )}
 

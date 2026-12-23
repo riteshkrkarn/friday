@@ -9,16 +9,16 @@ from unittest.mock import MagicMock
 
 import pytest
 
-pytest.importorskip("fastapi", reason="openjarvis[server] not installed")
+pytest.importorskip("fastapi", reason=".[server] not installed")
 
-from openjarvis.channels._stubs import (
+from friday.channels._stubs import (
     BaseChannel,
     ChannelHandler,
     ChannelStatus,
 )
-from openjarvis.core.events import EventBus
-from openjarvis.server.channel_bridge import ChannelBridge
-from openjarvis.server.session_store import SessionStore
+from friday.core.events import EventBus
+from friday.server.channel_bridge import ChannelBridge
+from friday.server.session_store import SessionStore
 
 
 class FakeChannel(BaseChannel):
@@ -119,10 +119,10 @@ class TestBackwardCompatible:
 
 class TestCommandParsing:
     def test_capture_uses_message_metadata_when_available(self, bridge, monkeypatch):
-        from openjarvis.capture.telegram_fallback import capture_message_key
+        from friday.capture.telegram_fallback import capture_message_key
 
         handler = MagicMock(return_value="Saved")
-        monkeypatch.setattr("openjarvis.capture.telegram_fallback.handle_telegram_capture", handler)
+        monkeypatch.setattr("friday.capture.telegram_fallback.handle_telegram_capture", handler)
         assert bridge.handle_incoming(
             "user1", "/capture a task", "telegram",
             metadata={"conversation_id": "chat-1", "message_id": "message-1"},

@@ -2,17 +2,17 @@
 
 from unittest.mock import MagicMock, call, patch
 
-from openjarvis.core.config import JarvisConfig
+from friday.core.config import JarvisConfig
 
 
 def test_get_speech_backend_explicit():
     """Explicit backend selection works."""
-    from openjarvis.speech._discovery import get_speech_backend
+    from friday.speech._discovery import get_speech_backend
 
     config = JarvisConfig()
     config.speech.backend = "faster-whisper"
 
-    with patch("openjarvis.speech._discovery._create_backend") as mock_create:
+    with patch("friday.speech._discovery._create_backend") as mock_create:
         mock_backend = type(
             "MockBackend",
             (),
@@ -30,7 +30,7 @@ def test_get_speech_backend_explicit():
 
 def test_get_speech_backend_returns_none_if_nothing_available():
     """Returns None when no backend can be created."""
-    from openjarvis.speech._discovery import get_speech_backend
+    from friday.speech._discovery import get_speech_backend
 
     config = JarvisConfig()
     config.speech.backend = "nonexistent"
@@ -41,7 +41,7 @@ def test_get_speech_backend_returns_none_if_nothing_available():
 
 def test_auto_discovery_priority():
     """Auto mode tries backends in priority order."""
-    from openjarvis.speech._discovery import DISCOVERY_ORDER
+    from friday.speech._discovery import DISCOVERY_ORDER
 
     assert DISCOVERY_ORDER[0] == "faster-whisper"
     assert "openai" in DISCOVERY_ORDER
@@ -50,7 +50,7 @@ def test_auto_discovery_priority():
 
 def test_auto_discovery_skips_unhealthy_backend() -> None:
     """Do not open the microphone for a backend that cannot transcribe."""
-    from openjarvis.speech._discovery import get_speech_backend
+    from friday.speech._discovery import get_speech_backend
 
     config = JarvisConfig()
     config.speech.backend = "auto"
@@ -60,7 +60,7 @@ def test_auto_discovery_skips_unhealthy_backend() -> None:
     healthy.health.return_value = True
 
     with patch(
-        "openjarvis.speech._discovery._create_backend",
+        "friday.speech._discovery._create_backend",
         side_effect=[unhealthy, healthy],
     ) as create:
         result = get_speech_backend(config)
@@ -73,7 +73,7 @@ def test_auto_discovery_skips_unhealthy_backend() -> None:
 
 
 def test_auto_discovery_continues_when_health_check_raises() -> None:
-    from openjarvis.speech._discovery import get_speech_backend
+    from friday.speech._discovery import get_speech_backend
 
     config = JarvisConfig()
     config.speech.backend = "auto"
@@ -83,14 +83,14 @@ def test_auto_discovery_continues_when_health_check_raises() -> None:
     healthy.health.return_value = True
 
     with patch(
-        "openjarvis.speech._discovery._create_backend",
+        "friday.speech._discovery._create_backend",
         side_effect=[broken, healthy],
     ):
         assert get_speech_backend(config) is healthy
 
 
 def test_explicit_unhealthy_backend_is_unavailable() -> None:
-    from openjarvis.speech._discovery import get_speech_backend
+    from friday.speech._discovery import get_speech_backend
 
     config = JarvisConfig()
     config.speech.backend = "faster-whisper"
@@ -98,7 +98,7 @@ def test_explicit_unhealthy_backend_is_unavailable() -> None:
     backend.health.return_value = False
 
     with patch(
-        "openjarvis.speech._discovery._create_backend",
+        "friday.speech._discovery._create_backend",
         return_value=backend,
     ):
         assert get_speech_backend(config) is None

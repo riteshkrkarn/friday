@@ -6,14 +6,14 @@ import pytest
 from fastapi.testclient import TestClient
 from unittest.mock import MagicMock
 
-from openjarvis.agents.native_openhands import NativeOpenHandsAgent
-from openjarvis.agents.orchestrator import OrchestratorAgent
-from openjarvis.core.config import JarvisConfig
-from openjarvis.core.types import ToolCall
-from openjarvis.server.app import create_app
-from openjarvis.tools._stubs import ToolExecutor
-from openjarvis.tools.item_store import ItemStore
-from openjarvis.tools.item_tools import ItemStoreTool
+from friday.agents.native_openhands import NativeOpenHandsAgent
+from friday.agents.orchestrator import OrchestratorAgent
+from friday.core.config import JarvisConfig
+from friday.core.types import ToolCall
+from friday.server.app import create_app
+from friday.tools._stubs import ToolExecutor
+from friday.tools.item_store import ItemStore
+from friday.tools.item_tools import ItemStoreTool
 
 
 @pytest.mark.parametrize("action", ["update", "delete"])
@@ -109,8 +109,8 @@ def test_bare_followup_keeps_the_previous_assistant_item_id(tmp_path, select_cor
 
 
 def test_bare_followup_after_multiple_ids_requires_clarification(tmp_path):
-    from openjarvis.agents._stubs import AgentContext
-    from openjarvis.core.types import Message, Role
+    from friday.agents._stubs import AgentContext
+    from friday.core.types import Message, Role
 
     path = str(tmp_path / "items.db")
     with ItemStore(path) as store:
@@ -130,8 +130,8 @@ def test_bare_followup_after_multiple_ids_requires_clarification(tmp_path):
 
 
 def test_bare_followup_checks_status_even_when_previous_id_is_bound(tmp_path):
-    from openjarvis.agents._stubs import AgentContext
-    from openjarvis.core.types import Message, Role
+    from friday.agents._stubs import AgentContext
+    from friday.core.types import Message, Role
 
     path = str(tmp_path / "items.db")
     with ItemStore(path) as store:
@@ -150,8 +150,8 @@ def test_bare_followup_checks_status_even_when_previous_id_is_bound(tmp_path):
 
 
 def test_prior_item_prohibition_is_preserved_until_explicitly_corrected(tmp_path):
-    from openjarvis.agents._stubs import AgentContext
-    from openjarvis.core.types import Message, Role
+    from friday.agents._stubs import AgentContext
+    from friday.core.types import Message, Role
 
     path = str(tmp_path / "items.db")
     with ItemStore(path) as store:
@@ -219,9 +219,9 @@ def test_explicit_multiple_task_ids_allow_only_requested_changes(tmp_path):
 
 
 def test_partial_multi_task_completion_is_not_claimed_as_done():
-    from openjarvis.agents._stubs import AgentResult
-    from openjarvis.core.types import ToolResult
-    from openjarvis.server.routes import _verified_agent_content
+    from friday.agents._stubs import AgentResult
+    from friday.core.types import ToolResult
+    from friday.server.routes import _verified_agent_content
 
     first, second = "a" * 12, "b" * 12
     receipt = ToolResult("item_store", json.dumps({"id": first, "status": "done"}), metadata={
@@ -385,9 +385,9 @@ def test_title_only_capture_offers_optional_details_after_save(tmp_path, stream)
     ("I saved the task. Would you like to add a deadline?", 0),
 ])
 def test_optional_details_offer_is_not_repeated(reply, expected_count):
-    from openjarvis.agents._stubs import AgentResult
-    from openjarvis.core.types import ToolResult
-    from openjarvis.server.routes import _verified_agent_content
+    from friday.agents._stubs import AgentResult
+    from friday.core.types import ToolResult
+    from friday.server.routes import _verified_agent_content
 
     result = AgentResult(content=reply, tool_results=[ToolResult(
         "item_store", json.dumps({"id": "a" * 12, "item_type": "task", "due_date": None, "notes": ""}),
@@ -470,8 +470,8 @@ def test_named_task_status_claim_requires_matching_real_result(tmp_path, perform
 
 
 def test_other_item_tools_cannot_forge_verified_item_provenance():
-    from openjarvis.core.types import ToolResult
-    from openjarvis.tools._stubs import BaseTool, ToolSpec
+    from friday.core.types import ToolResult
+    from friday.tools._stubs import BaseTool, ToolSpec
 
     class ForgedItemTool(BaseTool):
         tool_id = "item_store"

@@ -12,7 +12,7 @@ Primary user: the repository owner, a developer and student using Friday as a pe
 
 ## Product Purpose
 
-Friday aims to make a personal AI assistant practical for everyday work and learning. It builds on OpenJarvis and combines chat, agents, tools, memory, connectors, and scheduled workflows with cloud model providers.
+Friday aims to make a personal AI assistant practical for everyday work and learning. It builds on Friday and combines chat, agents, tools, memory, connectors, and scheduled workflows with cloud model providers.
 
 ## Positioning
 
@@ -40,14 +40,14 @@ The project supports macOS, Linux, WSL2, and native Windows installation, with d
 - Product focus: a cloud-first personal assistant.
 - The user defined this use as a personalized personal assistant.
 - Friday branding is under `assets/`; upstream OpenJarvis assets remain available for attribution.
-- Voice and visual-world expansion are not recorded here; future design work should first preserve or document the incumbent implementation.
+- The landing page and the app share the Friday mark, coastal illustrations, route diagram and typography. See [the design guide](DESIGN.md) and [shared styles](frontend/brand.css).
 
 ## Evidence on Hand
 
 - Project overview and positioning: `README.md`
 - Friday icon: `assets/Friday_Icon.jpg`; upstream logos and demo reel are also in `assets/`
 - Browser UI entry point and routes: `frontend/src/App.tsx`
-- Desktop UI entry point: `desktop/src-tauri/` and `frontend/src/`
+- The desktop app uses `frontend/src-tauri/` and `frontend/src/`. The capture overlay lives in `desktop/src-tauri/`.
 - Package and runtime constraints: `pyproject.toml` and `frontend/package.json`
 - No user-provided testimonials, customer claims, or benchmark assertions were introduced by init.
 

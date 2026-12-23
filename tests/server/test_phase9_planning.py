@@ -8,10 +8,10 @@ from threading import Event
 import pytest
 from fastapi.testclient import TestClient
 
-from openjarvis.agents.specialists import budget
-from openjarvis.agents.specialists.interpretation import planning_candidate
-from openjarvis.core.config import JarvisConfig, load_config
-from openjarvis.tools.item_store import ItemStore
+from friday.agents.specialists import budget
+from friday.agents.specialists.interpretation import planning_candidate
+from friday.core.config import JarvisConfig, load_config
+from friday.tools.item_store import ItemStore
 from tests.server.test_phase6_reports import ask
 from tests.server.test_phase6_stores import friday
 from tests.server.test_phase8_availability import prepare
@@ -233,7 +233,7 @@ def test_unrelated_chat_and_mixed_actions_stay_on_normal_routes(text):
 
 def test_configuration_is_opt_in_outside_friday():
     assert JarvisConfig().server.planning_interpreter is False
-    cfg = load_config(Path(__file__).parents[2] / "configs/openjarvis/config.toml")
+    cfg = load_config(Path(__file__).parents[2] / "configs/friday/config.toml")
     assert cfg.server.planning_interpreter is True
 
 

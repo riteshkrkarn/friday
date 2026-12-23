@@ -1,4 +1,4 @@
-"""Tests for model resolution fallback chain in jarvis ask."""
+"""Tests for model resolution fallback chain in friday ask."""
 
 from __future__ import annotations
 
@@ -8,10 +8,10 @@ from unittest import mock
 import pytest
 from click.testing import CliRunner
 
-from openjarvis.cli import cli
-from openjarvis.core.config import JarvisConfig
+from friday.cli import cli
+from friday.core.config import JarvisConfig
 
-_ask_mod = importlib.import_module("openjarvis.cli.ask")
+_ask_mod = importlib.import_module("friday.cli.ask")
 
 
 def _mock_engine():
@@ -33,11 +33,11 @@ def _register_agents():
     """Re-register agents after the conftest registry clear.
 
     The default ``JarvisConfig().agent.default_agent`` is ``"simple"``,
-    so ``jarvis ask "..."`` (without ``--agent``) routes through SimpleAgent.
+    so ``friday ask "..."`` (without ``--agent``) routes through SimpleAgent.
     Without this re-registration, that path raises ``Unknown agent: simple``.
     """
-    from openjarvis.agents.simple import SimpleAgent
-    from openjarvis.core.registry import AgentRegistry
+    from friday.agents.simple import SimpleAgent
+    from friday.core.registry import AgentRegistry
 
     if not AgentRegistry.contains("simple"):
         AgentRegistry.register_value("simple", SimpleAgent)
@@ -238,7 +238,7 @@ class TestAskModelResolution:
 
     def test_router_selects_small_model_for_simple_query(self) -> None:
         """When routing is enabled, a low complexity query routes to smallest model."""
-        from openjarvis.intelligence.model_catalog import register_builtin_models
+        from friday.intelligence.model_catalog import register_builtin_models
 
         register_builtin_models()
         engine = _mock_engine()

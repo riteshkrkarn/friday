@@ -7,9 +7,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from openjarvis.agents.research_loop import DEFAULT_PLANNER_MODEL
-from openjarvis.core.config import JarvisConfig
-from openjarvis.server import research_router
+from friday.agents.research_loop import DEFAULT_PLANNER_MODEL
+from friday.core.config import JarvisConfig
+from friday.server import research_router
 
 
 class _DummyEngine:

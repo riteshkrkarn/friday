@@ -3,7 +3,7 @@ import time
 
 import pytest
 
-from openjarvis.memory.personal import PersonalMemory, Scope
+from friday.memory.personal import PersonalMemory, Scope
 
 
 def test_import_is_atomic_private_and_restart_safe(tmp_path):

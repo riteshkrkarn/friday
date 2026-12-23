@@ -7,7 +7,7 @@ from pathlib import Path
 
 import yaml
 
-from openjarvis.cli.serve import serve
+from friday.cli.serve import serve
 
 RENDER_BLUEPRINT = Path(__file__).resolve().parents[2] / "render.yaml"
 RENDER_DOC = Path(__file__).resolve().parents[2] / "docs/deployment/render.md"

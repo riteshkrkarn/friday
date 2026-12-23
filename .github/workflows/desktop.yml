@@ -80,7 +80,7 @@ jobs:
         run: |
           uv sync --locked --extra dev --extra desktop --extra inference-cloud --extra inference-google --group desktop-native
           uv run python -c "import sysconfig, openjarvis_rust; assert sysconfig.get_platform() == 'win-amd64'; print('x64 backend and Rust extension import OK')"
-          uv run jarvis --version
+          uv run friday --version
           uv run pytest tests/hardware/test_hardware_profiles.py tests/core/test_utils.py -q
 
       - name: Download ARM64 Ollama and stage test bundle
@@ -106,7 +106,7 @@ jobs:
         shell: bash
         run: |
           node frontend/src-tauri/scripts/verify-arm64-pe.mjs \
-            frontend/src-tauri/target/aarch64-pc-windows-msvc/release/openjarvis-desktop.exe \
+            frontend/src-tauri/target/aarch64-pc-windows-msvc/release/friday-desktop.exe \
             frontend/src-tauri/binaries/ollama-aarch64-pc-windows-msvc.exe \
             frontend/src-tauri/binaries/ollama-runtime-aarch64-pc-windows-msvc/lib/ollama/llama-server.exe
           frontend/src-tauri/binaries/ollama-aarch64-pc-windows-msvc.exe --version
@@ -619,7 +619,7 @@ jobs:
         shell: bash
         run: |
           node frontend/src-tauri/scripts/verify-arm64-pe.mjs \
-            frontend/src-tauri/target/aarch64-pc-windows-msvc/release/openjarvis-desktop.exe \
+            frontend/src-tauri/target/aarch64-pc-windows-msvc/release/friday-desktop.exe \
             frontend/src-tauri/binaries/ollama-aarch64-pc-windows-msvc.exe \
             frontend/src-tauri/binaries/ollama-runtime-aarch64-pc-windows-msvc/lib/ollama/llama-server.exe
 
@@ -698,12 +698,12 @@ jobs:
             gh release upload "$STABLE_TAG" "$DOWNLOAD_DIR/$alias" \
               --repo "$GITHUB_REPOSITORY" --clobber
           done <<EOF
-          OpenJarvis_${VERSION}_universal.dmg OpenJarvis_universal.dmg
-          OpenJarvis_${VERSION}_x64-setup.exe OpenJarvis_x64-setup.exe
-          OpenJarvis_${VERSION}_arm64-setup.exe OpenJarvis_arm64-setup.exe
-          OpenJarvis_${VERSION}_amd64.deb OpenJarvis_amd64.deb
-          OpenJarvis-${VERSION}-1.x86_64.rpm OpenJarvis_x86_64.rpm
-          OpenJarvis_${VERSION}_amd64.AppImage OpenJarvis_amd64.AppImage
+          Friday_${VERSION}_universal.dmg Friday_universal.dmg
+          Friday_${VERSION}_x64-setup.exe Friday_x64-setup.exe
+          Friday_${VERSION}_arm64-setup.exe Friday_arm64-setup.exe
+          Friday_${VERSION}_amd64.deb Friday_amd64.deb
+          Friday-${VERSION}-1.x86_64.rpm Friday_x86_64.rpm
+          Friday_${VERSION}_amd64.AppImage Friday_amd64.AppImage
           EOF
 
       - name: Publish verified stable release

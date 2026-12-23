@@ -31,7 +31,7 @@ def main():
         parser.error("Rates must be finite and nonnegative")
     provider = args.provider
     with TemporaryDirectory() as home:
-        # OpenJarvis computes some default paths at import time.
+        # Friday computes some default paths at import time.
         os.environ["OPENJARVIS_HOME"] = home
         os.environ.pop("OPENJARVIS_CONFIG", None)
         # Provider errors can contain account IDs. Print only normalized results.

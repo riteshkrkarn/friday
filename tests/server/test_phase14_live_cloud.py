@@ -7,14 +7,14 @@ from unittest.mock import MagicMock
 import httpx
 import pytest
 
-from openjarvis.agents import native_openhands
-from openjarvis.engine.cloud import CloudEngine
-from openjarvis.engine.nim import NIMEngine
-from openjarvis.server.repository_skills import RepositorySkills
-from openjarvis.skills.sources.github import GitHubResolver
-from openjarvis.tools import description_loader
-from openjarvis.tools.calculator import CalculatorTool
-from openjarvis.tools.think import ThinkTool
+from friday.agents import native_openhands
+from friday.engine.cloud import CloudEngine
+from friday.engine.nim import NIMEngine
+from friday.server.repository_skills import RepositorySkills
+from friday.skills.sources.github import GitHubResolver
+from friday.tools import description_loader
+from friday.tools.calculator import CalculatorTool
+from friday.tools.think import ThinkTool
 from tests.server.test_phase14_skills import SHA, URL, snapshot
 
 pytestmark = pytest.mark.skipif(

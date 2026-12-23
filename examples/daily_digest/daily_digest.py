@@ -56,7 +56,7 @@ def main() -> None:
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
     try:
-        from openjarvis import Jarvis
+        from friday import Jarvis
     except ImportError:
         print(
             "Error: openjarvis is not installed. "

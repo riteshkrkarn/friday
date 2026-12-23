@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from openjarvis.core.registry import ToolRegistry
-from openjarvis.tools.code_interpreter import CodeInterpreterTool
+from friday.core.registry import ToolRegistry
+from friday.tools.code_interpreter import CodeInterpreterTool
 
 
 class TestCodeInterpreterTool:

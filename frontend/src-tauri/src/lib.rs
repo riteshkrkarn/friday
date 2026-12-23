@@ -8,11 +8,11 @@ use tauri_plugin_autostart::MacosLauncher;
 use tokio::sync::Mutex;
 
 const OLLAMA_PORT: u16 = 11434;
-const DEFAULT_JARVIS_PORT: u16 = 8005;
+const DEFAULT_FRIDAY_PORT: u16 = 8005;
 
-fn parse_jarvis_port(value: Option<&str>) -> Result<u16, String> {
+fn parse_friday_port(value: Option<&str>) -> Result<u16, String> {
     match value {
-        None => Ok(DEFAULT_JARVIS_PORT),
+        None => Ok(DEFAULT_FRIDAY_PORT),
         Some(raw) => raw
             .parse::<u16>()
             .ok()
@@ -21,9 +21,9 @@ fn parse_jarvis_port(value: Option<&str>) -> Result<u16, String> {
     }
 }
 
-fn jarvis_port() -> u16 {
+fn friday_port() -> u16 {
     let configured = std::env::var("FRIDAY_API_PORT").ok();
-    parse_jarvis_port(configured.as_deref()).expect("invalid FRIDAY_API_PORT")
+    parse_friday_port(configured.as_deref()).expect("invalid FRIDAY_API_PORT")
 }
 #[cfg(not(all(target_os = "windows", target_arch = "aarch64")))]
 const DESKTOP_UV_SYNC_COMMAND: &str =
@@ -131,9 +131,9 @@ struct BootPlan {
     model_to_pull: Option<String>,
     /// Optional `(engine_key, bare_host)` override for a custom endpoint,
     /// e.g. `("lmstudio", "http://localhost:1234")`. Written into
-    /// ~/.openjarvis/config.toml so `jarvis serve` picks it up.
+    /// ~/.openjarvis/config.toml so `friday serve` picks it up.
     engine_host: Option<(String, String)>,
-    /// Args appended after `uv run jarvis serve --port <port>`.
+    /// Args appended after `uv run friday serve --port <port>`.
     serve_args: Vec<String>,
 }
 
@@ -177,7 +177,7 @@ fn boot_plan(cfg: &InferenceConfig, ram_gb: f64) -> BootPlan {
                 .clone()
                 .filter(|h| !h.is_empty())
                 .map(|h| (engine.clone(), h));
-            // `model` may be empty if the config is malformed; `jarvis serve`
+            // `model` may be empty if the config is malformed; `friday serve`
             // surfaces a clear error then (there is no universal default model
             // for an arbitrary endpoint).
             let model = cfg.model.clone().unwrap_or_default();
@@ -231,7 +231,7 @@ fn runtime_root_from(
 fn runtime_root() -> std::path::PathBuf {
     runtime_root_from(
         std::path::Path::new(&home_dir()),
-        std::env::var_os("OPENJARVIS_HOME").as_deref(),
+        std::env::var_os("FRIDAY_HOME").or_else(|| std::env::var_os("OPENJARVIS_HOME")).as_deref(),
         std::env::var_os("XDG_DATA_HOME").as_deref(),
     )
 }
@@ -333,11 +333,11 @@ fn resolve_bin(name: &str) -> String {
 }
 
 /// Find the Friday project root (contains pyproject.toml).
-/// Checks OPENJARVIS_ROOT env var, the checkout beside the executable,
+/// Checks FRIDAY_ROOT env var, the checkout beside the executable,
 /// then walks up from the executable before probing common clone locations.
 fn find_project_root() -> Option<std::path::PathBuf> {
     // 1. Explicit env var override
-    if let Ok(root) = std::env::var("OPENJARVIS_ROOT") {
+    if let Ok(root) = std::env::var("FRIDAY_ROOT").or_else(|_| std::env::var("OPENJARVIS_ROOT")) {
         let path = std::path::PathBuf::from(&root);
         if path.join("pyproject.toml").exists() {
             return Some(path);
@@ -386,8 +386,8 @@ fn find_project_root() -> Option<std::path::PathBuf> {
         }
     }
 
-    // 4. Shallow scan: look for OpenJarvis one level inside common parent dirs.
-    //    This catches clones like ~/Documents/my-stuff/OpenJarvis without
+    // 4. Shallow scan: look for Friday one level inside common parent dirs.
+    //    This catches clones like ~/Documents/my-stuff/friday without
     //    needing to enumerate every possible intermediate folder.
     let scan_parents = [
         format!("{home}/Documents"),
@@ -434,8 +434,8 @@ fn project_root_near_executable(exe: &std::path::Path) -> Option<std::path::Path
         return Some(exe_dir.to_path_buf());
     }
 
-    // The Windows installer places the desktop executable in OpenJarvis/ and
-    // clones the matching Python backend into OpenJarvis/src/.
+    // The Windows installer places the desktop executable in Friday/ and
+    // clones the matching Python backend into Friday/src/.
     let installed_checkout = exe_dir.join("src");
     if installed_checkout.join("pyproject.toml").is_file() {
         return Some(installed_checkout);
@@ -455,7 +455,7 @@ fn project_root_near_executable(exe: &std::path::Path) -> Option<std::path::Path
 }
 
 // ---------------------------------------------------------------------------
-// BackendManager: owns the Ollama + Jarvis server child processes
+// BackendManager: owns the Ollama + Friday server child processes
 // ---------------------------------------------------------------------------
 
 struct ChildHandle {
@@ -480,10 +480,10 @@ fn spawn_owned_child(cmd: &mut tokio::process::Command) -> std::io::Result<tokio
     cmd.spawn()
 }
 
-/// Rolling buffer holding the most recent ~16 KB of jarvis stderr.
+/// Rolling buffer holding the most recent ~16 KB of friday stderr.
 ///
 /// Populated by a background drainer task spawned at boot so the pipe
-/// never fills and back-pressures `jarvis serve`; consumed by the boot
+/// never fills and back-pressures `friday serve`; consumed by the boot
 /// path when surfacing failure messages.
 type StderrTail = Arc<Mutex<Vec<u8>>>;
 
@@ -491,8 +491,8 @@ const STDERR_TAIL_LIMIT: usize = 16 * 1024;
 
 struct BackendManager {
     ollama: Option<ChildHandle>,
-    jarvis: Option<ChildHandle>,
-    jarvis_stderr_tail: StderrTail,
+    friday: Option<ChildHandle>,
+    friday_stderr_tail: StderrTail,
     boot_task: Option<tauri::async_runtime::JoinHandle<()>>,
 }
 
@@ -500,8 +500,8 @@ impl Default for BackendManager {
     fn default() -> Self {
         Self {
             ollama: None,
-            jarvis: None,
-            jarvis_stderr_tail: Arc::new(Mutex::new(Vec::new())),
+            friday: None,
+            friday_stderr_tail: Arc::new(Mutex::new(Vec::new())),
             boot_task: None,
         }
     }
@@ -516,10 +516,10 @@ impl BackendManager {
             // not-yet-registered child and cannot write config after reset.
             let _ = task.await;
         }
-        if let Some(ref mut h) = self.jarvis {
+        if let Some(ref mut h) = self.friday {
             h.kill().await;
         }
-        self.jarvis = None;
+        self.friday = None;
         if let Some(ref mut h) = self.ollama {
             h.kill().await;
         }
@@ -638,29 +638,29 @@ async fn endpoint_reachable(host: &str, timeout: Duration) -> bool {
     false
 }
 
-/// Outcome of waiting for `jarvis serve` to become healthy.
+/// Outcome of waiting for `friday serve` to become healthy.
 ///
 /// Unlike [`wait_for_url`] this differentiates "server is up but degraded"
 /// (HTTP 503: usually inference engine failed to load) from "server never
 /// came up" and from "child process died before serving anything", because
 /// each needs a different user-facing message.
 #[derive(Debug)]
-enum JarvisStartResult {
+enum FridayStartResult {
     /// `/health` returned 2xx.
     Ready,
     /// Server replied 503. The body is the actionable message (typically
     /// "engine not ready" or a model-load error).
     ServiceUnavailable(String),
-    /// The `jarvis serve` child exited before `/health` returned 2xx.
+    /// The `friday serve` child exited before `/health` returned 2xx.
     EarlyExit { code: Option<i32>, stderr: String },
     /// Deadline elapsed without ever seeing 2xx or an early exit.
     Timeout,
 }
 
-/// Spawn a detached task that continuously drains `jarvis serve`'s
+/// Spawn a detached task that continuously drains `friday serve`'s
 /// stderr into a rolling tail buffer.
 ///
-/// We MUST keep reading stderr for as long as the child runs: `jarvis
+/// We MUST keep reading stderr for as long as the child runs: `friday
 /// serve` is chatty (engine load progress, request logs), and the OS
 /// pipe buffer is small (4 KB on Windows, 64 KB on Linux). Once full,
 /// the child's next stderr write blocks indefinitely and the server
@@ -670,7 +670,7 @@ enum JarvisStartResult {
 ///
 /// Returns immediately after spawning the task; the task ends naturally
 /// when the child closes stderr (i.e. exits).
-fn spawn_jarvis_stderr_drainer(mut stderr: tokio::process::ChildStderr, tail: StderrTail) {
+fn spawn_friday_stderr_drainer(mut stderr: tokio::process::ChildStderr, tail: StderrTail) {
     use tokio::io::AsyncReadExt;
     tokio::spawn(async move {
         let mut buf = vec![0u8; 4096];
@@ -695,25 +695,25 @@ fn spawn_jarvis_stderr_drainer(mut stderr: tokio::process::ChildStderr, tail: St
 ///
 /// Safe to call at any time; returns an empty string before the
 /// drainer has seen any bytes. Trimmed.
-async fn read_jarvis_stderr_tail(backend: &SharedBackend) -> String {
-    let tail = backend.lock().await.jarvis_stderr_tail.clone();
+async fn read_friday_stderr_tail(backend: &SharedBackend) -> String {
+    let tail = backend.lock().await.friday_stderr_tail.clone();
     let bytes = tail.lock().await.clone();
     String::from_utf8_lossy(&bytes).trim().to_string()
 }
 
-/// Poll `jarvis serve` health, watching the child process state so we
+/// Poll `friday serve` health, watching the child process state so we
 /// never wait 10 minutes for a process that crashed in the first second.
-async fn wait_for_jarvis_health(
+async fn wait_for_friday_health(
     url: &str,
     timeout: Duration,
     backend: &SharedBackend,
-) -> JarvisStartResult {
+) -> FridayStartResult {
     let client = match reqwest::Client::builder()
         .timeout(Duration::from_secs(2))
         .build()
     {
         Ok(c) => c,
-        Err(_) => return JarvisStartResult::Timeout,
+        Err(_) => return FridayStartResult::Timeout,
     };
     let deadline = tokio::time::Instant::now() + timeout;
     loop {
@@ -723,14 +723,14 @@ async fn wait_for_jarvis_health(
         // the full HTTP timeout window.
         let exit_status = {
             let mut mgr = backend.lock().await;
-            match mgr.jarvis.as_mut() {
+            match mgr.friday.as_mut() {
                 Some(h) => h.child.try_wait().ok().flatten(),
                 None => None,
             }
         };
         if let Some(status) = exit_status {
-            let stderr = read_jarvis_stderr_tail(backend).await;
-            return JarvisStartResult::EarlyExit {
+            let stderr = read_friday_stderr_tail(backend).await;
+            return FridayStartResult::EarlyExit {
                 code: status.code(),
                 stderr,
             };
@@ -741,14 +741,14 @@ async fn wait_for_jarvis_health(
             Ok(resp) => {
                 let status = resp.status();
                 if status.is_success() {
-                    return JarvisStartResult::Ready;
+                    return FridayStartResult::Ready;
                 }
                 if status == reqwest::StatusCode::SERVICE_UNAVAILABLE {
                     // Server is up but the inference engine is not. This
                     // is a terminal-for-us state: polling won't change
                     // anything; the user has to fix their engine config.
                     let body = resp.text().await.unwrap_or_default();
-                    return JarvisStartResult::ServiceUnavailable(body);
+                    return FridayStartResult::ServiceUnavailable(body);
                 }
                 // Other non-2xx (e.g. 404 during a brief routing-table
                 // warmup window): fall through and keep polling.
@@ -760,7 +760,7 @@ async fn wait_for_jarvis_health(
         }
 
         if tokio::time::Instant::now() >= deadline {
-            return JarvisStartResult::Timeout;
+            return FridayStartResult::Timeout;
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
@@ -920,7 +920,7 @@ fn format_uv_sync_failure(root: &std::path::Path, exit_code: Option<i32>, stderr
 
 /// Strip AppImage-injected environment from a subprocess command (#455).
 ///
-/// When the OpenJarvis desktop binary is shipped as an AppImage, the AppImage
+/// When the Friday desktop binary is shipped as an AppImage, the AppImage
 /// runtime sets `LD_LIBRARY_PATH` (and friends) to the extracted-to-/tmp
 /// bundled lib dir. Any child we spawn inherits that env by default: but the
 /// children we spawn (`uv`, `ollama`, `git`) live outside the AppImage and
@@ -1082,9 +1082,9 @@ async fn verify_openjarvis_rust_extension(
 
 fn port_owner_hint() -> String {
     if cfg!(target_os = "windows") {
-        format!("netstat -ano | findstr :{}", jarvis_port())
+        format!("netstat -ano | findstr :{}", friday_port())
     } else {
-        format!("lsof -i :{}", jarvis_port())
+        format!("lsof -i :{}", friday_port())
     }
 }
 
@@ -1098,13 +1098,13 @@ fn format_port_unavailable(port: u16, reason: &str) -> String {
     )
 }
 
-fn check_jarvis_port_available() -> Result<(), String> {
-    match std::net::TcpListener::bind(("127.0.0.1", jarvis_port())) {
+fn check_friday_port_available() -> Result<(), String> {
+    match std::net::TcpListener::bind(("127.0.0.1", friday_port())) {
         Ok(listener) => {
             drop(listener);
             Ok(())
         }
-        Err(err) => Err(format_port_unavailable(jarvis_port(), &err.to_string())),
+        Err(err) => Err(format_port_unavailable(friday_port(), &err.to_string())),
     }
 }
 
@@ -1284,7 +1284,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
             ));
             return;
         }
-        // Point `jarvis serve` at the user's endpoint by writing the engine
+        // Point `friday serve` at the user's endpoint by writing the engine
         // host into ~/.openjarvis/config.toml (the env var alone is shadowed by
         // the engine's non-empty default host in the Python layer).
         if let Some((engine, host)) = &plan.engine_host {
@@ -1302,7 +1302,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         }
     }
 
-    // Phase 3: Start jarvis serve
+    // Phase 3: Start friday serve
     {
         let mut s = status.lock().await;
         s.phase = "server".into();
@@ -1366,7 +1366,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
             let mut s = status.lock().await;
             s.error = Some(format!(
                 "{} exists but is not a valid Friday project. \
-                 Remove it and relaunch, or set OPENJARVIS_ROOT to the correct path.",
+                 Remove it and relaunch, or set FRIDAY_ROOT to the correct path.",
                 clone_target,
             ));
             return;
@@ -1383,7 +1383,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                 "clone",
                 "--depth",
                 "1",
-                "https://github.com/riteshkrkarn/Friday.git",
+                "https://github.com/riteshkrkarn/friday.git",
                 &clone_target,
             ])
             .stdout(std::process::Stdio::null())
@@ -1401,7 +1401,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                     let mut s = status.lock().await;
                     s.error = Some(format!(
                         "Failed to download Friday: {}. \
-                         Clone manually: git clone https://github.com/riteshkrkarn/Friday.git {}",
+                         Clone manually: git clone https://github.com/riteshkrkarn/friday.git {}",
                         stderr.trim(),
                         clone_target,
                     ));
@@ -1411,7 +1411,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                     let mut s = status.lock().await;
                     s.error = Some(format!(
                         "Failed to download Friday: {}. \
-                         Clone manually: git clone https://github.com/riteshkrkarn/Friday.git {}",
+                         Clone manually: git clone https://github.com/riteshkrkarn/friday.git {}",
                         e, clone_target,
                     ));
                     return;
@@ -1434,16 +1434,16 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
     //
     // The OLD behaviour was: any HTTP response (even 404) → `fuser -k 8000/tcp`
     // / `taskkill /PID /F`. That broke the legitimate case where a user had
-    // already started `jarvis serve` in a terminal and then launched the
+    // already started `friday serve` in a terminal and then launched the
     // desktop app: the app killed their server, then raced to spawn its
     // own, sometimes losing the race and hanging.
     //
     // New behaviour, by response shape:
-    //   * 2xx /health: healthy jarvis serve. Attach to it; skip the
+    //   * 2xx /health: healthy friday serve. Attach to it; skip the
     //                          uv-sync + spawn dance entirely. Done.
     //   * 503: server is up but engine isn't ready. Surface
     //                          an actionable message; don't kill (matches
-    //                          our wait_for_jarvis_health 503 contract).
+    //                          our wait_for_friday_health 503 contract).
     //   * any other status: something else is listening on the port. Tell
     //                          the user via the error banner instead of
     //                          force-killing a foreign service.
@@ -1457,7 +1457,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
             .build()
             .unwrap();
         match client
-            .get(format!("http://127.0.0.1:{}/health", jarvis_port()))
+            .get(format!("http://127.0.0.1:{}/health", friday_port()))
             .send()
             .await
         {
@@ -1468,7 +1468,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                 // snapshot. Small sleep between to give the server room.
                 tokio::time::sleep(Duration::from_millis(500)).await;
                 let confirm = client
-                    .get(format!("http://127.0.0.1:{}/health", jarvis_port()))
+                    .get(format!("http://127.0.0.1:{}/health", friday_port()))
                     .send()
                     .await
                     .map(|r| r.status().is_success())
@@ -1488,7 +1488,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                             let mut s = status.lock().await;
                             s.error = Some(format!(
                                 "An API server is already running on port {}, but Friday cannot securely apply your new inference API key to a server it did not start. Stop that server, then try setup again.",
-                                jarvis_port(),
+                                friday_port(),
                             ));
                             return;
                         }
@@ -1514,7 +1514,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                     let mut s = status.lock().await;
                     s.phase = "ready".into();
                     s.detail =
-                        format!("Connected to existing API server on port {}.", jarvis_port(),);
+                        format!("Connected to existing API server on port {}.", friday_port(),);
                     s.server_ready = true;
                     s.model_ready = true;
                     s.ollama_ready = true;
@@ -1526,9 +1526,9 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                 s.error = Some(format!(
                     "An API server is already running on port {} but its \
                      inference engine isn't ready (HTTP 503). If this is your \
-                     `jarvis serve`, wait for it to finish loading and relaunch. \
+                     `friday serve`, wait for it to finish loading and relaunch. \
                      Otherwise, stop that service or change the port.",
-                    jarvis_port(),
+                    friday_port(),
                 ));
                 return;
             }
@@ -1541,7 +1541,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                     "Port {} is already in use by another service (it answered \
                      /health with HTTP {}). Stop that service or change the \
                      Friday port, then relaunch.\n\nTo identify it:\n  {}",
-                    jarvis_port(),
+                    friday_port(),
                     resp.status(),
                     port_owner_hint(),
                 ));
@@ -1553,7 +1553,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         }
     }
 
-    if let Err(err) = check_jarvis_port_available() {
+    if let Err(err) = check_friday_port_available() {
         let mut s = status.lock().await;
         s.error = Some(err);
         return;
@@ -1573,9 +1573,9 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
     // Previously we ran `uv sync` with both stdout AND stderr piped to
     // /dev/null and discarded the exit code (`let _ = …`). When `uv sync`
     // failed (Windows path issues, network problems, lockfile conflicts) 
-    // the user saw no error, the boot continued, `uv run jarvis serve`
+    // the user saw no error, the boot continued, `uv run friday serve`
     // then ran in an under-provisioned venv, and the user waited the full
-    // 600s health-check window before getting "Jarvis server did not
+    // 600s health-check window before getting "Friday server did not
     // become healthy in time" with no actionable detail (issue #331).
     //
     // Now: capture stderr, check the exit status, surface a useful error
@@ -1627,7 +1627,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
 
     {
         let mut s = status.lock().await;
-        s.detail = "Verifying Rust extension (openjarvis_rust)...".into();
+        s.detail = "Verifying the Friday desktop extension...".into();
     }
     if let Err(err) = verify_openjarvis_rust_extension(root, &uv_bin).await {
         let mut s = status.lock().await;
@@ -1643,10 +1643,10 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
     let mut cmd = tokio::process::Command::new(&uv_bin);
     let mut serve_argv: Vec<String> = vec![
         "run".into(),
-        "jarvis".into(),
+        "friday".into(),
         "serve".into(),
         "--port".into(),
-        jarvis_port().to_string(),
+        friday_port().to_string(),
     ];
     serve_argv.extend(plan.serve_args.iter().cloned());
     // If the Ollama pull fell back to a different tag than planned, serve the
@@ -1676,9 +1676,9 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
     for (key, value) in cloud_keys_for_inference(&cfg) {
         cmd.env(&key, &value);
     }
-    let jarvis_child = spawn_owned_child(&mut cmd);
+    let friday_child = spawn_owned_child(&mut cmd);
 
-    match jarvis_child {
+    match friday_child {
         Ok(mut child) => {
             // Start draining stderr immediately. If we wait until the
             // health check returns we risk filling the 4 KB Windows pipe
@@ -1686,17 +1686,17 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
             // it can bind its HTTP port: exactly the symptom in #309.
             let stderr_handle = child.stderr.take();
             let mut mgr = backend.lock().await;
-            let tail = mgr.jarvis_stderr_tail.clone();
-            mgr.jarvis = Some(ChildHandle { child });
+            let tail = mgr.friday_stderr_tail.clone();
+            mgr.friday = Some(ChildHandle { child });
             drop(mgr);
             if let Some(stderr) = stderr_handle {
-                spawn_jarvis_stderr_drainer(stderr, tail);
+                spawn_friday_stderr_drainer(stderr, tail);
             }
         }
         Err(e) => {
             let mut s = status.lock().await;
             s.error = Some(format!(
-                "Could not start jarvis server: {}. \
+                "Could not start friday server: {}. \
                  Make sure uv is installed (https://astral.sh/uv) and the Friday repo is cloned at {}",
                 e,
                 root.display(),
@@ -1705,18 +1705,18 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         }
     }
 
-    let server_url = format!("http://127.0.0.1:{}/health", jarvis_port());
-    match wait_for_jarvis_health(&server_url, Duration::from_secs(600), &backend).await {
-        JarvisStartResult::Ready => {}
-        JarvisStartResult::ServiceUnavailable(body) => {
+    let server_url = format!("http://127.0.0.1:{}/health", friday_port());
+    match wait_for_friday_health(&server_url, Duration::from_secs(600), &backend).await {
+        FridayStartResult::Ready => {}
+        FridayStartResult::ServiceUnavailable(body) => {
             let mut s = status.lock().await;
             s.error = Some(format!(
-                "Jarvis server is running but the inference engine is not available \
+                "Friday server is running but the inference engine is not available \
                  (HTTP 503). This usually means the configured model couldn't be loaded.\n\n\
-                 Check the server logs, or run 'uv run jarvis serve --port {}{}' \
+                 Check the server logs, or run 'uv run friday serve --port {}{}' \
                  from {} to see the engine error.\n\n\
                  Server response:\n{}",
-                jarvis_port(),
+                friday_port(),
                 // Show the args actually passed (after `serve --port <port>`),
                 // including any post-fallback `--model` override.
                 match serve_argv.get(5..) {
@@ -1728,7 +1728,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
             ));
             return;
         }
-        JarvisStartResult::EarlyExit { code, stderr } => {
+        FridayStartResult::EarlyExit { code, stderr } => {
             // `None` here means the OS didn't expose an exit code: on
             // Unix that's a signal kill (SIGKILL/SIGSEGV/...), on Windows
             // it means the process was terminated externally (Task
@@ -1739,7 +1739,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
             let mut s = status.lock().await;
             s.error = Some(if stderr.is_empty() {
                 format!(
-                    "Jarvis server exited (code {}) before becoming ready.\n\n\
+                    "Friday server exited (code {}) before becoming ready.\n\n\
                      No stderr output. Check that:\n\
                      1. uv is installed ({})\n\
                      2. The Friday repo is at {}\n\
@@ -1750,18 +1750,18 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                 )
             } else {
                 format!(
-                    "Jarvis server exited (code {}) before becoming ready.\n\nStderr:\n{}",
+                    "Friday server exited (code {}) before becoming ready.\n\nStderr:\n{}",
                     code_str, stderr,
                 )
             });
             return;
         }
-        JarvisStartResult::Timeout => {
-            let stderr = read_jarvis_stderr_tail(&backend).await;
+        FridayStartResult::Timeout => {
+            let stderr = read_friday_stderr_tail(&backend).await;
             let mut s = status.lock().await;
             s.error = Some(if stderr.is_empty() {
                 format!(
-                    "Jarvis server did not become ready within 10 minutes. Check that:\n\
+                    "Friday server did not become ready within 10 minutes. Check that:\n\
                      1. uv is installed ({})\n\
                      2. The Friday repo is at {}\n\
                      3. Run 'uv sync' in that directory",
@@ -1770,7 +1770,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                 )
             } else {
                 format!(
-                    "Jarvis server did not become ready within 10 minutes.\n\nStderr:\n{}",
+                    "Friday server did not become ready within 10 minutes.\n\nStderr:\n{}",
                     stderr,
                 )
             });
@@ -1806,7 +1806,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
 // ---------------------------------------------------------------------------
 
 fn api_base() -> String {
-    format!("http://127.0.0.1:{}", jarvis_port())
+    format!("http://127.0.0.1:{}", friday_port())
 }
 
 #[tauri::command]
@@ -2030,17 +2030,17 @@ async fn fetch_models(api_url: String) -> Result<serde_json::Value, String> {
 }
 
 #[tauri::command]
-async fn run_jarvis_command(args: Vec<String>) -> Result<String, String> {
+async fn run_friday_command(args: Vec<String>) -> Result<String, String> {
     let uv_bin = resolve_bin("uv");
 
-    let mut cmd_args = vec!["run".to_string(), "jarvis".to_string()];
+    let mut cmd_args = vec!["run".to_string(), "friday".to_string()];
     cmd_args.extend(args.iter().cloned());
 
     let mut cmd = tokio::process::Command::new(&uv_bin);
     cmd.args(&cmd_args);
-    // Run from the project root so `uv run jarvis` resolves the OpenJarvis
+    // Run from the project root so `uv run friday` resolves the Friday
     // project regardless of the app's launch cwd. In a packaged install the
-    // cwd isn't the checkout, so without this `jarvis` isn't found and the
+    // cwd isn't the checkout, so without this `friday` isn't found and the
     // backend never starts: the UI then shows "Failed to get response"
     // (see #531).
     if let Some(ref root) = find_project_root() {
@@ -2055,7 +2055,7 @@ async fn run_jarvis_command(args: Vec<String>) -> Result<String, String> {
         let output = cmd
             .output()
             .await
-            .map_err(|e| format!("Failed to launch jarvis: {}", e))?;
+            .map_err(|e| format!("Failed to launch friday: {}", e))?;
         return if output.status.success() {
             Ok(String::from_utf8_lossy(&output.stdout).to_string())
         } else {
@@ -2063,7 +2063,7 @@ async fn run_jarvis_command(args: Vec<String>) -> Result<String, String> {
         };
     }
 
-    // `jarvis serve` is a long-running server that never exits. The old code
+    // `friday serve` is a long-running server that never exits. The old code
     // used `.output()`, which waits for the process to exit and so hung this
     // command forever: the "Start" button never resolved (#531). Spawn it
     // detached instead, drain stderr (a full 4 KB Windows pipe can otherwise
@@ -2072,18 +2072,18 @@ async fn run_jarvis_command(args: Vec<String>) -> Result<String, String> {
         .stderr(std::process::Stdio::piped());
     let mut child = cmd
         .spawn()
-        .map_err(|e| format!("Failed to launch jarvis serve: {}", e))?;
+        .map_err(|e| format!("Failed to launch friday serve: {}", e))?;
 
     let tail: StderrTail = Arc::new(Mutex::new(Vec::new()));
     if let Some(stderr) = child.stderr.take() {
-        spawn_jarvis_stderr_drainer(stderr, tail.clone());
+        spawn_friday_stderr_drainer(stderr, tail.clone());
     }
 
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(2))
         .build()
         .map_err(|e| format!("Failed to build HTTP client: {}", e))?;
-    let url = format!("http://127.0.0.1:{}/health", jarvis_port());
+    let url = format!("http://127.0.0.1:{}/health", friday_port());
     let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
 
     loop {
@@ -2092,7 +2092,7 @@ async fn run_jarvis_command(args: Vec<String>) -> Result<String, String> {
         if let Ok(Some(status)) = child.try_wait() {
             let stderr = String::from_utf8_lossy(tail.lock().await.as_slice()).into_owned();
             return Err(format!(
-                "jarvis serve exited (code {:?}) before becoming healthy:\n{}",
+                "friday serve exited (code {:?}) before becoming healthy:\n{}",
                 status.code(),
                 stderr.trim()
             ));
@@ -2102,15 +2102,15 @@ async fn run_jarvis_command(args: Vec<String>) -> Result<String, String> {
                 // Leave the server running (the Child is detached on drop:
                 // kill_on_drop defaults to false); `stop` tears it down.
                 return Ok(format!(
-                    "jarvis serve is ready on http://127.0.0.1:{}",
-                    jarvis_port()
+                    "friday serve is ready on http://127.0.0.1:{}",
+                    friday_port()
                 ));
             }
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!(
-                "jarvis serve did not become healthy on port {} within 120s.",
-                jarvis_port()
+                "friday serve did not become healthy on port {} within 120s.",
+                friday_port()
             ));
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
@@ -2441,7 +2441,7 @@ async fn reload_cloud_keys_for_owned_backend(
     status: &SharedStatus,
     keys: Vec<(String, String)>,
 ) {
-    let reload_url = format!("http://127.0.0.1:{}/v1/cloud/reload", jarvis_port());
+    let reload_url = format!("http://127.0.0.1:{}/v1/cloud/reload", friday_port());
     reload_cloud_keys_for_owned_backend_at(backend, status, keys, &reload_url).await;
 }
 
@@ -2459,7 +2459,7 @@ async fn reload_cloud_keys_for_owned_backend_at(
     // child and let an unrelated process claim the port between the ownership
     // check and the credential POST.
     let mut manager = backend.lock().await;
-    let Some(handle) = manager.jarvis.as_mut() else {
+    let Some(handle) = manager.friday.as_mut() else {
         return;
     };
     if !matches!(handle.child.try_wait(), Ok(None)) {
@@ -2948,7 +2948,7 @@ fn upsert_engine_host(existing: &str, engine: &str, host: &str) -> Result<String
 }
 
 /// Write the custom-endpoint host into ~/.openjarvis/config.toml so
-/// `jarvis serve` (which reads that file via load_config) points at it.
+/// `friday serve` (which reads that file via load_config) points at it.
 /// The `<ENGINE>_HOST` env var is unreliable: it is shadowed by the engine's
 /// non-empty default host in the Python layer: so config.toml is the override.
 fn set_engine_host_in_config(engine: &str, host: &str) -> Result<(), String> {
@@ -3377,7 +3377,7 @@ async fn hide_overlay() -> Result<(), String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    if let Err(err) = parse_jarvis_port(std::env::var("FRIDAY_API_PORT").ok().as_deref()) {
+    if let Err(err) = parse_friday_port(std::env::var("FRIDAY_API_PORT").ok().as_deref()) {
         eprintln!("Cannot start Friday: {err}");
         return;
     }
@@ -3469,7 +3469,7 @@ pub fn run() {
             // Create native macOS overlay panel
             #[cfg(target_os = "macos")]
             unsafe {
-                native_overlay::create(include_str!("overlay.html"), jarvis_port());
+                native_overlay::create(include_str!("overlay.html"), friday_port());
             }
 
             // Register Cmd+Shift+Space to toggle the overlay
@@ -3516,7 +3516,7 @@ pub fn run() {
             search_memory,
             fetch_agents,
             fetch_models,
-            run_jarvis_command,
+            run_friday_command,
             fetch_savings,
             submit_savings,
             transcribe_audio,
@@ -3568,10 +3568,10 @@ mod tests {
 
     #[test]
     fn desktop_port_override_rejects_invalid_values() {
-        assert_eq!(super::parse_jarvis_port(None), Ok(8005));
-        assert_eq!(super::parse_jarvis_port(Some("18005")), Ok(18005));
+        assert_eq!(super::parse_friday_port(None), Ok(8005));
+        assert_eq!(super::parse_friday_port(Some("18005")), Ok(18005));
         for invalid in ["", "0", "65536", "not-a-port"] {
-            assert!(super::parse_jarvis_port(Some(invalid)).is_err());
+            assert!(super::parse_friday_port(Some(invalid)).is_err());
         }
     }
 
@@ -3670,7 +3670,7 @@ mod tests {
         std::fs::write(bundled_checkout.join("pyproject.toml"), "[project]\n").unwrap();
         std::fs::write(unrelated_clone.join("pyproject.toml"), "[project]\n").unwrap();
 
-        let exe = install_dir.join("openjarvis-desktop.exe");
+        let exe = install_dir.join("friday-desktop.exe");
         assert_eq!(project_root_near_executable(&exe), Some(bundled_checkout));
 
         std::fs::remove_dir_all(root).unwrap();
@@ -3683,7 +3683,7 @@ mod tests {
         std::fs::create_dir_all(&exe_dir).unwrap();
         std::fs::write(root.join("pyproject.toml"), "[project]\n").unwrap();
 
-        let exe = exe_dir.join("openjarvis-desktop");
+        let exe = exe_dir.join("friday-desktop");
         assert_eq!(project_root_near_executable(&exe), Some(root.clone()));
 
         std::fs::remove_dir_all(root).unwrap();

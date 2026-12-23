@@ -5172,7 +5172,7 @@ wheels = [
 ]
 
 [[package]]
-name = "openjarvis"
+name = "friday-assistant"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },
@@ -5557,13 +5557,13 @@ requires-dist = [
 provides-extras = ["afm", "browser", "channel-discord", "channel-gmail", "channel-line", "channel-mastodon", "channel-messenger", "channel-nostr", "channel-reddit", "channel-rocketchat", "channel-slack", "channel-telegram", "channel-twilio", "channel-twitch", "channel-twitter", "channel-viber", "channel-xmpp", "channel-zulip", "dashboard", "desktop", "dev", "docs", "energy-all", "energy-amd", "energy-apple", "eval-sheets", "eval-wandb", "framework-comparison", "gpu-metrics", "inference-cloud", "inference-gemma", "inference-google", "inference-litellm", "inference-mlx", "inference-vllm", "learning-dspy", "learning-gepa", "media", "memory-bm25", "memory-colbert", "memory-faiss", "memory-pdf", "metricai", "mining-pearl-cpu", "mining-pearl-vllm", "openhands", "orchestrator-training", "pdf", "sandbox-docker", "sandbox-wasm", "scheduler", "security-signing", "server", "speech", "speech-cloud", "speech-deepgram", "tools-search", "voice"]
 
 [package.metadata.requires-dev]
-desktop-native = [{ name = "openjarvis-rust", directory = "rust/crates/openjarvis-python" }]
+desktop-native = [{ name = "openjarvis-rust", directory = "rust/crates/friday-python" }]
 dev = [{ name = "maturin", specifier = ">=1.12.6" }]
 
 [[package]]
 name = "openjarvis-rust"
 version = "0.1.0"
-source = { directory = "rust/crates/openjarvis-python" }
+source = { directory = "rust/crates/friday-python" }
 
 [[package]]
 name = "opentelemetry-api"

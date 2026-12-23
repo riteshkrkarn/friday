@@ -5,8 +5,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from openjarvis.agents.hybrid import _openai_retry as retry
-from openjarvis.agents.native_openhands import NativeOpenHandsAgent
+from friday.agents.hybrid import _openai_retry as retry
+from friday.agents.native_openhands import NativeOpenHandsAgent
 from tests.agents.test_phase4_provider_retry import provider_error
 
 

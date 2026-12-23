@@ -6,8 +6,8 @@ from unittest.mock import MagicMock
 import httpx
 import pytest
 
-from openjarvis.agents.native_openhands import NativeOpenHandsAgent
-from openjarvis.core.types import Message, Role
+from friday.agents.native_openhands import NativeOpenHandsAgent
+from friday.core.types import Message, Role
 
 
 def provider_error(status, retry_after=None):
@@ -22,7 +22,7 @@ def test_transient_error_retries_the_same_step_once(monkeypatch, status):
     agent = NativeOpenHandsAgent(MagicMock(), "test-model")
     agent._generate = MagicMock(side_effect=[provider_error(status), {"content": "ok"}])
     wait = MagicMock()
-    monkeypatch.setattr("openjarvis.agents.native_openhands.time.sleep", wait)
+    monkeypatch.setattr("friday.agents.native_openhands.time.sleep", wait)
     messages = [Message(role=Role.USER, content="Original objective"),
                 Message(role=Role.TOOL, content="Completed result", tool_call_id="one")]
     assert agent._generate_with_transient_retry(messages)["content"] == "ok"
@@ -38,7 +38,7 @@ def test_nontransient_and_long_retry_windows_do_not_retry(monkeypatch, error):
     agent = NativeOpenHandsAgent(MagicMock(), "test-model")
     agent._generate = MagicMock(side_effect=error)
     wait = MagicMock()
-    monkeypatch.setattr("openjarvis.agents.native_openhands.time.sleep", wait)
+    monkeypatch.setattr("friday.agents.native_openhands.time.sleep", wait)
     with pytest.raises(httpx.HTTPStatusError):
         agent._generate_with_transient_retry([])
     assert agent._generate.call_count == 1
@@ -58,7 +58,7 @@ def test_cancelled_request_does_not_retry():
 def test_second_failure_is_not_retried_again(monkeypatch):
     agent = NativeOpenHandsAgent(MagicMock(), "test-model")
     agent._generate = MagicMock(side_effect=provider_error(503))
-    monkeypatch.setattr("openjarvis.agents.native_openhands.time.sleep", lambda delay: None)
+    monkeypatch.setattr("friday.agents.native_openhands.time.sleep", lambda delay: None)
     with pytest.raises(httpx.HTTPStatusError):
         agent._generate_with_transient_retry([])
     assert agent._generate.call_count == 2

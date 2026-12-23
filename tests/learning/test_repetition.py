@@ -6,8 +6,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from openjarvis.learning.repetition import RepetitionStore
-from openjarvis.server import repetition_routes
+from friday.learning.repetition import RepetitionStore
+from friday.server import repetition_routes
 
 
 @pytest.fixture()
@@ -42,7 +42,7 @@ def test_proposes_rule_at_threshold_and_never_acts_without_confirmation(store):
 
 
 def test_item_creation_records_repetitions_in_same_store(tmp_path):
-    from openjarvis.tools.item_store import ItemStore
+    from friday.tools.item_store import ItemStore
 
     path = str(tmp_path / "items.db")
     with ItemStore(path) as items:
@@ -63,8 +63,8 @@ def test_chat_brief_requests_create_a_supported_proposal_without_storing_other_c
 ):
     from unittest.mock import MagicMock
 
-    from openjarvis.learning import repetition
-    from openjarvis.server.app import create_app
+    from friday.learning import repetition
+    from friday.server.app import create_app
 
     path = str(tmp_path / "items.db")
     assert repetition.track_chat_request("A private unrelated request", db_path=path) is None

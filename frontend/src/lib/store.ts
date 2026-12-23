@@ -1,7 +1,10 @@
 // Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
+import { storageKey } from './storage-key';
 import { create } from 'zustand';
 import type {
+  ChatProject,
   Conversation,
+  ConversationStore,
   ChatMessage,
   LiveEnergyMetrics,
   LogEntry,
@@ -37,19 +40,13 @@ export interface AgentEvent {
 
 // ── localStorage persistence ──────────────────────────────────────────
 
-const CONVERSATIONS_KEY = 'openjarvis-conversations';
-const SETTINGS_KEY = 'openjarvis-settings';
-const OPTIN_KEY = 'openjarvis-optin';
-const OPTIN_NAME_KEY = 'openjarvis-display-name';
-const OPTIN_EMAIL_KEY = 'openjarvis-email';
-const OPTIN_ANONID_KEY = 'openjarvis-anon-id';
-const OPTIN_SEEN_KEY = 'openjarvis-optin-seen';
-
-interface ConversationStore {
-  version: 1;
-  conversations: Record<string, Conversation>;
-  activeId: string | null;
-}
+const CONVERSATIONS_KEY = storageKey('conversations');
+const SETTINGS_KEY = storageKey('settings');
+const OPTIN_KEY = storageKey('optin');
+const OPTIN_NAME_KEY = storageKey('display-name');
+const OPTIN_EMAIL_KEY = storageKey('email');
+const OPTIN_ANONID_KEY = storageKey('anon-id');
+const OPTIN_SEEN_KEY = storageKey('optin-seen');
 
 function generateId(): string {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -99,8 +96,8 @@ export type ThemeMode = 'light' | 'dark' | 'system';
 interface Settings {
   theme: ThemeMode;
   apiUrl: string;
-  // Local server API key (OPENJARVIS_API_KEY). Sent as a Bearer token on
-  // /v1 + /api requests so a key-protected `jarvis serve` doesn't 401 the
+  // Local server API key (FRIDAY_API_KEY). Sent as a Bearer token on
+  // /v1 + /api requests so a key-protected `friday serve` doesn't 401 the
   // frontend (#266). Empty = no auth header (keyless local default).
   apiKey: string;
   fontSize: 'small' | 'default' | 'large';
@@ -117,7 +114,7 @@ interface Settings {
 
 function loadSettings(): Settings {
   const defaults: Settings = {
-    theme: 'dark',
+    theme: 'system',
     apiUrl: '',
     apiKey: '',
     fontSize: 'default',
@@ -198,6 +195,7 @@ function deriveChatTitle(rawMessage: string): string {
 interface AppState {
   // Conversations
   conversations: Conversation[];
+  projects: ChatProject[];
   activeId: string | null;
   messages: ChatMessage[];
   streamState: StreamState;
@@ -236,7 +234,12 @@ interface AppState {
   // Actions: conversations
   loadConversations: () => void;
   importOverlayConversation: () => Promise<void>;
-  createConversation: (model?: string) => string;
+  createConversation: (model?: string, projectId?: string) => string;
+  togglePin: (id: string) => void;
+  moveConversation: (id: string, projectId?: string) => void;
+  createProject: (name: string, conversationId?: string) => string;
+  renameProject: (id: string, name: string) => void;
+  removeProject: (id: string) => void;
   selectConversation: (id: string) => void;
   renameConversation: (id: string, title: string) => void;
   deleteConversation: (id: string) => void;
@@ -324,12 +327,23 @@ interface AppState {
 
 export const useAppStore = create<AppState>((set, get) => {
   const initial = loadConversations();
+  // Organizing history must not change the timestamp, active chat or live stream.
+  function organize(edit: (store: ConversationStore) => void) {
+    const store = loadConversations();
+    edit(store);
+    saveConversations(store);
+    set({
+      projects: store.projects ?? [],
+      conversations: Object.values(store.conversations).sort((a, b) => b.updatedAt - a.updatedAt),
+    });
+  }
   const convList = Object.values(initial.conversations).sort(
     (a, b) => b.updatedAt - a.updatedAt,
   );
 
   return {
     conversations: convList,
+    projects: initial.projects ?? [],
     activeId: initial.activeId,
     messages:
       initial.activeId && initial.conversations[initial.activeId]
@@ -346,11 +360,8 @@ export const useAppStore = create<AppState>((set, get) => {
     settings: loadSettings(),
 
     commandPaletteOpen: false,
-    sidebarOpen: true,
-    systemPanelOpen:
-      typeof window !== 'undefined' && window.matchMedia
-        ? window.matchMedia('(min-width: 1024px)').matches
-        : true,
+    sidebarOpen: typeof window === 'undefined' || !window.matchMedia || window.matchMedia('(min-width: 768px)').matches,
+    systemPanelOpen: false,
     apiReachable: null,
 
     optInEnabled: localStorage.getItem(OPTIN_KEY) === 'true',
@@ -365,6 +376,7 @@ export const useAppStore = create<AppState>((set, get) => {
     loadConversations: () => {
       const store = loadConversations();
       set({
+        projects: store.projects ?? [],
         conversations: Object.values(store.conversations).sort(
           (a, b) => b.updatedAt - a.updatedAt,
         ),
@@ -390,6 +402,7 @@ export const useAppStore = create<AppState>((set, get) => {
           });
         }
         store.conversations[overlay.id] = {
+          ...existing,
           id: overlay.id,
           title: overlay.title || 'Overlay chat',
           createdAt: overlay.createdAt || Date.now(),
@@ -408,10 +421,11 @@ export const useAppStore = create<AppState>((set, get) => {
       }
     },
 
-    createConversation: (model?: string) => {
+    createConversation: (model, projectId) => {
       const store = loadConversations();
       const conv: Conversation = {
         id: generateId(),
+        projectId: store.projects?.find(p => p.id === projectId)?.id,
         title: 'New chat',
         createdAt: Date.now(),
         updatedAt: Date.now(),
@@ -442,20 +456,43 @@ export const useAppStore = create<AppState>((set, get) => {
       });
     },
 
-    renameConversation: (id: string, title: string) => {
-      const trimmed = title.trim();
-      if (!trimmed) return;
-      const store = loadConversations();
-      const conv = store.conversations[id];
-      if (!conv) return;
-      conv.title = trimmed;
-      saveConversations(store);
-      set({
-        conversations: Object.values(store.conversations).sort(
-          (a, b) => b.updatedAt - a.updatedAt,
-        ),
+    renameConversation: (id, title) => organize(({ conversations }) => {
+      if (conversations[id] && title.trim()) conversations[id].title = title.trim();
+    }),
+
+    togglePin: (id) => organize(({ conversations }) => {
+      const chat = conversations[id];
+      if (chat) chat.pinnedAt = chat.pinnedAt == null ? Date.now() : undefined;
+    }),
+
+    moveConversation: (id, projectId) => organize(({ projects, conversations }) => {
+      if (projectId && !projects?.some(p => p.id === projectId)) return;
+      if (conversations[id]) conversations[id].projectId = projectId;
+    }),
+
+    createProject: (name, conversationId) => {
+      if (!name.trim()) return '';
+      const id = generateId();
+      organize(store => {
+        store.projects = [{ id, name: name.trim() }, ...(store.projects ?? [])];
+        if (conversationId && store.conversations[conversationId]) {
+          store.conversations[conversationId].projectId = id;
+        }
       });
+      return id;
     },
+
+    renameProject: (id, name) => organize(({ projects }) => {
+      const project = projects?.find(p => p.id === id);
+      if (project && name.trim()) project.name = name.trim();
+    }),
+
+    removeProject: (id) => organize(store => {
+      store.projects = store.projects?.filter(p => p.id !== id);
+      for (const chat of Object.values(store.conversations)) {
+        if (chat.projectId === id) delete chat.projectId;
+      }
+    }),
 
     deleteConversation: (id: string) => {
       const streamState = get().streamState;

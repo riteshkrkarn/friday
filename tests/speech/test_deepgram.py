@@ -6,9 +6,9 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-from openjarvis.core.registry import SpeechRegistry
-from openjarvis.speech._stubs import TranscriptionResult
-from openjarvis.speech.deepgram import DeepgramSpeechBackend
+from friday.core.registry import SpeechRegistry
+from friday.speech._stubs import TranscriptionResult
+from friday.speech.deepgram import DeepgramSpeechBackend
 
 
 @pytest.fixture(autouse=True)
@@ -38,7 +38,7 @@ def test_deepgram_transcribes_audio_through_http():
     response = httpx.Response(
         200, json=payload, request=httpx.Request("POST", "https://example.test")
     )
-    with patch("openjarvis.speech.deepgram.httpx.post", return_value=response) as post:
+    with patch("friday.speech.deepgram.httpx.post", return_value=response) as post:
         backend = DeepgramSpeechBackend(api_key="test-key")
         result = backend.transcribe(b"fake audio", format="wav")
     assert isinstance(result, TranscriptionResult)
@@ -56,7 +56,7 @@ def test_deepgram_explicit_language_and_http_errors():
     response = httpx.Response(
         401, request=httpx.Request("POST", "https://example.test")
     )
-    with patch("openjarvis.speech.deepgram.httpx.post", return_value=response) as post:
+    with patch("friday.speech.deepgram.httpx.post", return_value=response) as post:
         with pytest.raises(httpx.HTTPStatusError):
             DeepgramSpeechBackend(api_key="bad").transcribe(b"audio", language="en")
     assert post.call_args.kwargs["params"]["language"] == "en"

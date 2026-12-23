@@ -1,14 +1,14 @@
 // Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 /**
- * deep-link.ts: Handler for openjarvis:// deep links in the Tauri desktop app.
+ * deep-link.ts: Handler for friday:// deep links in the Tauri desktop app.
  *
  * The Tauri deep-link plugin routes custom-scheme URLs to the frontend.
  * This module parses those URLs and extracts structured navigation targets
  * so the UI can respond (e.g. open a research session, navigate to a connector).
  *
  * Supported URL formats:
- *   openjarvis://research/{session_id}   → open a research session
- *   openjarvis://connector/{connector_id} → open a connector settings panel
+ *   friday://research/{session_id}   → open a research session
+ *   friday://connector/{connector_id} → open a connector settings panel
  */
 
 export interface DeepLinkTarget {
@@ -19,17 +19,17 @@ export interface DeepLinkTarget {
 }
 
 /**
- * Parse an `openjarvis://` deep link URL into a structured target.
+ * Parse a `friday://` deep link URL into a structured target.
  *
- * @param url - The raw deep link URL string (e.g. `openjarvis://research/abc123`).
+ * @param url - The raw deep link URL string (e.g. `friday://research/abc123`).
  * @returns A {@link DeepLinkTarget} if the URL is valid, or `null` if it
- *   cannot be parsed or does not use the `openjarvis:` scheme.
+ *   cannot be parsed or uses an unsupported scheme.
  *
  * @example
- * parseDeepLink("openjarvis://research/abc123");
+ * parseDeepLink("friday://research/abc123");
  * // → { type: "research", id: "abc123" }
  *
- * parseDeepLink("openjarvis://connector/gmail");
+ * parseDeepLink("friday://connector/gmail");
  * // → { type: "connector", id: "gmail" }
  *
  * parseDeepLink("https://example.com");
@@ -38,9 +38,9 @@ export interface DeepLinkTarget {
 export function parseDeepLink(url: string): DeepLinkTarget | null {
   try {
     const parsed = new URL(url);
-    if (parsed.protocol !== "openjarvis:") return null;
+    if (!["friday:", "openjarvis:"].includes(parsed.protocol)) return null;
 
-    // The URL constructor treats "openjarvis://research/abc123" such that
+    // The URL constructor treats "friday://research/abc123" such that
     // parsed.hostname === "research" and parsed.pathname === "/abc123".
     // We also handle the double-slash form where both end up in pathname.
     const parts = parsed.pathname.replace(/^\/\//, "").split("/").filter(Boolean);

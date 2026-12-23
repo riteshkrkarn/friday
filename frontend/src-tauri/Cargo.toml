@@ -1,6 +1,6 @@
 # Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 [package]
-name = "openjarvis-desktop"
+name = "friday-desktop"
 version = "1.0.1"
 description = "Friday Desktop — personal AI assistant with cloud model support"
 edition = "2021"

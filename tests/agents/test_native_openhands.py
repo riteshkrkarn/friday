@@ -5,12 +5,12 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-from openjarvis.agents._stubs import AgentContext
-from openjarvis.agents.native_openhands import NativeOpenHandsAgent
-from openjarvis.core.events import EventBus, EventType
-from openjarvis.core.registry import AgentRegistry
-from openjarvis.core.types import Conversation, Message, Role, ToolCall, ToolResult
-from openjarvis.tools._stubs import BaseTool, ToolSpec
+from friday.agents._stubs import AgentContext
+from friday.agents.native_openhands import NativeOpenHandsAgent
+from friday.core.events import EventBus, EventType
+from friday.core.registry import AgentRegistry
+from friday.core.types import Conversation, Message, Role, ToolCall, ToolResult
+from friday.tools._stubs import BaseTool, ToolSpec
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -645,10 +645,10 @@ class TestTruncation:
 
 class TestUrlExpansion:
     def test_url_is_not_fetched_without_web_search_tool(self, monkeypatch):
-        from openjarvis.security.runtime import execute_secured_tool
+        from friday.security.runtime import execute_secured_tool
 
         fetch = MagicMock(wraps=execute_secured_tool)
-        monkeypatch.setattr("openjarvis.security.runtime.execute_secured_tool", fetch)
+        monkeypatch.setattr("friday.security.runtime.execute_secured_tool", fetch)
         agent = NativeOpenHandsAgent(MagicMock(), "test-model", tools=[])
         text, expanded = agent._expand_urls("Read https://example.com/article")
         assert text == "Read https://example.com/article"
@@ -663,7 +663,7 @@ class TestUrlExpansion:
 
     def test_url_detected_returns_true(self, monkeypatch):
         import httpx
-        from openjarvis.tools.web_search import WebSearchTool
+        from friday.tools.web_search import WebSearchTool
 
         mock_resp = MagicMock()
         mock_resp.text = "<html><body>Page content</body></html>"
@@ -678,7 +678,7 @@ class TestUrlExpansion:
         assert "Content from" in text
 
     def test_link_fetch_keeps_following_instructions_when_context_is_long(self, monkeypatch):
-        from openjarvis.tools.web_search import WebSearchTool
+        from friday.tools.web_search import WebSearchTool
 
         monkeypatch.setattr(
             WebSearchTool, "execute",
@@ -706,7 +706,7 @@ class TestUrlExpansion:
 
     def test_url_expansion_failure_returns_false(self, monkeypatch):
         import httpx
-        from openjarvis.tools.web_search import WebSearchTool
+        from friday.tools.web_search import WebSearchTool
 
         monkeypatch.setattr(
             httpx.Client,
@@ -722,9 +722,9 @@ class TestUrlExpansion:
     ):
         import httpx
 
-        from openjarvis.core.events import EventBus, EventType
-        from openjarvis.security.capabilities import CapabilityPolicy
-        from openjarvis.tools.web_search import WebSearchTool
+        from friday.core.events import EventBus, EventType
+        from friday.security.capabilities import CapabilityPolicy
+        from friday.tools.web_search import WebSearchTool
 
         class _RecordingLimiter:
             def __init__(self):
@@ -767,9 +767,9 @@ class TestUrlExpansion:
     def test_url_prefetch_keeps_tools_available_for_followup(self, monkeypatch, tmp_path):
         """A link fetch must not prevent the requested next action."""
         import json
-        from openjarvis.tools.web_search import WebSearchTool
-        from openjarvis.tools.item_tools import ItemStoreTool
-        from openjarvis.tools.item_store import ItemStore
+        from friday.tools.web_search import WebSearchTool
+        from friday.tools.item_tools import ItemStoreTool
+        from friday.tools.item_store import ItemStore
 
         monkeypatch.setattr(WebSearchTool, "execute", lambda *a, **kw: ToolResult(
             tool_name="web_search", content="The registration deadline is January 30."

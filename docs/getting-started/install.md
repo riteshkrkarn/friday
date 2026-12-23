@@ -4,18 +4,18 @@
 
 | Platform | One-liner | Detailed guide |
 |---|---|---|
-| **macOS** | `curl -fsSL https://open-jarvis.github.io/OpenJarvis/install.sh \| bash` | [macOS install](macos.md) |
-| **Linux** | `curl -fsSL https://open-jarvis.github.io/OpenJarvis/install.sh \| bash` | [Linux install](linux.md) |
-| **WSL2 on Windows** | `curl -fsSL https://open-jarvis.github.io/OpenJarvis/install.sh \| bash` (run inside Ubuntu) | [WSL2 install](wsl2.md) |
-| **Native Windows** | `irm https://open-jarvis.github.io/OpenJarvis/install.ps1 \| iex` | [Native Windows install](windows-native.md) |
-| **Desktop GUI** | Download from the [latest release](https://github.com/open-jarvis/OpenJarvis/releases) | — |
+| **macOS** | `curl -fsSL https://raw.githubusercontent.com/riteshkrkarn/friday/main/scripts/install/install.sh \| bash` | [macOS install](macos.md) |
+| **Linux** | `curl -fsSL https://raw.githubusercontent.com/riteshkrkarn/friday/main/scripts/install/install.sh \| bash` | [Linux install](linux.md) |
+| **WSL2 on Windows** | `curl -fsSL https://raw.githubusercontent.com/riteshkrkarn/friday/main/scripts/install/install.sh \| bash` (run inside Ubuntu) | [WSL2 install](wsl2.md) |
+| **Native Windows** | `irm https://raw.githubusercontent.com/riteshkrkarn/friday/main/deploy/windows/install.ps1 \| iex` | [Native Windows install](windows-native.md) |
+| **Desktop GUI** | Download from the [latest release](https://github.com/riteshkrkarn/friday/releases) | — |
 
 The bash and PowerShell installers do the same thing on their respective hosts. The rest of this page documents the bash installer in detail; the [native Windows guide](windows-native.md) is the equivalent reference for PowerShell.
 
 ## Bash installer
 
 ```bash
-curl -fsSL https://open-jarvis.github.io/OpenJarvis/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/riteshkrkarn/friday/main/scripts/install/install.sh | bash
 ```
 
 The installer downloads everything for you — including [uv](https://docs.astral.sh/uv/)
@@ -41,7 +41,7 @@ cancelled input leaves sharing off. See [Telemetry](../telemetry.md) for details
 | Phase | Step | Where |
 |---|---|---|
 | Foreground | Install `uv` (Python package manager) | `~/.cargo/bin/` or `~/.local/bin/` |
-| Foreground | Clone OpenJarvis repo | `~/.openjarvis/src/` |
+| Foreground | Clone Friday repo | `~/.openjarvis/src/` |
 | Foreground | Create Python 3.11 venv | `~/.openjarvis/.venv/` |
 | Foreground | `uv pip install -e .` (editable install) | venv |
 | Foreground | Install Ollama | system default |
@@ -67,7 +67,7 @@ Re-running the curl line is safe. The installer reads `~/.openjarvis/.state/inst
 
 ## Cloud quick-path
 
-If any of these env vars are set when you install or run `jarvis init`, the installer/init proposes cloud as the default and writes the matching provider into `config.toml`:
+If any of these env vars are set when you install or run `friday init`, the installer/init proposes cloud as the default and writes the matching provider into `config.toml`:
 
 - `OPENROUTER_API_KEY`
 - `ANTHROPIC_API_KEY`
@@ -90,8 +90,8 @@ Local-first remains the default when no key is in env. Precedence is OpenRouter 
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `OPENJARVIS_HOME` | `$HOME/.openjarvis` | Install location. |
-| `OPENJARVIS_REPO_URL` | `https://github.com/open-jarvis/OpenJarvis.git` | Source repo for the clone step. |
+| `FRIDAY_HOME` | `$HOME/.openjarvis` | Install location. |
+| `OPENJARVIS_REPO_URL` | `https://github.com/riteshkrkarn/friday.git` | Source repo for the clone step. |
 
 ## Uninstall
 
@@ -104,15 +104,15 @@ Removes `~/.openjarvis/`, `~/.local/bin/jarvis`, and `~/.local/bin/jarvis-uninst
 ## Updating
 
 ```bash
-jarvis self-update
+friday self-update
 ```
 
 Fetches release-tag history, pulls the latest source with a fast-forward-only
-update, and rebuilds OpenJarvis in the Python environment that launched Jarvis.
+update, and rebuilds Friday in the Python environment that launched Friday.
 Previously installed extras are preserved. Older shallow installs are repaired
-automatically so `jarvis --version` reports a version derived from release tags.
+automatically so `friday --version` reports a version derived from release tags.
 
-Use `jarvis self-update --check` to preview the update plan, or `--yes` to skip
+Use `friday self-update --check` to preview the update plan, or `--yes` to skip
 the confirmation prompt. If Git reports a conflict or diverged branch, resolve
 it before retrying; self-update does not reset local changes.
 
@@ -127,7 +127,7 @@ it before retrying; self-update does not reset local changes.
 Rust extension hasn't finished building yet (or failed). Check status:
 
 ```bash
-jarvis doctor
+friday doctor
 ```
 
 Manually retry:
@@ -141,7 +141,7 @@ Manually retry:
 Check status and retry:
 
 ```bash
-jarvis doctor
+friday doctor
 ~/.openjarvis/.scripts/pull-model.sh qwen3.5:9b
 ```
 

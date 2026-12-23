@@ -147,14 +147,22 @@ export interface ChatMessage {
 export interface Conversation {
   id: string;
   title: string;
+  pinnedAt?: number;
+  projectId?: string;
   createdAt: number;
   updatedAt: number;
   model: string;
   messages: ChatMessage[];
 }
 
+export interface ChatProject {
+  id: string;
+  name: string;
+}
+
 export interface ConversationStore {
   version: 1;
+  projects?: ChatProject[];
   conversations: Record<string, Conversation>;
   activeId: string | null;
 }

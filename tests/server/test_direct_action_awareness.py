@@ -5,8 +5,8 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-from openjarvis.core.config import JarvisConfig
-from openjarvis.server.app import create_app
+from friday.core.config import JarvisConfig
+from friday.server.app import create_app
 
 
 def _client():

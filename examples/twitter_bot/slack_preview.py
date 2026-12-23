@@ -22,7 +22,7 @@ SLACK_CHANNEL = os.environ.get("SLACK_PREVIEW_CHANNEL", "")
 INTERVAL_MINUTES = 30
 
 TOPICS = [
-    # Narrative — opinionated takes that happen to be about OpenJarvis
+    # Narrative — opinionated takes that happen to be about Friday
     "mainframe personal computer computing shift efficiency",
     "Intelligence Per Watt study local models queries latency",
     "personal data cloud APIs privacy terms of service",
@@ -42,16 +42,16 @@ TOPICS = [
 FACTS = [
     "In the 70s and 80s computing moved from mainframes to personal computers. Not because PCs were more powerful, but because they became efficient enough for what people actually needed. AI is reaching a similar moment.",
     "In our Intelligence Per Watt study, we found that local language models can accurately service 88.7 percent of single-turn chat and reasoning queries at interactive latencies, with intelligence efficiency improving 5.3 times from 2023 to 2025.",
-    "In nearly all personal AI projects today, the local component is a thin orchestration layer, while the brain lives in someone else data center. Your most personal data routes through cloud APIs, with their latency, their cost, and their terms of service. We built OpenJarvis to fix this.",
-    "OpenJarvis is structured around five composable primitives: Intelligence, Engine, Agents, Tools and Memory, and Learning. Each primitive can be benchmarked, substituted, and optimized independently.",
-    "OpenJarvis includes hardware-agnostic telemetry that profiles energy consumption across NVIDIA GPUs, AMD GPUs, and Apple Silicon. Energy and dollar cost are first-class design constraints alongside accuracy.",
+    "In nearly all personal AI projects today, the local component is a thin orchestration layer, while the brain lives in someone else data center. Your most personal data routes through cloud APIs, with their latency, their cost, and their terms of service. We built Friday to fix this.",
+    "Friday is structured around five composable primitives: Intelligence, Engine, Agents, Tools and Memory, and Learning. Each primitive can be benchmarked, substituted, and optimized independently.",
+    "Friday includes hardware-agnostic telemetry that profiles energy consumption across NVIDIA GPUs, AMD GPUs, and Apple Silicon. Energy and dollar cost are first-class design constraints alongside accuracy.",
     "The learning loop uses personal traces to synthesize training data, refine agent behavior, and improve model selection over time. Four optimization layers: model weights, LM prompts, agentic logic, inference engine.",
-    "OpenJarvis is open source under Apache 2.0, built at Stanford at Hazy Research and the Scaling Intelligence Lab at SAIL. Because the tools for studying and building local-first AI should be available to everyone.",
-    "OpenJarvis supports 27 channel integrations including Slack, Discord, Telegram, WhatsApp. Adding a new channel is one file implementing BaseChannel with connect, send, and disconnect.",
-    "OpenJarvis supports multiple inference engines: Ollama, vLLM, SGLang, llama.cpp. jarvis init picks the right one for your hardware.",
-    "Install OpenJarvis by running git clone https://github.com/open-jarvis/OpenJarvis.git then cd OpenJarvis then uv sync. Use jarvis init to auto-detect hardware and configure the engine.",
-    "OpenJarvis memory and RAG supports four backends: SQLite FTS5 for keyword search, FAISS for vector similarity, ColBERT for token-level matching, and BM25 for probabilistic retrieval.",
-    "OpenJarvis ships with nine example projects: deep_research, code_companion, messaging_hub, scheduled_ops, browser_assistant, security_scanner, daily_digest, doc_qa, and multi_model_router.",
+    "Friday is open source under Apache 2.0, built at Stanford at Hazy Research and the Scaling Intelligence Lab at SAIL. Because the tools for studying and building local-first AI should be available to everyone.",
+    "Friday supports 27 channel integrations including Slack, Discord, Telegram, WhatsApp. Adding a new channel is one file implementing BaseChannel with connect, send, and disconnect.",
+    "Friday supports multiple inference engines: Ollama, vLLM, SGLang, llama.cpp. friday init picks the right one for your hardware.",
+    "Install Friday by running git clone https://github.com/open-jarvis/OpenJarvis.git then cd Friday then uv sync. Use friday init to auto-detect hardware and configure the engine.",
+    "Friday memory and RAG supports four backends: SQLite FTS5 for keyword search, FAISS for vector similarity, ColBERT for token-level matching, and BM25 for probabilistic retrieval.",
+    "Friday ships with nine example projects: deep_research, code_companion, messaging_hub, scheduled_ops, browser_assistant, security_scanner, daily_digest, doc_qa, and multi_model_router.",
 ]
 
 
@@ -72,8 +72,8 @@ def slack_send(text: str, thread_ts: str = "") -> str:
 
 
 def main() -> None:
-    from openjarvis import Jarvis
-    from openjarvis.core.events import EventType
+    from friday import Jarvis
+    from friday.core.events import EventType
 
     print("Starting overnight Slack preview...")
     print(f"Posting to #{SLACK_CHANNEL} every ~{INTERVAL_MINUTES} min")
@@ -110,7 +110,7 @@ def main() -> None:
 
     # Post parent message
     parent_ts = slack_send(
-        "*OpenJarvis Twitter Bot — Overnight Preview*\n"
+        "*Friday Twitter Bot — Overnight Preview*\n"
         f"Generating a tweet every ~{INTERVAL_MINUTES} min. "
         "Check this thread in the morning.",
     )

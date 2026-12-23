@@ -85,7 +85,7 @@ jobs:
         run: uv sync --extra dev --extra framework-comparison --extra server --extra inference-cloud
 
       - name: Build Rust extension
-        run: uv run maturin develop --manifest-path rust/crates/openjarvis-python/Cargo.toml
+        run: uv run maturin develop --manifest-path rust/crates/friday-python/Cargo.toml
 
       - name: Run tests
         # COVERAGE_CORE=sysmon uses CPython 3.12's sys.monitoring backend,
@@ -95,7 +95,7 @@ jobs:
           COVERAGE_CORE: ${{ matrix.python == '3.12' && 'sysmon' || 'ctrace' }}
         run: |
           uv run pytest tests/ -n auto -q --tb=short -m "not live and not cloud and not hub" \
-            --cov=openjarvis \
+            --cov=friday \
             --cov-report=term-missing \
             --cov-report=xml \
             --cov-fail-under=60
@@ -148,7 +148,7 @@ jobs:
       - name: Verify Windows RAM detection (#373)
         shell: bash
         run: |
-          uv run python -c "from openjarvis.core.config import _total_ram_gb; ram = _total_ram_gb(); print(f'GlobalMemoryStatusEx RAM = {ram} GB'); assert ram > 0, f'Windows RAM detection returned {ram}, expected > 0'"
+          uv run python -c "from friday.core.config import _total_ram_gb; ram = _total_ram_gb(); print(f'GlobalMemoryStatusEx RAM = {ram} GB'); assert ram > 0, f'Windows RAM detection returned {ram}, expected > 0'"
 
       - name: Run Windows-specific tests (hardware + CLI + daemon)
         shell: bash
@@ -165,7 +165,7 @@ jobs:
       - name: Build + import the PyO3 extension on Windows
         shell: bash
         run: |
-          uv run maturin develop --manifest-path rust/crates/openjarvis-python/Cargo.toml
+          uv run maturin develop --manifest-path rust/crates/friday-python/Cargo.toml
           uv run python -c "import openjarvis_rust; print('openjarvis_rust imports on Windows OK')"
 
       - name: Verify file aliases and network address policy
@@ -179,7 +179,7 @@ jobs:
       - name: Smoke-test CLI
         shell: bash
         run: |
-          uv run jarvis --version
+          uv run friday --version
 
       - name: Verify time zones and managed-worker context
         shell: bash

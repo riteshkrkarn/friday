@@ -15,13 +15,13 @@ def _run_uninstaller(
     tmp_path: Path,
     *args: str,
     answer: str = "",
-    openjarvis_home: Path | None = None,
+    friday_home: Path | None = None,
     user_home: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    script = Path(__file__).parents[2] / "scripts" / "install" / "jarvis-uninstall.sh"
+    script = Path(__file__).parents[2] / "scripts" / "install" / "friday-uninstall.sh"
     fake_home = user_home or tmp_path / "home"
     fake_home.mkdir(parents=True, exist_ok=True)
-    data_home = openjarvis_home or fake_home / ".openjarvis"
+    data_home = friday_home or fake_home / ".openjarvis"
     env = {
         **os.environ,
         "HOME": str(fake_home),
@@ -51,7 +51,7 @@ def _populate_install(tmp_path: Path) -> tuple[Path, Path]:
     (data_home / "connectors" / "oauth.json").write_text("{}", encoding="utf-8")
     shim_dir = fake_home / ".local" / "bin"
     shim_dir.mkdir(parents=True)
-    shim = shim_dir / "jarvis"
+    shim = shim_dir / "friday"
     shim.write_text("shim", encoding="utf-8")
     return data_home, shim
 
@@ -90,7 +90,7 @@ def test_unsafe_install_root_is_rejected(tmp_path: Path) -> None:
     result = _run_uninstaller(
         tmp_path,
         "--yes",
-        openjarvis_home=fake_home,
+        friday_home=fake_home,
     )
 
     assert result.returncode == 2
@@ -112,7 +112,7 @@ def test_home_ancestor_is_rejected_without_deleting_siblings(tmp_path: Path) -> 
     result = _run_uninstaller(
         tmp_path,
         "--yes",
-        openjarvis_home=users_root,
+        friday_home=users_root,
         user_home=fake_home,
     )
 
@@ -131,7 +131,7 @@ def test_unowned_custom_root_is_rejected_with_yes(tmp_path: Path) -> None:
     result = _run_uninstaller(
         tmp_path,
         "--yes",
-        openjarvis_home=unrelated,
+        friday_home=unrelated,
     )
 
     assert result.returncode == 2
@@ -150,7 +150,7 @@ def test_owned_custom_root_can_be_removed_with_yes(tmp_path: Path) -> None:
     result = _run_uninstaller(
         tmp_path,
         "--yes",
-        openjarvis_home=custom_root,
+        friday_home=custom_root,
     )
 
     assert result.returncode == 0
@@ -171,7 +171,7 @@ def test_fake_or_symlinked_ownership_marker_is_rejected(tmp_path: Path) -> None:
     result = _run_uninstaller(
         tmp_path,
         "--yes",
-        openjarvis_home=custom_root,
+        friday_home=custom_root,
     )
 
     assert result.returncode == 2

@@ -4,11 +4,11 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from openjarvis.agents._stubs import AgentContext
-from openjarvis.agents.native_openhands import NativeOpenHandsAgent
-from openjarvis.core.config import JarvisConfig
-from openjarvis.core.types import Message, Role
-from openjarvis.prompt.builder import SystemPromptBuilder
+from friday.agents._stubs import AgentContext
+from friday.agents.native_openhands import NativeOpenHandsAgent
+from friday.core.config import JarvisConfig
+from friday.core.types import Message, Role
+from friday.prompt.builder import SystemPromptBuilder
 
 
 @pytest.mark.parametrize("contains_url", [False, True])

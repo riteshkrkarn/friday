@@ -3,13 +3,13 @@ from datetime import datetime
 
 import pytest
 
-from openjarvis.learning.assistance import (
+from friday.learning.assistance import (
     Assistance,
     PreferenceConflict,
     preferences,
     update_preferences,
 )
-from openjarvis.learning.repetition import RepetitionStore, track_chat_request
+from friday.learning.repetition import RepetitionStore, track_chat_request
 
 
 def test_learning_pause_survives_restart_and_keeps_decisions(tmp_path):

@@ -1,8 +1,8 @@
-"""``jarvis init --preset`` must find presets in installed wheels and checkouts.
+"""``friday init --preset`` must find presets in installed wheels and checkouts.
 
 The presets are not part of the ``openjarvis`` package in the source tree, so
-the wheel bundles a copy at ``openjarvis/presets/``. Before that, an installed
-``jarvis init --preset <name>`` always failed with "Preset not found" because
+the wheel bundles a copy at ``friday/presets/``. Before that, an installed
+``friday init --preset <name>`` always failed with "Preset not found" because
 the lookup only knew the source-tree location.
 """
 
@@ -15,7 +15,7 @@ import click
 import pytest
 from click.testing import CliRunner
 
-from openjarvis.cli import _presets, cli
+from friday.cli import _presets, cli
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -38,7 +38,7 @@ def _preset_choices() -> list[str]:
         if param.name == "preset":
             assert isinstance(param.type, click.Choice)
             return list(param.type.choices)
-    raise AssertionError("jarvis init has no --preset option")
+    raise AssertionError("friday init has no --preset option")
 
 
 def test_packaged_copy_wins_over_source_tree(
@@ -96,9 +96,9 @@ def test_init_lists_every_search_path_when_preset_is_missing(
     _redirect(monkeypatch, tmp_path / "pkg", tmp_path / "src")
     config_dir = tmp_path / ".openjarvis"
     with (
-        mock.patch("openjarvis.cli.init_cmd.DEFAULT_CONFIG_DIR", config_dir),
+        mock.patch("friday.cli.init_cmd.DEFAULT_CONFIG_DIR", config_dir),
         mock.patch(
-            "openjarvis.cli.init_cmd.DEFAULT_CONFIG_PATH", config_dir / "config.toml"
+            "friday.cli.init_cmd.DEFAULT_CONFIG_PATH", config_dir / "config.toml"
         ),
     ):
         result = CliRunner().invoke(cli, ["init", "--preset", "chat-simple"])
@@ -125,4 +125,4 @@ def test_wheel_bundles_presets_inside_the_package() -> None:
     data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
     force_include = data["tool"]["hatch"]["build"]["targets"]["wheel"]["force-include"]
 
-    assert force_include.get("configs/openjarvis/examples") == "openjarvis/presets"
+    assert force_include.get("configs/friday/examples") == "friday/presets"

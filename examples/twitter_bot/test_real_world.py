@@ -130,7 +130,7 @@ def _check_voice(reply: str) -> dict:
 
 
 def main():
-    from openjarvis import Jarvis
+    from friday import Jarvis
 
     sys.path.insert(0, str(_THIS.parents[1] / "scripts"))
     from index_docs import build_index  # type: ignore

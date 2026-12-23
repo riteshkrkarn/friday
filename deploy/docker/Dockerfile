@@ -49,15 +49,15 @@ COPY src/ src/
 COPY rust/ rust/
 COPY scripts/install scripts/install
 COPY deploy/windows deploy/windows
-COPY configs/openjarvis/examples configs/openjarvis/examples
+COPY configs/friday/examples configs/friday/examples
 
 # Copy built frontend into the server static directory
-COPY --from=frontend /src/openjarvis/server/static src/openjarvis/server/static/
+COPY --from=frontend /src/friday/server/static src/friday/server/static/
 
 # Install the project itself without re-resolving dependencies.
 RUN uv pip install --system --no-deps . && \
     maturin build --release \
-        --manifest-path rust/crates/openjarvis-python/Cargo.toml \
+        --manifest-path rust/crates/friday-python/Cargo.toml \
         --interpreter python3 \
         --out /tmp/openjarvis-rust-wheel && \
     uv pip install --system --no-deps /tmp/openjarvis-rust-wheel/*.whl && \
@@ -75,16 +75,16 @@ WORKDIR /app
 # Run as an unprivileged user — the server needs no root privileges, so dropping
 # them limits the blast radius of a compromise (#565). The app writes only to
 # $HOME (config/cache/state), which is owned by this user.
-RUN groupadd --system --gid 10001 openjarvis && \
-    useradd --system --uid 10001 --gid openjarvis \
-        --create-home --home-dir /home/openjarvis openjarvis
-ENV HOME=/home/openjarvis
-USER openjarvis
+RUN groupadd --system --gid 10001 friday && \
+    useradd --system --uid 10001 --gid friday \
+        --create-home --home-dir /home/friday friday
+ENV HOME=/home/friday
+USER friday
 
 EXPOSE 8005
 
-# Keep `jarvis` as the image entrypoint so Docker and Compose command overrides
+# Keep `friday` as the image entrypoint so Docker and Compose command overrides
 # remain subcommands (for example, `docker run IMAGE serve ...`). Platforms
 # such as Render replace CMD while preserving this entrypoint.
-ENTRYPOINT ["jarvis"]
+ENTRYPOINT ["friday"]
 CMD ["serve", "--host", "0.0.0.0", "--port", "8005"]

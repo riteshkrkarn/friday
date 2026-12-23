@@ -7,15 +7,15 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-from openjarvis.agents.native_openhands import NativeOpenHandsAgent
-from openjarvis.agents.orchestrator import OrchestratorAgent
-from openjarvis.core.config import JarvisConfig
-from openjarvis.core.types import ToolCall, ToolResult
-from openjarvis.server.app import create_app
-from openjarvis.tools._stubs import BaseTool, ToolExecutor, ToolSpec
-from openjarvis.tools.item_store import ItemStore
-from openjarvis.tools.item_tools import ItemStoreTool
-from openjarvis.tools.web_search import WebSearchTool
+from friday.agents.native_openhands import NativeOpenHandsAgent
+from friday.agents.orchestrator import OrchestratorAgent
+from friday.core.config import JarvisConfig
+from friday.core.types import ToolCall, ToolResult
+from friday.server.app import create_app
+from friday.tools._stubs import BaseTool, ToolExecutor, ToolSpec
+from friday.tools.item_store import ItemStore
+from friday.tools.item_tools import ItemStoreTool
+from friday.tools.web_search import WebSearchTool
 
 
 def send_request(path, agent_cls, request_id, *, stream=False, duplicate=False, title="Demo", user_text="Save the demo task", headers=None, conversation_id=None):
@@ -225,7 +225,7 @@ def test_custom_web_subclass_is_not_assumed_read_only_on_retry():
             return ToolResult(tool_name="web_search", content="custom side effect")
 
     # A module/name claim alone must not make a custom implementation trusted.
-    CustomWebTool.__module__ = "openjarvis.tools.web_search"
+    CustomWebTool.__module__ = "friday.tools.web_search"
     CustomWebTool.__name__ = "WebSearchTool"
     executor = ToolExecutor([CustomWebTool()])
     executor._is_retry = True

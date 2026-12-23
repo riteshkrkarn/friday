@@ -6,9 +6,9 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from openjarvis.agents._stubs import BaseAgent
-from openjarvis.agents.openhands import OpenHandsAgent
-from openjarvis.core.registry import AgentRegistry
+from friday.agents._stubs import BaseAgent
+from friday.agents.openhands import OpenHandsAgent
+from friday.core.registry import AgentRegistry
 
 
 class TestOpenHandsAgentRegistration:

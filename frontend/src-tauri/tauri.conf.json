@@ -5,7 +5,7 @@
   "identifier": "com.openjarvis.desktop",
   "build": {
     "frontendDist": "../dist",
-    "devUrl": "http://localhost:5173",
+    "devUrl": "http://localhost:5173/chat",
     "beforeDevCommand": "npm run dev",
     "beforeBuildCommand": "npm run build:tauri"
   },
@@ -41,7 +41,7 @@
     ],
     "category": "Utility",
     "shortDescription": "Personal AI assistant for projects, deadlines, and daily work",
-    "longDescription": "Friday is a personal AI assistant built on the OpenJarvis framework, with chat, reminders, and cloud model support.",
+    "longDescription": "Friday brings your tasks, notes, email and tools into one conversation.",
     "macOS": {
       "entitlements": "Entitlements.plist",
       "minimumSystemVersion": "10.15",
@@ -58,7 +58,7 @@
   "plugins": {
     "deep-link": {
       "desktop": {
-        "schemes": ["openjarvis"]
+        "schemes": ["friday", "openjarvis"]
       }
     }
   }

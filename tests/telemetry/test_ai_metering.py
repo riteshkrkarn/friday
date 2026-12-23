@@ -9,12 +9,12 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from openjarvis.core import ai_metering as meter
-from openjarvis.core.types import Message, Role
-from openjarvis.engine.cloud import CloudEngine
-from openjarvis.engine.multi import MultiEngine
-from openjarvis.engine.nim import NIMEngine
-from openjarvis.telemetry.metricai_export import Outbox
+from friday.core import ai_metering as meter
+from friday.core.types import Message, Role
+from friday.engine.cloud import CloudEngine
+from friday.engine.multi import MultiEngine
+from friday.engine.nim import NIMEngine
+from friday.telemetry.metricai_export import Outbox
 
 MESSAGES = [Message(role=Role.USER, content="sensitive user message")]
 NIM = "https://nim.test/v1/chat/completions"
@@ -267,10 +267,10 @@ def test_app_sends_ai_only(tmp_path, monkeypatch, stream):
 
     from fastapi.testclient import TestClient
 
-    from openjarvis.agents.native_openhands import NativeOpenHandsAgent
-    from openjarvis.core.config import JarvisConfig
-    from openjarvis.server.app import create_app
-    from openjarvis.tools.item_tools import ItemStoreTool
+    from friday.agents.native_openhands import NativeOpenHandsAgent
+    from friday.core.config import JarvisConfig
+    from friday.server.app import create_app
+    from friday.tools.item_tools import ItemStoreTool
 
     monkeypatch.setenv("METRICAI_API_KEY", "synthetic-only")
     monkeypatch.setattr(Outbox, "start", lambda self: None)
@@ -321,11 +321,11 @@ def test_tool_worker_and_ai_services(events, monkeypatch, respx_mock):
     import sys
     from unittest.mock import MagicMock
 
-    from openjarvis.core.types import ToolCall
-    from openjarvis.memory.search import CloudVectors
-    from openjarvis.speech.deepgram import DeepgramSpeechBackend
-    from openjarvis.tools._stubs import ToolExecutor
-    from openjarvis.tools.web_search import WebSearchTool
+    from friday.core.types import ToolCall
+    from friday.memory.search import CloudVectors
+    from friday.speech.deepgram import DeepgramSpeechBackend
+    from friday.tools._stubs import ToolExecutor
+    from friday.tools.web_search import WebSearchTool
 
     monkeypatch.setenv("OPENAI_API_KEY", "private")
     respx_mock.post("https://api.openai.com/v1/embeddings").respond(
@@ -363,7 +363,7 @@ def test_tool_worker_and_ai_services(events, monkeypatch, respx_mock):
 def test_temperature_retry_counts_once_per_send(events):
     from unittest.mock import MagicMock
 
-    from openjarvis.engine.cloud import _chat_completion_with_temperature_retry
+    from friday.engine.cloud import _chat_completion_with_temperature_retry
 
     client = MagicMock()
     client.chat.completions.create.side_effect = [
@@ -458,7 +458,7 @@ def test_anthropic_stream_retries_on_open(events):
 def test_external_agent_only_counts_provider_reports(events, monkeypatch):
     from unittest.mock import MagicMock
 
-    from openjarvis.agents import opencode
+    from friday.agents import opencode
 
     agent = opencode.OpenCodeAgent(
         MagicMock(),

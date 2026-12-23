@@ -1,11 +1,11 @@
 import pytest
 
-from openjarvis.agents.specialists.research import (
+from friday.agents.specialists.research import (
     ResearchAgent,
     deadline_date,
     passages,
 )
-from openjarvis.agents.specialists.sources import Evidence, SourceError
+from friday.agents.specialists.sources import Evidence, SourceError
 
 PAGE = "Header. Students are eligible. Deadline 2027-03-15. Bring a laptop."
 

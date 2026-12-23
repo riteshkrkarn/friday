@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import pytest
 
-from openjarvis.telemetry.energy_rapl import (
+from friday.telemetry.energy_rapl import (
     RaplEnergyMonitor,
     _discover_domains,
 )
@@ -17,8 +17,8 @@ from tests.telemetry.energy_test_helpers import (
     assert_sample_result_basics,
 )
 
-_PLAT = "openjarvis.telemetry.energy_rapl.platform.system"
-_BASE = "openjarvis.telemetry.energy_rapl._RAPL_BASE"
+_PLAT = "friday.telemetry.energy_rapl.platform.system"
+_BASE = "friday.telemetry.energy_rapl._RAPL_BASE"
 
 # The fake sysfs layout uses ``intel-rapl:0`` directory names; ``:`` is not
 # allowed in Windows file names, so these tests only run on POSIX.

@@ -18,10 +18,10 @@ from fastapi import FastAPI  # noqa: E402
 from starlette.testclient import TestClient  # noqa: E402
 from starlette.websockets import WebSocketDisconnect  # noqa: E402
 
-from openjarvis.core.events import EventBus, EventType  # noqa: E402
-from openjarvis.server.api_routes import include_all_routes  # noqa: E402
-from openjarvis.server.auth_middleware import websocket_authorized  # noqa: E402
-from openjarvis.server.ws_bridge import create_ws_router  # noqa: E402
+from friday.core.events import EventBus, EventType  # noqa: E402
+from friday.server.api_routes import include_all_routes  # noqa: E402
+from friday.server.auth_middleware import websocket_authorized  # noqa: E402
+from friday.server.ws_bridge import create_ws_router  # noqa: E402
 
 AUTH_PROTOCOL = "openjarvis.auth.v1"
 KEY_PROTOCOL_PREFIX = "openjarvis.key.b64url."

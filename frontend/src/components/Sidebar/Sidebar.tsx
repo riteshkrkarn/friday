@@ -1,151 +1,181 @@
 // Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { Menu } from '@base-ui/react/menu';
 import { useNavigate, useLocation } from 'react-router';
-import { Plus, Search, PanelLeftClose, PanelLeft, CircleHelp } from 'lucide-react';
+import {
+  ArrowLeft, Blocks, Bot, CalendarDays, Cable, ChartNoAxesColumn, ChevronRight,
+  CircleHelp, Ellipsis, FileCode2, Folder, FolderPlus, Globe, LayoutGrid, MessageCircle,
+  PanelLeftClose, PanelLeft, Pencil, Plus, Search, Settings2, ScrollText, Trash2, X,
+} from 'lucide-react';
+import fridayMark from '../../../landing/friday.svg';
 import { ConversationList } from './ConversationList';
+import { HistoryDialog, SidebarPopup, type HistoryAction } from './HistoryActions';
 import { useAppStore } from '../../lib/store';
 
-const NAV_GROUPS: Array<{ label: string; items: Array<{ path: string; label: string }> }> = [
-  {
-    label: 'Work',
-    items: [
-      { path: '/', label: 'Chat' },
-      { path: '/today', label: 'Today' },
-      { path: '/agents', label: 'Agents' },
-      { path: '/data-sources', label: 'Data Sources' },
-      { path: '/skills', label: 'Skills' },
-    ],
-  },
-  {
-    label: 'System',
-    items: [
-      { path: '/dashboard', label: 'Overview' },
-      { path: '/logs', label: 'Logs' },
-      { path: '/settings', label: 'Settings' },
-    ],
-  },
+const tools = [
+  { path: '/agents', label: 'Agents', icon: Bot },
+  { path: '/data-sources', label: 'Data Sources', icon: Cable },
+  { path: '/skills', label: 'Skills', icon: Blocks },
+  { path: '/dashboard', label: 'Overview', icon: ChartNoAxesColumn },
+  { path: '/logs', label: 'Logs', icon: ScrollText },
 ];
 
 export function Sidebar() {
   const navigate = useNavigate();
-  const location = useLocation();
-  const [searchQuery, setSearchQuery] = useState('');
+  const { pathname } = useLocation();
+  const [query, setQuery] = useState('');
+  const [projectId, setProjectId] = useState<string>();
+  const [action, setAction] = useState<HistoryAction | null>(null);
+  const scroll = useRef<HTMLDivElement>(null);
+  const sidebarOpen = useAppStore(s => s.sidebarOpen);
+  const toggleSidebar = useAppStore(s => s.toggleSidebar);
+  const streaming = useAppStore(s => s.streamState.isStreaming);
+  const projects = useAppStore(s => s.projects);
+  const project = projects.find(p => p.id === projectId);
+  const searching = Boolean(query.trim());
 
-  const sidebarOpen = useAppStore((s) => s.sidebarOpen);
-  const toggleSidebar = useAppStore((s) => s.toggleSidebar);
-  const createConversation = useAppStore((s) => s.createConversation);
-  const selectedModel = useAppStore((s) => s.selectedModel);
-  const messages = useAppStore((s) => s.messages);
+  function browse(id?: string) {
+    setProjectId(id);
+    setQuery('');
+    if (scroll.current) scroll.current.scrollTop = 0;
+  }
 
-  const handleNewChat = () => {
-    if (messages.length > 0) createConversation(selectedModel);
-    navigate('/');
-  };
+  function go(path: string, codeReview = false) {
+    setQuery('');
+    navigate(path, { state: codeReview ? { codeReview: true } : null });
+    if (window.matchMedia('(max-width: 767px)').matches) {
+      useAppStore.getState().setSidebarOpen(false);
+    }
+  }
 
-  const walkthroughActive = location.pathname === '/get-started';
+  function newChat() {
+    const store = useAppStore.getState();
+    const active = store.conversations.find(c => c.id === store.activeId);
+    if (store.messages.length || active?.projectId !== project?.id) {
+      store.createConversation(store.selectedModel, project?.id);
+    }
+    browse(project?.id);
+    go('/chat');
+  }
 
   return (
     <>
       {!sidebarOpen && (
-        <button
-          onClick={toggleSidebar}
-          className="tn-strip fixed top-4 left-3 z-30 w-8 h-8 flex items-center justify-center rounded-[2px] cursor-pointer"
-          aria-label="Open sidebar"
-        >
+        <button onClick={toggleSidebar}
+          className="tn-strip fixed top-4 left-3 z-30 w-8 h-8 flex items-center justify-center rounded-lg cursor-pointer"
+          aria-label="Open sidebar">
           <PanelLeft size={16} />
         </button>
       )}
-
       <aside
-        className={`
-          tn-strip flex flex-col h-full shrink-0 transition-[width] duration-200 ease-out overflow-hidden
-          fixed md:relative z-30
-          ${sidebarOpen ? 'w-[232px]' : 'w-0'}
-        `}
-        style={{ ['--station-fill' as string]: 'var(--strip-bg)' }}
+        aria-label="Friday sidebar"
+        inert={!sidebarOpen}
+        data-open={sidebarOpen}
+        className="tn-strip tn-sidebar fixed md:relative z-30 h-full shrink-0 overflow-hidden"
       >
-        <div className="flex flex-col h-full w-[232px] overflow-y-auto">
-          <div className="flex items-center justify-between pl-5 pr-3 h-16 shrink-0">
-            <button
-              onClick={() => navigate('/')}
-              className="tn-wordmark cursor-pointer rounded-[2px]"
-              aria-label="Friday, go to chat"
-            >
-              Friday
+        <div className="tn-sidebar-inner flex flex-col h-full">
+          <div className="tn-sidebar-brand flex items-center justify-between pl-5 pr-3 shrink-0">
+            <button onClick={() => go('/chat')} className="tn-wordmark" aria-label="Friday, go to chat">
+              <img src={fridayMark} alt="" width="34" height="34" /> Friday
             </button>
             <button onClick={toggleSidebar} className="tn-strip-icon" aria-label="Close sidebar">
-              <PanelLeftClose size={16} />
+              <PanelLeftClose size={17} />
             </button>
           </div>
-
-          <div className="px-5 pt-4 pb-2 shrink-0 flex flex-col gap-2.5">
-            <div className="flex items-center justify-between">
-              <h2 className="tn-strip-label">Conversations</h2>
-              <button
-                onClick={handleNewChat}
-                className="tn-strip-icon w-auto shrink-0 whitespace-nowrap px-2 gap-1.5 text-[13px] font-medium"
-                style={{ color: 'var(--strip-text)' }}
-                title="New chat"
-              >
-                <Plus size={14} aria-hidden="true" />
-                New chat
-              </button>
-            </div>
-            <div className="relative">
-              <Search
-                size={14}
-                aria-hidden="true"
-                className="absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                style={{ color: 'var(--strip-muted)' }}
-              />
+          <div className="px-3.5 pb-2 shrink-0">
+            <button onClick={newChat} className="tn-new-chat" title={project ? 'New chat in ' + project.name : 'New chat'}>
+              <Plus size={17} aria-hidden="true" /> {project ? 'New chat in project' : 'New chat'}
+            </button>
+            <div className="relative mt-2">
+              <Search size={15} aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: 'var(--strip-muted)' }} />
               <input
-                type="search"
-                placeholder="Filter chats"
-                aria-label="Filter chats"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                type="search" placeholder={project ? 'Search this project' : 'Search chats'}
+                aria-label="Search chats" value={query}
+                onChange={e => {
+                  setQuery(e.target.value);
+                  if (scroll.current) scroll.current.scrollTop = 0;
+                }}
+                onKeyDown={e => { if (e.key === 'Escape') setQuery(''); }}
                 className="tn-strip-input"
               />
+              {query && <button className="tn-strip-icon absolute right-1 top-1" aria-label="Clear search" onClick={() => setQuery('')}><X size={14} /></button>}
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto pb-2 min-h-[96px]">
-            <ConversationList searchQuery={searchQuery} />
-          </div>
-
-          <div aria-hidden="true" className="mx-5 shrink-0" style={{ height: 1, background: 'var(--strip-rule)' }} />
-
-          <nav aria-label="Primary" className="pt-4 pb-3 flex flex-col gap-3 shrink-0">
-            {NAV_GROUPS.map((group) => (
-              <div key={group.label} className="flex flex-col">
-                <h2 className="tn-strip-label tn-strip-label-ruled pl-5 pr-5 pb-1">{group.label}</h2>
-                {group.items.map((item) => (
-                  <button
-                    key={item.path}
-                    onClick={() => navigate(item.path)}
-                    className="tn-strip-row"
-                    aria-current={location.pathname === item.path ? 'page' : undefined}
-                  >
-                    <span className="truncate">{item.label}</span>
-                  </button>
-                ))}
+          <div ref={scroll} className="tn-sidebar-scroll flex-1 min-h-0 overflow-y-auto pb-2">
+            {!searching && (
+              <nav aria-label="Primary" className="flex flex-col">
+                <button onClick={() => go('/chat')} className="tn-strip-row" aria-current={pathname === '/chat' ? 'page' : undefined}>
+                  <MessageCircle size={17} /> Chat
+                </button>
+                <button onClick={() => go('/today')} className="tn-strip-row" aria-current={pathname === '/today' ? 'page' : undefined}>
+                  <CalendarDays size={17} /> Today
+                </button>
+                <Menu.Root>
+                  <Menu.Trigger className="tn-strip-row" data-selected={tools.some(t => pathname === t.path) || undefined}>
+                    <LayoutGrid size={17} /> Tools <ChevronRight size={15} className="ml-auto" />
+                  </Menu.Trigger>
+                  <SidebarPopup>
+                    <Menu.Item disabled={streaming} onClick={() => {
+                      useAppStore.getState().setDeepResearch(true);
+                      go('/chat');
+                    }}><Globe /> Deep Research</Menu.Item>
+                    <Menu.Item disabled={streaming} onClick={() => go('/chat', true)}><FileCode2 /> Code review</Menu.Item>
+                    <Menu.Separator />
+                    {tools.map(({ path, icon: Icon, label }) => (
+                      <Menu.Item key={path} onClick={() => go(path)} aria-current={pathname === path ? 'page' : undefined}>
+                        <Icon /> {label}
+                      </Menu.Item>
+                    ))}
+                  </SidebarPopup>
+                </Menu.Root>
+                <Menu.Root>
+                  <Menu.Trigger className="tn-strip-row" data-selected={project ? true : undefined}>
+                    <Folder size={17} /> Projects <ChevronRight size={15} className="ml-auto" />
+                  </Menu.Trigger>
+                  <SidebarPopup>
+                    <Menu.Item onClick={() => setAction({ kind: 'newProject' })}><FolderPlus /> New project</Menu.Item>
+                    {projects.length > 0 && <Menu.Separator />}
+                    {projects.map(p => (
+                      <Menu.Item key={p.id} onClick={() => browse(p.id)} aria-current={p.id === project?.id || undefined}>
+                        <Folder /> <span className="truncate">{p.name}</span>
+                      </Menu.Item>
+                    ))}
+                  </SidebarPopup>
+                </Menu.Root>
+              </nav>
+            )}
+            {project && (
+              <div className="tn-project-heading flex items-center mx-3 gap-1">
+                <button className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer" onClick={() => browse()} aria-label="Back to all chats" title="Back to all chats">
+                  <ArrowLeft size={16} className="shrink-0" /><span className="truncate">{project.name}</span>
+                </button>
+                <Menu.Root>
+                  <Menu.Trigger className="tn-strip-icon shrink-0" aria-label="Project options"><Ellipsis size={17} /></Menu.Trigger>
+                  <SidebarPopup>
+                    <Menu.Item onClick={() => setAction({ kind: 'renameProject', project })}><Pencil /> Rename project</Menu.Item>
+                    <Menu.Item className="tn-menu-danger" onClick={() => setAction({ kind: 'removeProject', project })}><Trash2 /> Delete project</Menu.Item>
+                  </SidebarPopup>
+                </Menu.Root>
               </div>
-            ))}
-          </nav>
-
-          <div className="shrink-0 px-3 py-2 flex items-center" style={{ borderTop: '1px solid var(--strip-rule)' }}>
-            <button
-              onClick={() => navigate('/get-started')}
-              className="tn-strip-icon w-auto px-2 gap-2 text-[13px]"
-              aria-current={walkthroughActive ? 'page' : undefined}
-              style={walkthroughActive ? { color: 'var(--strip-text)' } : undefined}
-            >
-              <CircleHelp size={15} aria-hidden="true" />
-              <span>Walkthrough</span>
+            )}
+            <ConversationList
+              projectId={project?.id} searchQuery={query.trim()} onAction={setAction}
+              onSelect={id => { useAppStore.getState().selectConversation(id); go('/chat'); }}
+              onPin={() => { if (scroll.current) scroll.current.scrollTop = 0; }}
+            />
+          </div>
+          <div className="tn-sidebar-footer flex items-center shrink-0">
+            <button className="tn-strip-row flex-1" aria-current={pathname === '/settings' ? 'page' : undefined} onClick={() => go('/settings')}>
+              <Settings2 size={17} /> Settings
+            </button>
+            <button className="tn-strip-icon" aria-label="Walkthrough" title="Walkthrough" aria-current={pathname === '/get-started' ? 'page' : undefined} onClick={() => go('/get-started')}>
+              <CircleHelp size={17} />
             </button>
           </div>
         </div>
       </aside>
+      {action && <HistoryDialog action={action} onClose={() => setAction(null)} onBrowse={browse} />}
     </>
   );
 }

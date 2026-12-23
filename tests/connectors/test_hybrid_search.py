@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from openjarvis.connectors.hybrid_search import HybridSearch
-from openjarvis.connectors.store import KnowledgeStore
+from friday.connectors.hybrid_search import HybridSearch
+from friday.connectors.store import KnowledgeStore
 
 
 def _store_doc(

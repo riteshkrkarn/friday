@@ -1,5 +1,5 @@
 // Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
-// Desktop API helpers: thin wrappers around the OpenJarvis REST API.
+// Desktop API helpers for Friday's REST API.
 // All functions accept an explicit apiUrl so the desktop can be pointed at any server.
 
 // ---------------------------------------------------------------------------

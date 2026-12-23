@@ -2,7 +2,7 @@ from unittest.mock import MagicMock
 
 from fastapi.testclient import TestClient
 
-from openjarvis.server.capabilities import capability_snapshot
+from friday.server.capabilities import capability_snapshot
 from tests.server.test_phase6_reports import ask
 from tests.server.test_phase6_stores import friday
 from tests.server.test_research_checkpoint import _app

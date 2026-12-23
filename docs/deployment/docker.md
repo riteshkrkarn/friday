@@ -1,6 +1,6 @@
 # Docker Deployment
 
-OpenJarvis provides Docker images for both CPU-only and GPU-accelerated deployments, along with a Docker Compose configuration that bundles the API server with an Ollama inference backend.
+Friday provides Docker images for both CPU-only and GPU-accelerated deployments, along with a Docker Compose configuration that bundles the API server with an Ollama inference backend.
 
 ## Quick Start
 
@@ -10,7 +10,7 @@ refuses to start on a non-loopback address without one. Set it first:
 ```bash
 cd deploy/docker
 cp .env.example .env
-export OPENJARVIS_API_KEY="$(openssl rand -hex 32)"
+export FRIDAY_API_KEY="$(openssl rand -hex 32)"
 ```
 
 Then start both the API server and an Ollama backend with Docker Compose:
@@ -19,7 +19,7 @@ Then start both the API server and an Ollama backend with Docker Compose:
 docker compose up -d
 ```
 
-`docker compose` reads `OPENJARVIS_API_KEY` from `.env` (or your shell
+`docker compose` reads `FRIDAY_API_KEY` from `.env` (or your shell
 environment) and fails fast if it is unset. Clients must then send
 `Authorization: Bearer <key>` on `/v1/*` and `/api/*` requests.
 Keep this key available in your shell, or save its value in `.env` for later
@@ -29,7 +29,7 @@ This brings up two services:
 
 | Service  | Port  | Description                        |
 |----------|-------|------------------------------------|
-| `jarvis` | 8000  | OpenJarvis API server              |
+| `jarvis` | 8000  | Friday API server              |
 | `ollama` | 11434 | Ollama inference engine            |
 
 Verify the server is running:
@@ -86,7 +86,7 @@ docker build -f deploy/docker/Dockerfile -t openjarvis:latest .
 Run it standalone:
 
 ```bash
-docker run -d -e OPENJARVIS_API_KEY -p 127.0.0.1:8000:8000 openjarvis:latest
+docker run -d -e FRIDAY_API_KEY -p 127.0.0.1:8000:8000 openjarvis:latest
 ```
 
 ### Running the built image with a host Ollama server
@@ -101,17 +101,17 @@ and restrict access to trusted container traffic.
 Set an API key and map each container to a different loopback host port:
 
 ```bash
-export OPENJARVIS_API_KEY="$(openssl rand -hex 32)"
+export FRIDAY_API_KEY="$(openssl rand -hex 32)"
 
 docker run -d --name openjarvis-8001 \
-  -e OPENJARVIS_API_KEY \
+  -e FRIDAY_API_KEY \
   -e OLLAMA_HOST=http://host.docker.internal:11434 \
   -p 127.0.0.1:8001:8000 \
   --add-host host.docker.internal:host-gateway \
   openjarvis:latest serve --engine ollama --host 0.0.0.0 --port 8000
 
 docker run -d --name openjarvis-8003 \
-  -e OPENJARVIS_API_KEY \
+  -e FRIDAY_API_KEY \
   -e OLLAMA_HOST=http://host.docker.internal:11434 \
   -p 127.0.0.1:8003:8000 \
   --add-host host.docker.internal:host-gateway \
@@ -173,7 +173,7 @@ docker run -d --gpus all -p 8000:8000 openjarvis:gpu
 
 ## Docker Compose Configuration
 
-The `docker-compose.yml` defines a complete deployment with the OpenJarvis API server and an Ollama backend:
+The `docker-compose.yml` defines a complete deployment with the Friday API server and an Ollama backend:
 
 ```yaml
 version: "3.9"
@@ -247,7 +247,7 @@ services:
 
 ### Persisting Data
 
-To persist telemetry data, memory databases, and trace records across container restarts, mount the entire OpenJarvis data directory:
+To persist telemetry data, memory databases, and trace records across container restarts, mount the entire Friday data directory:
 
 ```yaml
 services:
@@ -360,7 +360,7 @@ services:
       - "9000:9000"
 ```
 
-### Available CLI Options for `jarvis serve`
+### Available CLI Options for `friday serve`
 
 | Option               | Description                                         |
 |----------------------|-----------------------------------------------------|

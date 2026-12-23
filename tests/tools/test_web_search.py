@@ -7,8 +7,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from openjarvis.core.registry import ToolRegistry
-from openjarvis.tools.web_search import WebSearchTool
+from friday.core.registry import ToolRegistry
+from friday.tools.web_search import WebSearchTool
 
 
 @pytest.fixture(autouse=True)
@@ -54,9 +54,9 @@ class TestWebSearchTool:
         assert tool.spec.category == "search"
 
     def test_executor_deadline_allows_firecrawl_and_local_fallback(self, monkeypatch):
-        from openjarvis.core.types import ToolCall, ToolResult
-        from openjarvis.tools import _stubs
-        from openjarvis.tools._stubs import ToolExecutor
+        from friday.core.types import ToolCall, ToolResult
+        from friday.tools import _stubs
+        from friday.tools._stubs import ToolExecutor
 
         future = MagicMock()
         future.result.return_value = ToolResult(tool_name="web_search", content="finding")
@@ -456,7 +456,7 @@ class TestUrlNormalization:
 class TestUrlFetching:
     def _mock_ssrf(self, monkeypatch):
         """Stub out the SSRF check (requires Rust backend)."""
-        import openjarvis.tools.web_search as _ws
+        import friday.tools.web_search as _ws
 
         monkeypatch.setattr(_ws, "check_ssrf", lambda url: None)
 
@@ -520,7 +520,7 @@ class TestUrlFetching:
 class TestFetchRedirectSession:
     @pytest.fixture(autouse=True)
     def _guard(self, monkeypatch):
-        import openjarvis.tools.web_search as web_search
+        import friday.tools.web_search as web_search
 
         guard = MagicMock(return_value=None)
         monkeypatch.setattr(web_search, "check_ssrf", guard)
@@ -646,7 +646,7 @@ class TestFetchRedirectSession:
 class TestExecuteWithUrl:
     def _mock_ssrf(self, monkeypatch):
         """Stub out the SSRF check (requires Rust backend)."""
-        import openjarvis.tools.web_search as _ws
+        import friday.tools.web_search as _ws
 
         monkeypatch.setattr(_ws, "check_ssrf", lambda url: None)
 
@@ -685,7 +685,7 @@ class TestExecuteWithUrl:
 
     def test_execute_url_ssrf_blocked(self, monkeypatch):
         """SSRF check rejects unsafe URLs before any HTTP request."""
-        import openjarvis.tools.web_search as _ws
+        import friday.tools.web_search as _ws
 
         monkeypatch.setattr(
             _ws,
@@ -718,7 +718,7 @@ class TestExecuteWithUrl:
         """Every URL redirect hop must be checked for SSRF."""
         import httpx
 
-        import openjarvis.tools.web_search as _ws
+        import friday.tools.web_search as _ws
 
         requests = []
 
@@ -763,7 +763,7 @@ class TestExecuteWithUrl:
         """Public relative redirects still work when checked hop by hop."""
         import httpx
 
-        import openjarvis.tools.web_search as _ws
+        import friday.tools.web_search as _ws
 
         requests = []
 
@@ -991,7 +991,7 @@ class TestYouComSearch:
 
     def test_sends_attribution_user_agent(self, monkeypatch):
         """Keyless traffic carries no key, so the User-Agent is the only
-        signal identifying OpenJarvis to You.com."""
+        signal identifying Friday to You.com."""
         monkeypatch.delenv("YOUDOTCOM_API_KEY", raising=False)
         calls = self._mock_get(monkeypatch)
 
@@ -1280,7 +1280,7 @@ class TestFirecrawlSearch:
         assert result.success is True
         assert calls["url"] == "https://api.firecrawl.dev/v2/search"
         assert calls["headers"]["Authorization"] == "Bearer fc-test"
-        assert calls["json"]["origin"] == "openjarvis"
+        assert calls["json"]["origin"] == "friday"
         assert result.metadata["engine"] == "firecrawl"
 
     def test_pasted_key_whitespace_is_trimmed(self, monkeypatch):
@@ -1311,7 +1311,7 @@ class TestFirecrawlSearch:
         WebSearchTool(engine="firecrawl", max_results=3).execute(
             query="q", max_results=7
         )
-        assert calls["json"] == {"query": "q", "limit": 7, "origin": "openjarvis"}
+        assert calls["json"] == {"query": "q", "limit": 7, "origin": "friday"}
 
     def test_self_hosted_api_url(self, monkeypatch):
         """FIRECRAWL_API_URL points search at a self-hosted instance."""
@@ -1425,7 +1425,7 @@ class TestFirecrawlSearch:
 
 class TestFirecrawlScrapeExtraction:
     def _mock_ssrf(self, monkeypatch):
-        import openjarvis.tools.web_search as _ws
+        import friday.tools.web_search as _ws
 
         monkeypatch.setattr(_ws, "check_ssrf", lambda url: None)
 
@@ -1459,7 +1459,7 @@ class TestFirecrawlScrapeExtraction:
             "onlyMainContent": True,
             "parsers": [{"type": "pdf", "maxPages": 3}],
             "timeout": 45000,
-            "origin": "openjarvis",
+            "origin": "friday",
         }
 
     def test_scrape_output_is_truncated_like_the_local_fetch(self, monkeypatch):
@@ -1535,7 +1535,7 @@ class TestFirecrawlScrapeExtraction:
     def test_url_branch_ssrf_blocked_before_scrape_call(self, monkeypatch):
         """The scrape upgrade must not become an SSRF bypass."""
         monkeypatch.setenv("FIRECRAWL_API_KEY", "fc-test")
-        import openjarvis.tools.web_search as _ws
+        import friday.tools.web_search as _ws
 
         monkeypatch.setattr(_ws, "check_ssrf", lambda url: "private IP blocked")
         import httpx
@@ -1583,7 +1583,7 @@ class TestFirecrawlCredentialSafety:
             data = {"web": []} if mode == "search" else {"markdown": "Page text"}
             return httpx.Response(200, json={"success": True, "data": data})
 
-        monkeypatch.setattr("openjarvis.tools.web_search.check_ssrf", lambda url: None)
+        monkeypatch.setattr("friday.tools.web_search.check_ssrf", lambda url: None)
         query = "https://example.test/article" if mode == "scrape" else "test query"
         with httpx.Client(
             transport=httpx.MockTransport(respond), trust_env=False
@@ -1642,7 +1642,7 @@ class TestFirecrawlCredentialSafety:
         )
         monkeypatch.setattr(tool, "_duckduckgo_search", lambda *a: "Search fallback")
         monkeypatch.setattr(tool, "_fetch_url", lambda *a: "Local fallback")
-        monkeypatch.setattr("openjarvis.tools.web_search.check_ssrf", lambda url: None)
+        monkeypatch.setattr("friday.tools.web_search.check_ssrf", lambda url: None)
         query = "https://example.test/article" if mode == "scrape" else "test query"
 
         with caplog.at_level("WARNING"):
@@ -1738,7 +1738,7 @@ class TestFallbackVisibility:
 
 class TestYouComContentsExtraction:
     def _mock_ssrf(self, monkeypatch):
-        import openjarvis.tools.web_search as _ws
+        import friday.tools.web_search as _ws
 
         monkeypatch.setattr(_ws, "check_ssrf", lambda url: None)
 
@@ -1807,7 +1807,7 @@ class TestYouComContentsExtraction:
     def test_url_branch_ssrf_blocked_before_contents_call(self, monkeypatch):
         """The Contents upgrade must not become an SSRF bypass."""
         monkeypatch.setenv("YOUDOTCOM_API_KEY", "ydc-key")
-        import openjarvis.tools.web_search as _ws
+        import friday.tools.web_search as _ws
 
         monkeypatch.setattr(_ws, "check_ssrf", lambda url: "private IP blocked")
         import httpx

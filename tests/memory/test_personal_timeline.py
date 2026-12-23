@@ -1,9 +1,9 @@
 import pytest
 
-from openjarvis.memory.personal import PersonalMemory
-from openjarvis.memory.relationships import associated, link
-from openjarvis.memory.search import search
-from openjarvis.memory.timeline import as_of_query, conflicts, correct
+from friday.memory.personal import PersonalMemory
+from friday.memory.relationships import associated, link
+from friday.memory.search import search
+from friday.memory.timeline import as_of_query, conflicts, correct
 
 
 def test_correction_preserves_history_and_expires_old_evidence(tmp_path):

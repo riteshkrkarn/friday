@@ -10,16 +10,16 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from fastapi.testclient import TestClient
 
-from openjarvis.agents.native_openhands import NativeOpenHandsAgent
-from openjarvis.connectors import chat_sources, gmail, notion, oauth
-from openjarvis.connectors._stubs import Document
-from openjarvis.core.config import JarvisConfig
-from openjarvis.server import connectors_router
-from openjarvis.server.app import create_app
-from openjarvis.tools.calculator import CalculatorTool
-from openjarvis.tools.connected_search import ConnectedSearchTool
-from openjarvis.tools.item_tools import ItemStoreTool
-from openjarvis.tools.web_search import WebSearchTool
+from friday.agents.native_openhands import NativeOpenHandsAgent
+from friday.connectors import chat_sources, gmail, notion, oauth
+from friday.connectors._stubs import Document
+from friday.core.config import JarvisConfig
+from friday.server import connectors_router
+from friday.server.app import create_app
+from friday.tools.calculator import CalculatorTool
+from friday.tools.connected_search import ConnectedSearchTool
+from friday.tools.item_tools import ItemStoreTool
+from friday.tools.web_search import WebSearchTool
 from tests.server.test_phase6_reports import ask
 
 Q = "Do the conference deadlines in my messages and notes match?"
@@ -482,8 +482,8 @@ def test_excluded_source_and_parallel_write_are_not_executed(app_pair, monkeypat
 
 
 def test_runtime_files_cannot_be_opened_as_regular_text(profile, monkeypatch):
-    from openjarvis.core import config
-    from openjarvis.tools.file_read import FileReadTool
+    from friday.core import config
+    from friday.tools.file_read import FileReadTool
 
     monkeypatch.setattr(config, "DEFAULT_CONFIG_DIR", profile.parent)
     active()

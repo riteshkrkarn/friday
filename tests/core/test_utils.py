@@ -1,4 +1,4 @@
-"""Tests for cross-platform process helpers in ``openjarvis.core.utils``."""
+"""Tests for cross-platform process helpers in ``friday.core.utils``."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from unittest.mock import MagicMock, call, patch
 
 import pytest
 
-from openjarvis.core.utils import (
+from friday.core.utils import (
     _windows_process_alive,
     open_browser,
     process_alive,
@@ -48,19 +48,19 @@ class TestProcessAlive:
 
     def test_permission_error_is_conservatively_alive(self) -> None:
         with (
-            patch("openjarvis.core.utils.platform.system", return_value="Linux"),
-            patch("openjarvis.core.utils.os.kill", side_effect=PermissionError),
-            patch("openjarvis.core.utils._posix_process_state", return_value=None),
+            patch("friday.core.utils.platform.system", return_value="Linux"),
+            patch("friday.core.utils.os.kill", side_effect=PermissionError),
+            patch("friday.core.utils._posix_process_state", return_value=None),
         ):
             assert process_alive(1234) is True
 
     def test_windows_path_never_calls_os_kill(self) -> None:
         with (
-            patch("openjarvis.core.utils.platform.system", return_value="Windows"),
+            patch("friday.core.utils.platform.system", return_value="Windows"),
             patch(
-                "openjarvis.core.utils._windows_process_alive", return_value=True
+                "friday.core.utils._windows_process_alive", return_value=True
             ) as win_alive,
-            patch("openjarvis.core.utils.os.kill") as os_kill,
+            patch("friday.core.utils.os.kill") as os_kill,
         ):
             assert process_alive(4321) is True
         win_alive.assert_called_once_with(4321)
@@ -146,9 +146,9 @@ class TestTerminateProcess:
     @pytest.mark.skipif(platform.system() == "Windows", reason="POSIX-only")
     def test_posix_escalates_to_sigkill(self) -> None:
         with (
-            patch("openjarvis.core.utils.platform.system", return_value="Linux"),
-            patch("openjarvis.core.utils.process_alive", return_value=True),
-            patch("openjarvis.core.utils.os.kill") as os_kill,
+            patch("friday.core.utils.platform.system", return_value="Linux"),
+            patch("friday.core.utils.process_alive", return_value=True),
+            patch("friday.core.utils.os.kill") as os_kill,
         ):
             terminate_process(1234, grace_seconds=0)
         assert os_kill.call_args_list == [
@@ -158,9 +158,9 @@ class TestTerminateProcess:
 
     def test_windows_graceful_taskkill(self) -> None:
         with (
-            patch("openjarvis.core.utils.platform.system", return_value="Windows"),
-            patch("openjarvis.core.utils.process_alive", side_effect=[True, False]),
-            patch("openjarvis.core.utils.subprocess.run") as run,
+            patch("friday.core.utils.platform.system", return_value="Windows"),
+            patch("friday.core.utils.process_alive", side_effect=[True, False]),
+            patch("friday.core.utils.subprocess.run") as run,
         ):
             terminate_process(1234, grace_seconds=1)
         run.assert_called_once_with(
@@ -169,9 +169,9 @@ class TestTerminateProcess:
 
     def test_windows_escalates_to_forced_tree_kill(self) -> None:
         with (
-            patch("openjarvis.core.utils.platform.system", return_value="Windows"),
-            patch("openjarvis.core.utils.process_alive", return_value=True),
-            patch("openjarvis.core.utils.subprocess.run") as run,
+            patch("friday.core.utils.platform.system", return_value="Windows"),
+            patch("friday.core.utils.process_alive", return_value=True),
+            patch("friday.core.utils.subprocess.run") as run,
         ):
             terminate_process(1234, grace_seconds=0)
         assert run.call_args_list == [
@@ -197,10 +197,10 @@ class TestOpenBrowser:
 
     def test_windows_opens_full_url_without_cmd(self) -> None:
         with (
-            patch("openjarvis.core.utils.platform.system", return_value="Windows"),
-            patch("openjarvis.core.utils.os.startfile", create=True) as startfile,
-            patch("openjarvis.core.utils.subprocess.run") as run,
-            patch("openjarvis.core.utils.webbrowser.open") as browser_open,
+            patch("friday.core.utils.platform.system", return_value="Windows"),
+            patch("friday.core.utils.os.startfile", create=True) as startfile,
+            patch("friday.core.utils.subprocess.run") as run,
+            patch("friday.core.utils.webbrowser.open") as browser_open,
         ):
             open_browser(self.OAUTH_URL)
 
@@ -210,13 +210,13 @@ class TestOpenBrowser:
 
     def test_windows_falls_back_to_webbrowser(self) -> None:
         with (
-            patch("openjarvis.core.utils.platform.system", return_value="Windows"),
+            patch("friday.core.utils.platform.system", return_value="Windows"),
             patch(
-                "openjarvis.core.utils.os.startfile",
+                "friday.core.utils.os.startfile",
                 create=True,
                 side_effect=OSError("no association"),
             ),
-            patch("openjarvis.core.utils.webbrowser.open") as browser_open,
+            patch("friday.core.utils.webbrowser.open") as browser_open,
         ):
             open_browser(self.OAUTH_URL)
 

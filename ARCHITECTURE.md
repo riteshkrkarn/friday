@@ -1,4 +1,4 @@
-# OpenJarvis Architecture
+# Friday Architecture
 
 > **Personal AI, On Personal Devices.**  
 > Open-source framework for building, evaluating, and self-improving on-device personal AI agents.
@@ -7,9 +7,9 @@
 
 ## 1. Overview & Vision
 
-Modern personal AI agents frequently route user queries to remote cloud providers. OpenJarvis is built on research from **Stanford SAIL** (Hazy Research & Scaling Intelligence Lab, [arXiv:2605.17172](https://arxiv.org/abs/2605.17172)) showing that **on-device language models can already handle the vast majority (~88.7%) of daily chat, reasoning, and coding queries**.
+Modern personal AI agents frequently route user queries to remote cloud providers. Friday is built on research from **Stanford SAIL** (Hazy Research & Scaling Intelligence Lab, [arXiv:2605.17172](https://arxiv.org/abs/2605.17172)) showing that **on-device language models can already handle the vast majority (~88.7%) of daily chat, reasoning, and coding queries**.
 
-OpenJarvis provides the full software foundation to make local-first personal AI practical:
+Friday provides the full software foundation to make local-first personal AI practical:
 - **Local-first execution:** Runs inference on local hardware (Ollama, vLLM, llama.cpp, MLX) by default.
 - **Smart routing & fallback:** Gracefully routes to accelerated cloud backends (Google Gemini, OpenAI, Anthropic, NVIDIA NIM, or LiteLLM providers like Groq) when higher capacity or fallback is needed.
 - **Trace-driven learning:** Treats latency, dollar cost, and real hardware energy consumption (Joules/Watt-hours) as first-class constraints alongside accuracy.
@@ -27,7 +27,7 @@ flowchart TD
         WebUI["Web / Desktop App (React / Vite / Tauri)"]
     end
 
-    subgraph Server ["OpenJarvis API Server (FastAPI)"]
+    subgraph Server ["Friday API Server (FastAPI)"]
         ChatEP["/v1/chat/completions (SSE Stream)"]
         ModelsEP["/v1/models"]
         TelemetryEP["/v1/savings & /v1/info"]
@@ -120,7 +120,7 @@ sequenceDiagram
     autonumber
     actor User
     participant Frontend as Web / Desktop UI
-    participant Server as OpenJarvis Server
+    participant Server as Friday Server
     participant Memory as Memory Service
     participant Agent as Agent Harness
     participant Multi as MultiEngine
@@ -150,10 +150,10 @@ sequenceDiagram
 ## 5. Repository Structure
 
 ```
-OpenJarvis/
-├── src/openjarvis/               # Core Python framework
+Friday/
+├── src/friday/               # Core Python framework
 │   ├── agents/                   # Agent implementations (Orchestrator, CodeAct, ReAct)
-│   ├── cli/                      # Command-line commands (`jarvis serve`, `doctor`, `init`)
+│   ├── cli/                      # Command-line commands (`friday serve`, `doctor`, `init`)
 │   ├── core/                     # Central types, configuration, and registry patterns
 │   ├── engine/                   # Inference engines (Ollama, vLLM, NIM, Cloud, LiteLLM, Multi)
 │   ├── intelligence/             # Model catalog and hardware capability specs
@@ -173,11 +173,11 @@ OpenJarvis/
 
 ## 6. Configuration & Extensibility
 
-OpenJarvis uses a centralized configuration file located at `~/.openjarvis/config.toml` (or `configs/openjarvis/config.toml`):
+Friday uses a centralized configuration file located at `~/.openjarvis/config.toml` (or `configs/friday/config.toml`):
 
 * Extensible plugins and backends use Python's decorator-based **Registry Pattern**:
   ```python
-  from openjarvis.core.registry import EngineRegistry, AgentRegistry, ToolRegistry
+  from friday.core.registry import EngineRegistry, AgentRegistry, ToolRegistry
 
   @EngineRegistry.register("custom_backend")
   class CustomEngine(InferenceEngine):

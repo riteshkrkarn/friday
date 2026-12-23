@@ -8,8 +8,8 @@ from pathlib import Path
 
 from click.testing import CliRunner
 
-from openjarvis.cli.scan_cmd import PrivacyScanner, ScanResult, scan
-from openjarvis.core.config import JarvisConfig
+from friday.cli.scan_cmd import PrivacyScanner, ScanResult, scan
+from friday.core.config import JarvisConfig
 
 
 def _low_noise_config():
@@ -58,10 +58,10 @@ def _low_noise_config():
 
 def _patch_config(monkeypatch, tmp_path, config, config_loaded=True, error=""):
     monkeypatch.setattr(
-        "openjarvis.cli.scan_cmd._load_data_boundary_config",
+        "friday.cli.scan_cmd._load_data_boundary_config",
         lambda: (config, tmp_path, config_loaded, error, ""),
     )
-    monkeypatch.setattr("openjarvis.cli.scan_cmd.get_config_dir", lambda: tmp_path)
+    monkeypatch.setattr("friday.cli.scan_cmd.get_config_dir", lambda: tmp_path)
 
 
 def test_scan_data_boundaries_json_redacts_paths(monkeypatch, tmp_path):
@@ -169,7 +169,7 @@ def test_scan_data_boundaries_strict_passes_with_info_only(
     result = CliRunner().invoke(scan, ["--data-boundaries", "--strict"])
 
     assert result.exit_code == 0
-    assert "OpenJarvis Data-Boundary Scan" in result.output
+    assert "Friday Data-Boundary Scan" in result.output
 
 
 def test_scan_data_boundaries_init_defaults_strict_exits_on_warn(
@@ -248,7 +248,7 @@ def test_existing_scan_quick_json_still_works(monkeypatch):
 
 
 def test_top_level_cli_registers_data_boundary_scan(monkeypatch, tmp_path):
-    from openjarvis.cli import cli
+    from friday.cli import cli
 
     config = _low_noise_config()
     _patch_config(monkeypatch, tmp_path, config)
@@ -267,8 +267,8 @@ def test_top_level_scan_data_boundaries_does_not_check_for_updates(
 ):
     import sys
 
-    from openjarvis.cli import cli
-    from openjarvis.core.config import JarvisConfig
+    from friday.cli import cli
+    from friday.core.config import JarvisConfig
 
     called = {"value": False}
 
@@ -276,11 +276,11 @@ def test_top_level_scan_data_boundaries_does_not_check_for_updates(
         called["value"] = True
 
     monkeypatch.setattr(
-        "openjarvis.cli._version_check.check_for_updates",
+        "friday.cli._version_check.check_for_updates",
         fake_check_for_updates,
     )
     monkeypatch.setattr(
-        "openjarvis.cli.scan_cmd._load_data_boundary_config",
+        "friday.cli.scan_cmd._load_data_boundary_config",
         lambda: (JarvisConfig(), tmp_path, False, "", ""),
     )
     monkeypatch.setattr(
@@ -298,7 +298,7 @@ def test_top_level_scan_data_boundaries_does_not_check_for_updates(
 def test_update_check_skip_helper_is_precise():
     from click import Command, Context
 
-    from openjarvis.cli import _should_skip_update_check
+    from friday.cli import _should_skip_update_check
 
     ctx = Context(Command("jarvis"))
     ctx.invoked_subcommand = "scan"
@@ -325,15 +325,15 @@ def test_existing_scan_quick_text_still_works(monkeypatch):
     result = CliRunner().invoke(scan, ["--quick"])
 
     assert result.exit_code == 0
-    assert "OpenJarvis Security Scan" in result.output
+    assert "Friday Security Scan" in result.output
 
 
 def test_data_boundary_loader_honors_openjarvis_config(
     monkeypatch,
     tmp_path,
 ):
-    from openjarvis.cli import scan_cmd
-    from openjarvis.core.config import load_config
+    from friday.cli import scan_cmd
+    from friday.core.config import load_config
 
     config_path = tmp_path / "custom.toml"
     config_path.write_text(
@@ -352,10 +352,10 @@ def test_data_boundary_loader_honors_openjarvis_config(
 
 
 def test_data_boundary_loader_reports_root_error(monkeypatch):
-    from openjarvis.cli import scan_cmd
+    from friday.cli import scan_cmd
 
     monkeypatch.setattr(
-        "openjarvis.cli.scan_cmd.get_config_dir",
+        "friday.cli.scan_cmd.get_config_dir",
         lambda: (_ for _ in ()).throw(RuntimeError("bad home")),
     )
 
@@ -378,7 +378,7 @@ def test_data_boundary_cli_reports_real_root_error_without_import_crash():
         [
             sys.executable,
             "-c",
-            "from openjarvis.cli import main; main()",
+            "from friday.cli import main; main()",
             "scan",
             "--data-boundaries",
             "--json",

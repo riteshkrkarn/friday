@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass
 from datetime import timedelta
 
-from openjarvis.skills.approved_sources import LEARN
+from friday.skills.approved_sources import LEARN
 
 from .cases import BOTH
 

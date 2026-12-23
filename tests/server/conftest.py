@@ -23,7 +23,7 @@ def _isolate_traces_db(tmp_path, monkeypatch):
     wrapping it to rewrite ``traces.db_path`` only affects calls made during
     the test — there is no global leak.
     """
-    from openjarvis.core import config as _config
+    from friday.core import config as _config
 
     real_load_config = _config.load_config
     db_path = str(tmp_path / "traces.db")
@@ -52,15 +52,15 @@ def _isolate_connector_dbs(tmp_path_factory):
     with pytest.MonkeyPatch.context() as mp:
         # store.py imports it lazily from core.config; sync_engine.py binds it
         # at import.
-        mp.setattr("openjarvis.core.config.DEFAULT_CONFIG_DIR", home)
-        mp.setattr("openjarvis.connectors.sync_engine.DEFAULT_CONFIG_DIR", home)
+        mp.setattr("friday.core.config.DEFAULT_CONFIG_DIR", home)
+        mp.setattr("friday.connectors.sync_engine.DEFAULT_CONFIG_DIR", home)
         yield
 
 
 @pytest.fixture(autouse=True)
 def _finish_connector_syncs(monkeypatch):
     """Drain each test's sync workers before its mocks and DB isolation expire."""
-    from openjarvis.server import connectors_router
+    from friday.server import connectors_router
 
     workers: list[threading.Thread] = []
 

@@ -5,7 +5,7 @@ primary_target: "frontend/src/App.tsx"
 related_targets: ["frontend/src/pages","frontend/src/components","desktop/src-tauri/src/overlay.html"]
 ---
 
-# OpenJarvis frontend redesign: direction contract
+# Friday frontend redesign: direction contract
 
 Status: LOCKED by the user in the Impeccable direction round (workflow wf_ccf5697ecad88251).
 Development-only contract. Never copy any of this into source, comments, DOM, data attributes, bundles or any browser-delivered file. Later steps pass it to the surface brief (`impeccable surface-brief write frontend/src/App.tsx <this file> ...`) and to the finish reviewer.
@@ -13,7 +13,7 @@ Development-only contract. Never copy any of this into source, comments, DOM, da
 ## Scope and mode
 
 - Scope: the whole app. Every page (Chat, Today & Brief, Agents, Data Sources, Overview/Dashboard, Logs, Settings, Walkthrough/Get Started), the model picker modal (Installed Models, Download, Cloud Models), the System panel, the command palette, the setup flows, dialogs, toasts and every state (empty, loading, streaming, error, offline). Browser and Tauri desktop share this frontend.
-- Mode: Operate. Build path: code-led. No image generation exists, so there are no comps; the chosen card's HTML sketch is the composition reference: `d:\OpenSource\OpenJarvis\.worktrees\frontend-redesign\.impeccable\mocks\decision\pick-transit.html`.
+- Mode: Operate. Build path: code-led. No image generation exists, so there are no comps; the chosen card's HTML sketch is the composition reference: `d:\OpenSource\Friday\.worktrees\frontend-redesign\.impeccable\mocks\decision\pick-transit.html`.
 - Constraints: all current behaviour, routes, shortcuts and API/data contracts with the Python backend stay unchanged. No Python changes. No gradients, no emojis, no glass/blur, no glow.
 
 ## Chosen direction
@@ -32,7 +32,7 @@ OWN-WORLD: A black signage strip (sidebar) with white grotesk and white circular
 
 STORY: The user sees which engine and model will answer before sending. They see what each reply actually did: its route, tools, time and cost. They trust local-first because the green line is visible and cloud spend is explicit. Then they switch models, agents or sources without hunting.
 
-FIRST VIEWPORT (Chat, 1440x900): The 232px black strip holds the OpenJarvis wordmark over a 4px white rule, the eight pages as letter bullets with the active one inverted, then conversations. The centre has a 64px top bar with the conversation title, a model pill (line dot, model id, engine) that opens the model picker, and the agent at right. Below it, messages: user turns are solid blocks, and each assistant reply opens with its route strip. The composer sits at the bottom with Deep Research, Mic and Send; Send is the primary action, bottom right of the centre column, in the action blue. On the right, a 320px System panel holds the Network line map of engines with status (running, unavailable, ok with latency, error code in red), then Device, then This session (cost against all-cloud, local energy).
+FIRST VIEWPORT (Chat, 1440x900): The 232px black strip holds the Friday wordmark over a 4px white rule, the eight pages as letter bullets with the active one inverted, then conversations. The centre has a 64px top bar with the conversation title, a model pill (line dot, model id, engine) that opens the model picker, and the agent at right. Below it, messages: user turns are solid blocks, and each assistant reply opens with its route strip. The composer sits at the bottom with Deep Research, Mic and Send; Send is the primary action, bottom right of the centre column, in the action blue. On the right, a 320px System panel holds the Network line map of engines with status (running, unavailable, ok with latency, error code in red), then Device, then This session (cost against all-cloud, local energy).
 
 Signature interaction: the route strip. Its stations come only from real telemetry and tool-call data (device, engine, each tool call, model with latency), with no invented stations. While a reply streams, stations fill in order and the line draws along one axis. Hovering or focusing a station shows its figures, which replaces today's X-Ray footer. Reduced motion draws the strip complete, with no animation.
 

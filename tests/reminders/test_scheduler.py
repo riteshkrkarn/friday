@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from openjarvis.reminders.scheduler import DailyReminderScheduler
+from friday.reminders.scheduler import DailyReminderScheduler
 
 
 def test_scheduler_runs_after_local_time_once_across_restarts(tmp_path):
@@ -76,8 +76,8 @@ def test_existing_completed_reminder_is_not_repeated_after_upgrade(tmp_path):
 def test_accepted_item_reminder_runs_once_and_can_be_stopped(tmp_path):
     from datetime import timezone
 
-    from openjarvis.learning.repetition import RepetitionStore
-    from openjarvis.tools.item_store import ItemStore
+    from friday.learning.repetition import RepetitionStore
+    from friday.tools.item_store import ItemStore
 
     path = str(tmp_path / "items.db")
     with ItemStore(path) as items:
@@ -112,8 +112,8 @@ def test_accepted_item_reminder_runs_once_and_can_be_stopped(tmp_path):
 def test_rule_accepted_after_due_time_waits_until_next_day(tmp_path):
     from datetime import timezone
 
-    from openjarvis.learning.repetition import RepetitionStore
-    from openjarvis.tools.item_store import ItemStore
+    from friday.learning.repetition import RepetitionStore
+    from friday.tools.item_store import ItemStore
 
     path = str(tmp_path / "items.db")
     with ItemStore(path) as items:
@@ -139,7 +139,7 @@ def test_rule_accepted_after_due_time_waits_until_next_day(tmp_path):
 def test_accepted_morning_brief_rule_runs_only_after_confirmation(tmp_path):
     from datetime import timezone
 
-    from openjarvis.learning.repetition import RepetitionStore, track_chat_request
+    from friday.learning.repetition import RepetitionStore, track_chat_request
 
     path = str(tmp_path / "items.db")
     for _ in range(3):
@@ -164,8 +164,8 @@ def test_accepted_morning_brief_rule_runs_only_after_confirmation(tmp_path):
 def test_changed_rule_does_not_run_as_a_different_reminder(tmp_path):
     from datetime import timezone
 
-    from openjarvis.learning.repetition import RepetitionStore
-    from openjarvis.tools.item_store import ItemStore
+    from friday.learning.repetition import RepetitionStore
+    from friday.tools.item_store import ItemStore
 
     path = str(tmp_path / "items.db")
     with ItemStore(path) as items:
@@ -188,13 +188,13 @@ def test_changed_rule_does_not_run_as_a_different_reminder(tmp_path):
 def test_app_starts_and_stops_reminder_scheduler(monkeypatch):
     from fastapi.testclient import TestClient
 
-    from openjarvis.core.config import JarvisConfig
-    from openjarvis.server.app import create_app
+    from friday.core.config import JarvisConfig
+    from friday.server.app import create_app
 
     instance = Mock()
     scheduler_class = Mock(return_value=instance)
     monkeypatch.setattr(
-        "openjarvis.reminders.scheduler.DailyReminderScheduler", scheduler_class
+        "friday.reminders.scheduler.DailyReminderScheduler", scheduler_class
     )
     config = JarvisConfig()
     config.capture.enabled = False

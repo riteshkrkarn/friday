@@ -84,7 +84,7 @@ describe('Today item persistence', () => {
     const discuss = Array.from(container.querySelectorAll('button'))
       .find(button => button.textContent?.includes('Discuss in Chat'));
     await act(async () => { discuss!.click(); });
-    expect(routing.navigate).toHaveBeenCalledWith('/', { state: { discussToday: true } });
+    expect(routing.navigate).toHaveBeenCalledWith('/chat', { state: { discussToday: true } });
     expect(fetchMock.mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true);
   });
 

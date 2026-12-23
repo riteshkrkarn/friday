@@ -9,13 +9,13 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from openjarvis.reports.morning_brief import (
+from friday.reports.morning_brief import (
     DEFAULT_BRIEF_SECTIONS,
     BriefPreferencesStore,
     generate_morning_brief,
 )
-from openjarvis.server import brief_routes
-from openjarvis.tools.item_store import ItemStore
+from friday.server import brief_routes
+from friday.tools.item_store import ItemStore
 
 
 @pytest.fixture()

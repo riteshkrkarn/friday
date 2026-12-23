@@ -11,13 +11,13 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-from openjarvis.agents.native_openhands import NativeOpenHandsAgent
-from openjarvis.core.config import JarvisConfig
-from openjarvis.core.types import ToolCall
-from openjarvis.security.file_policy import is_sensitive_file
-from openjarvis.server.app import create_app
-from openjarvis.skills import isolated
-from openjarvis.skills.approved_sources import (
+from friday.agents.native_openhands import NativeOpenHandsAgent
+from friday.core.config import JarvisConfig
+from friday.core.types import ToolCall
+from friday.security.file_policy import is_sensitive_file
+from friday.server.app import create_app
+from friday.skills import isolated
+from friday.skills.approved_sources import (
     GITHUB,
     LEARN,
     NO_CAPTIONS,
@@ -26,12 +26,12 @@ from openjarvis.skills.approved_sources import (
     public_payload,
     target,
 )
-from openjarvis.skills.integrations import APPS, selected_link
-from openjarvis.skills.sources.public_github import ReviewError
-from openjarvis.tools.calculator import CalculatorTool
-from openjarvis.tools.catalog import chat_scope
-from openjarvis.tools.item_tools import ItemStoreTool
-from openjarvis.tools.web_search import WebSearchTool
+from friday.skills.integrations import APPS, selected_link
+from friday.skills.sources.public_github import ReviewError
+from friday.tools.calculator import CalculatorTool
+from friday.tools.catalog import chat_scope
+from friday.tools.item_tools import ItemStoreTool
+from friday.tools.web_search import WebSearchTool
 from tests.server.test_phase6_reports import ask
 from tests.server.test_phase14_skills import ROOT, offered, proposal
 
@@ -139,7 +139,7 @@ def test_plugin_and_study_are_explicit_local_reads(setup, stream):
 
 
 def test_learnharness_plugin_only_exports_selection(tmp_path):
-    path = Path("src/openjarvis/skills/learnharness/backend.cjs").resolve()
+    path = Path("src/friday/skills/learnharness/backend.cjs").resolve()
     script = """
 const mod = require(process.argv[1]);
 const handlers = {};
@@ -248,7 +248,7 @@ def test_disconnect_during_setup_prevents_registration(setup, runtime):
 
 
 def test_source_deadline_is_shared_across_requests(monkeypatch, respx_mock):
-    from openjarvis.skills import approved_sources
+    from friday.skills import approved_sources
 
     clock = MagicMock()
     clock.monotonic.return_value = 0
@@ -362,7 +362,7 @@ def test_offline_command_and_fail_closed_protocol(monkeypatch):
     pipe = isolated._Pipe(
         SimpleNamespace(stdin=io.BytesIO(), stdout=response), lambda: None
     )
-    from openjarvis.mcp.protocol import MCPRequest
+    from friday.mcp.protocol import MCPRequest
 
     with pytest.raises(ReviewError):
         pipe.send(MCPRequest("tools/call", {"name": "send", "arguments": {}}, 1))

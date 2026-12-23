@@ -1,9 +1,9 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from openjarvis.memory.personal import PersonalMemory, Scope
-from openjarvis.memory.recall import for_chat, recall
-from openjarvis.memory.timeline import correct
+from friday.memory.personal import PersonalMemory, Scope
+from friday.memory.recall import for_chat, recall
+from friday.memory.timeline import correct
 from tests.memory.test_personal_capture import personal_app
 
 

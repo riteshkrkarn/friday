@@ -1,4 +1,4 @@
-"""Tests for ``jarvis chat`` interactive REPL command."""
+"""Tests for ``friday chat`` interactive REPL command."""
 
 from __future__ import annotations
 
@@ -12,20 +12,20 @@ from click.testing import CliRunner
 from rich.console import Console
 from rich.text import Text
 
-from openjarvis.agents._stubs import (
+from friday.agents._stubs import (
     AgentContext,
     AgentResult,
     BaseAgent,
     ToolUsingAgent,
 )
-from openjarvis.cli._voice_chat import VOICE_EXIT, VoiceSession, record_voice, speak
-from openjarvis.cli.chat_cmd import _read_input, chat
-from openjarvis.core.config import JarvisConfig
-from openjarvis.core.events import Event, EventBus, EventType
-from openjarvis.core.registry import AgentRegistry, ToolRegistry
-from openjarvis.core.types import Role, ToolCall, ToolResult
-from openjarvis.memory.store import LocalFactStore
-from openjarvis.tools._stubs import BaseTool, ToolSpec
+from friday.cli._voice_chat import VOICE_EXIT, VoiceSession, record_voice, speak
+from friday.cli.chat_cmd import _read_input, chat
+from friday.core.config import JarvisConfig
+from friday.core.events import Event, EventBus, EventType
+from friday.core.registry import AgentRegistry, ToolRegistry
+from friday.core.types import Role, ToolCall, ToolResult
+from friday.memory.store import LocalFactStore
+from friday.tools._stubs import BaseTool, ToolSpec
 
 
 class _SimpleChatAgent(BaseAgent):
@@ -97,10 +97,10 @@ class TestChatCommand:
         config.intelligence.default_model = "test-model"
 
         with (
-            patch("openjarvis.cli.chat_cmd.load_config", return_value=config),
-            patch("openjarvis.engine.get_engine", return_value=("mock", engine)),
-            patch("openjarvis.intelligence.register_builtin_models"),
-            patch("openjarvis.cli._voice_chat.record_voice") as record_voice,
+            patch("friday.cli.chat_cmd.load_config", return_value=config),
+            patch("friday.engine.get_engine", return_value=("mock", engine)),
+            patch("friday.intelligence.register_builtin_models"),
+            patch("friday.cli._voice_chat.record_voice") as record_voice,
         ):
             result = CliRunner().invoke(
                 chat,
@@ -120,15 +120,15 @@ class TestChatCommand:
         config.intelligence.default_model = "test-model"
 
         with (
-            patch("openjarvis.cli.chat_cmd.load_config", return_value=config),
-            patch("openjarvis.engine.get_engine", return_value=("mock", engine)),
-            patch("openjarvis.intelligence.register_builtin_models"),
+            patch("friday.cli.chat_cmd.load_config", return_value=config),
+            patch("friday.engine.get_engine", return_value=("mock", engine)),
+            patch("friday.intelligence.register_builtin_models"),
             patch(
-                "openjarvis.speech._discovery.get_speech_backend",
+                "friday.speech._discovery.get_speech_backend",
                 return_value=backend,
             ),
             patch(
-                "openjarvis.speech.voice_io.record_until_silence",
+                "friday.speech.voice_io.record_until_silence",
                 side_effect=KeyboardInterrupt,
             ),
         ):
@@ -164,15 +164,15 @@ class TestVoiceInput:
         console = MagicMock()
         with (
             patch(
-                "openjarvis.speech._discovery.get_speech_backend",
+                "friday.speech._discovery.get_speech_backend",
                 return_value=None,
             ),
-            patch("openjarvis.speech.voice_io.record_until_silence") as record,
+            patch("friday.speech.voice_io.record_until_silence") as record,
         ):
             assert record_voice(console) is VOICE_EXIT
 
         record.assert_not_called()
-        assert "OpenJarvis[speech]" in str(console.print.call_args)
+        assert "Friday[speech]" in str(console.print.call_args)
 
     def test_stt_backend_is_cached_for_the_chat_session(self) -> None:
         backend = MagicMock()
@@ -185,11 +185,11 @@ class TestVoiceInput:
 
         with (
             patch(
-                "openjarvis.speech._discovery.get_speech_backend",
+                "friday.speech._discovery.get_speech_backend",
                 return_value=backend,
             ) as discover,
             patch(
-                "openjarvis.speech.voice_io.record_until_silence",
+                "friday.speech.voice_io.record_until_silence",
                 return_value=b"wav",
             ),
         ):
@@ -214,11 +214,11 @@ class TestVoiceInput:
 
         with (
             patch(
-                "openjarvis.speech._discovery.get_speech_backend",
+                "friday.speech._discovery.get_speech_backend",
                 return_value=backend,
             ),
             patch(
-                "openjarvis.speech.voice_io.record_until_silence",
+                "friday.speech.voice_io.record_until_silence",
                 return_value=b"wav",
             ),
         ):
@@ -239,11 +239,11 @@ class TestVoiceInput:
 
         with (
             patch(
-                "openjarvis.speech._discovery.get_speech_backend",
+                "friday.speech._discovery.get_speech_backend",
                 return_value=backend,
             ),
             patch(
-                "openjarvis.speech.voice_io.record_until_silence",
+                "friday.speech.voice_io.record_until_silence",
                 return_value=b"wav",
             ),
         ):
@@ -266,11 +266,11 @@ class TestVoiceInput:
 
         with (
             patch(
-                "openjarvis.speech._discovery.get_speech_backend",
+                "friday.speech._discovery.get_speech_backend",
                 return_value=backend,
             ),
             patch(
-                "openjarvis.speech.voice_io.record_until_silence",
+                "friday.speech.voice_io.record_until_silence",
                 side_effect=error,
             ),
         ):
@@ -289,11 +289,11 @@ class TestVoiceInput:
 
         with (
             patch(
-                "openjarvis.speech._discovery.get_speech_backend",
+                "friday.speech._discovery.get_speech_backend",
                 return_value=backend,
             ),
             patch(
-                "openjarvis.speech.voice_io.record_until_silence",
+                "friday.speech.voice_io.record_until_silence",
                 side_effect=KeyboardInterrupt,
             ),
         ):
@@ -305,11 +305,11 @@ class TestVoiceInput:
 
         with (
             patch(
-                "openjarvis.speech._discovery.get_speech_backend",
+                "friday.speech._discovery.get_speech_backend",
                 return_value=backend,
             ),
             patch(
-                "openjarvis.speech.voice_io.record_until_silence",
+                "friday.speech.voice_io.record_until_silence",
                 side_effect=SystemExit(),
             ),
             pytest.raises(SystemExit),
@@ -317,7 +317,7 @@ class TestVoiceInput:
             record_voice(MagicMock(), session)
 
     def test_tts_backend_is_cached_for_the_chat_session(self) -> None:
-        from openjarvis.core.registry import TTSRegistry
+        from friday.core.registry import TTSRegistry
 
         backend = MagicMock()
         backend.health.return_value = True
@@ -331,7 +331,7 @@ class TestVoiceInput:
         with (
             patch.object(TTSRegistry, "contains", return_value=True),
             patch.object(TTSRegistry, "get", return_value=factory),
-            patch("openjarvis.speech.voice_io.play_wav") as play,
+            patch("friday.speech.voice_io.play_wav") as play,
         ):
             speak("first", MagicMock(), session)
             speak("second", MagicMock(), session)
@@ -361,11 +361,11 @@ class TestChatAgents:
         config.agent.context_from_memory = True
 
         with (
-            patch("openjarvis.cli.chat_cmd.load_config", return_value=config),
-            patch("openjarvis.engine.get_engine", return_value=("mock", engine)),
-            patch("openjarvis.intelligence.register_builtin_models"),
-            patch("openjarvis.memory.build_memory_service", return_value=None),
-            patch("openjarvis.cli.ask._get_memory_backend", return_value=None),
+            patch("friday.cli.chat_cmd.load_config", return_value=config),
+            patch("friday.engine.get_engine", return_value=("mock", engine)),
+            patch("friday.intelligence.register_builtin_models"),
+            patch("friday.memory.build_memory_service", return_value=None),
+            patch("friday.cli.ask._get_memory_backend", return_value=None),
         ):
             result = CliRunner().invoke(
                 chat,
@@ -395,11 +395,11 @@ class TestChatAgents:
         config.agent.context_from_memory = True
 
         with (
-            patch("openjarvis.cli.chat_cmd.load_config", return_value=config),
-            patch("openjarvis.engine.get_engine", return_value=("mock", engine)),
-            patch("openjarvis.intelligence.register_builtin_models"),
-            patch("openjarvis.memory.build_memory_service", return_value=None),
-            patch("openjarvis.cli.ask._get_memory_backend", return_value=None),
+            patch("friday.cli.chat_cmd.load_config", return_value=config),
+            patch("friday.engine.get_engine", return_value=("mock", engine)),
+            patch("friday.intelligence.register_builtin_models"),
+            patch("friday.memory.build_memory_service", return_value=None),
+            patch("friday.cli.ask._get_memory_backend", return_value=None),
         ):
             result = CliRunner().invoke(
                 chat,
@@ -434,14 +434,14 @@ class TestChatAgents:
         config.agent.context_from_memory = True
 
         with (
-            patch("openjarvis.cli.chat_cmd.load_config", return_value=config),
-            patch("openjarvis.engine.get_engine", return_value=("mock", engine)),
-            patch("openjarvis.intelligence.register_builtin_models"),
+            patch("friday.cli.chat_cmd.load_config", return_value=config),
+            patch("friday.engine.get_engine", return_value=("mock", engine)),
+            patch("friday.intelligence.register_builtin_models"),
             patch(
-                "openjarvis.memory.build_memory_service",
+                "friday.memory.build_memory_service",
                 return_value=_FailingMemoryService(),
             ),
-            patch("openjarvis.cli.ask._get_memory_backend", return_value=None),
+            patch("friday.cli.ask._get_memory_backend", return_value=None),
         ):
             result = CliRunner().invoke(
                 chat,
@@ -463,15 +463,15 @@ class TestChatAgents:
         AgentRegistry.register_value("simple_chat_agent", _SimpleChatAgent)
 
         with (
-            patch("openjarvis.cli.chat_cmd.load_config", return_value=config),
-            patch("openjarvis.engine.get_engine", return_value=("mock", engine)),
-            patch("openjarvis.intelligence.register_builtin_models"),
+            patch("friday.cli.chat_cmd.load_config", return_value=config),
+            patch("friday.engine.get_engine", return_value=("mock", engine)),
+            patch("friday.intelligence.register_builtin_models"),
             patch(
-                "openjarvis.cli._model_switch.tty_wants_model_picker",
+                "friday.cli._model_switch.tty_wants_model_picker",
                 return_value=False,
             ),
             patch(
-                "openjarvis.cli._runtime_panel.tty_wants_runtime_panel",
+                "friday.cli._runtime_panel.tty_wants_runtime_panel",
                 return_value=False,
             ),
         ):
@@ -505,9 +505,9 @@ class TestChatAgents:
         AgentRegistry.register_value("capturing_chat_agent", _CapturingAgent)
 
         with (
-            patch("openjarvis.cli.chat_cmd.load_config", return_value=config),
-            patch("openjarvis.engine.get_engine", return_value=("mock", engine)),
-            patch("openjarvis.intelligence.register_builtin_models"),
+            patch("friday.cli.chat_cmd.load_config", return_value=config),
+            patch("friday.engine.get_engine", return_value=("mock", engine)),
+            patch("friday.intelligence.register_builtin_models"),
         ):
             result = CliRunner().invoke(
                 chat,
@@ -558,11 +558,11 @@ class TestChatAgents:
         )
 
         with (
-            patch("openjarvis.cli.chat_cmd.load_config", return_value=config),
-            patch("openjarvis.engine.get_engine", return_value=("mock", engine)),
-            patch("openjarvis.intelligence.register_builtin_models"),
-            patch("openjarvis.memory.build_memory_service", return_value=None),
-            patch("openjarvis.cli.ask._get_memory_backend", return_value=None),
+            patch("friday.cli.chat_cmd.load_config", return_value=config),
+            patch("friday.engine.get_engine", return_value=("mock", engine)),
+            patch("friday.intelligence.register_builtin_models"),
+            patch("friday.memory.build_memory_service", return_value=None),
+            patch("friday.cli.ask._get_memory_backend", return_value=None),
         ):
             result = CliRunner().invoke(
                 chat,
@@ -636,11 +636,11 @@ class TestChatAgents:
         AgentRegistry.register_value("simple_chat_agent", _SimpleChatAgent)
 
         with (
-            patch("openjarvis.cli.chat_cmd.load_config", return_value=config),
-            patch("openjarvis.engine.get_engine", return_value=("mock", engine)),
-            patch("openjarvis.intelligence.register_builtin_models"),
+            patch("friday.cli.chat_cmd.load_config", return_value=config),
+            patch("friday.engine.get_engine", return_value=("mock", engine)),
+            patch("friday.intelligence.register_builtin_models"),
             patch(
-                "openjarvis.memory.build_memory_service",
+                "friday.memory.build_memory_service",
                 side_effect=_build_memory_service,
             ),
         ):
@@ -668,15 +668,15 @@ class TestChatAgents:
         ToolRegistry.register_value("dangerous_chat", _DangerousChatTool)
 
         with (
-            patch("openjarvis.cli.chat_cmd.load_config", return_value=config),
-            patch("openjarvis.engine.get_engine", return_value=("mock", engine)),
-            patch("openjarvis.intelligence.register_builtin_models"),
+            patch("friday.cli.chat_cmd.load_config", return_value=config),
+            patch("friday.engine.get_engine", return_value=("mock", engine)),
+            patch("friday.intelligence.register_builtin_models"),
             patch(
-                "openjarvis.cli._model_switch.tty_wants_model_picker",
+                "friday.cli._model_switch.tty_wants_model_picker",
                 return_value=False,
             ),
             patch(
-                "openjarvis.cli._runtime_panel.tty_wants_runtime_panel",
+                "friday.cli._runtime_panel.tty_wants_runtime_panel",
                 return_value=False,
             ),
         ):
@@ -691,8 +691,8 @@ class TestChatAgents:
         assert "chat executed!" in result.output
 
     def test_tool_agent_uses_configured_policy_rate_and_identity(self) -> None:
-        from openjarvis.security import SecurityContext
-        from openjarvis.security.capabilities import CapabilityPolicy
+        from friday.security import SecurityContext
+        from friday.security.capabilities import CapabilityPolicy
 
         class _RecordingLimiter:
             def __init__(self) -> None:
@@ -716,11 +716,11 @@ class TestChatAgents:
         ToolRegistry.register_value("dangerous_chat", _DangerousChatTool)
 
         with (
-            patch("openjarvis.cli.chat_cmd.load_config", return_value=config),
-            patch("openjarvis.engine.get_engine", return_value=("mock", engine)),
-            patch("openjarvis.intelligence.register_builtin_models"),
+            patch("friday.cli.chat_cmd.load_config", return_value=config),
+            patch("friday.engine.get_engine", return_value=("mock", engine)),
+            patch("friday.intelligence.register_builtin_models"),
             patch(
-                "openjarvis.security.setup_security",
+                "friday.security.setup_security",
                 return_value=SecurityContext(
                     engine=engine,
                     capability_policy=policy,
@@ -728,11 +728,11 @@ class TestChatAgents:
                 ),
             ),
             patch(
-                "openjarvis.cli._model_switch.tty_wants_model_picker",
+                "friday.cli._model_switch.tty_wants_model_picker",
                 return_value=False,
             ),
             patch(
-                "openjarvis.cli._runtime_panel.tty_wants_runtime_panel",
+                "friday.cli._runtime_panel.tty_wants_runtime_panel",
                 return_value=False,
             ),
         ):
@@ -775,24 +775,24 @@ class _McpChatAgent(ToolUsingAgent):
 
 
 class TestChatMcpTools:
-    """``jarvis chat`` loads external MCP tools like ``ask`` and ``serve`` do."""
+    """``friday chat`` loads external MCP tools like ``ask`` and ``serve`` do."""
 
     def _invoke(self, config, agent, loader):
         engine = MagicMock()
         engine.engine_id = "mock"
         with (
-            patch("openjarvis.cli.chat_cmd.load_config", return_value=config),
-            patch("openjarvis.engine.get_engine", return_value=("mock", engine)),
-            patch("openjarvis.intelligence.register_builtin_models"),
+            patch("friday.cli.chat_cmd.load_config", return_value=config),
+            patch("friday.engine.get_engine", return_value=("mock", engine)),
+            patch("friday.intelligence.register_builtin_models"),
             patch(
-                "openjarvis.cli._model_switch.tty_wants_model_picker",
+                "friday.cli._model_switch.tty_wants_model_picker",
                 return_value=False,
             ),
             patch(
-                "openjarvis.cli._runtime_panel.tty_wants_runtime_panel",
+                "friday.cli._runtime_panel.tty_wants_runtime_panel",
                 return_value=False,
             ),
-            patch("openjarvis.mcp.loader.load_mcp_tools_from_config", loader),
+            patch("friday.mcp.loader.load_mcp_tools_from_config", loader),
         ):
             return CliRunner().invoke(
                 chat,
@@ -870,7 +870,7 @@ class TestChatMcpTools:
             closed_before_prompt.append(client.close.called)
             return None  # EOF ends the session
 
-        with patch("openjarvis.cli.chat_cmd._read_input", side_effect=first_prompt):
+        with patch("friday.cli.chat_cmd._read_input", side_effect=first_prompt):
             result = self._invoke(self._config(tmp_path), "broken_mcp_agent", loader)
 
         assert result.exit_code == 0, result.output
@@ -888,8 +888,8 @@ class TestChatMcpTools:
         service = MagicMock()
         loader = MagicMock(return_value=([_McpStateTool()], [client]))
         with (
-            patch("openjarvis.cli.chat_cmd._read_input", side_effect=failure),
-            patch("openjarvis.memory.build_memory_service", return_value=service),
+            patch("friday.cli.chat_cmd._read_input", side_effect=failure),
+            patch("friday.memory.build_memory_service", return_value=service),
         ):
             result = self._invoke(self._config(tmp_path), "mcp_chat_agent", loader)
 
@@ -905,10 +905,10 @@ class TestChatMcpTools:
         loader = MagicMock(return_value=([_McpStateTool()], [client]))
         with (
             patch(
-                "openjarvis.prompt.builder.SystemPromptBuilder.build",
+                "friday.prompt.builder.SystemPromptBuilder.build",
                 side_effect=RuntimeError("prompt setup failed"),
             ),
-            patch("openjarvis.memory.build_memory_service", return_value=service),
+            patch("friday.memory.build_memory_service", return_value=service),
         ):
             result = self._invoke(self._config(tmp_path), "mcp_chat_agent", loader)
 

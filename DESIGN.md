@@ -1,45 +1,49 @@
 ---
 name: Friday
-description: A transit-network interface for a cloud-first AI assistant. Every reply rides a drawn route from device to engine to model.
+description: An illustrated personal AI workspace with a live route from device to model.
 colors:
-  signage-black: "#111111"
-  signage-black-deep: "#000000"
+  sky: "#87cfff"
+  orange: "#ff5b13"
+  mist: "#e2f4ff"
+  mint: "#84e1bd"
+  signage-black: "#0b1826"
+  signage-black-deep: "#081523"
   ground-light: "#fafaf7"
-  ground-light-secondary: "#f2f2ee"
-  ground-light-tertiary: "#e9e9e4"
+  ground-light-secondary: "#eef3f7"
+  ground-light-tertiary: "#e4edf4"
   surface-light: "#ffffff"
-  rule-light: "#ddddd8"
-  ink-light: "#111111"
-  ink-light-secondary: "#4d4d49"
-  ink-light-tertiary: "#66665f"
-  ground-dark: "#141414"
-  ground-dark-secondary: "#1c1c1c"
-  ground-dark-tertiary: "#242424"
-  rule-dark: "#2e2e2e"
-  ink-dark: "#f2f2ee"
-  ink-dark-secondary: "#b5b5b0"
-  ink-dark-tertiary: "#8f8f8a"
-  action-light: "#0039a6"
-  action-light-hover: "#002d85"
-  action-dark: "#4f8cff"
-  action-dark-hover: "#72a3ff"
+  rule-light: "#d4dee5"
+  ink-light: "#0b1826"
+  ink-light-secondary: "#455b6c"
+  ink-light-tertiary: "#586f80"
+  ground-dark: "#0e1c2b"
+  ground-dark-secondary: "#16283a"
+  ground-dark-tertiary: "#20364a"
+  rule-dark: "#30465a"
+  ink-dark: "#f3f8fd"
+  ink-dark-secondary: "#c1d1df"
+  ink-dark-tertiary: "#9db3c7"
+  action-light: "#12579a"
+  action-light-hover: "#0a3c75"
+  action-dark: "#87cfff"
+  action-dark-hover: "#bcdeff"
   fail-light: "#da1912"
-  fail-dark: "#f1554f"
-  line-local: "#00933c"
-  line-cloud-light: "#f95000"
-  line-cloud-dark: "#ff6319"
+  fail-dark: "#ff8277"
+  line-local: "#13846b"
+  line-cloud-light: "#ff5b13"
+  line-cloud-dark: "#ff763c"
   line-tools-light: "#a88702"
   line-tools-dark: "#fccc0a"
-  line-data: "#996633"
+  line-data: "#2877ac"
   line-none-light: "#8a8a85"
   line-none-dark: "#777777"
 typography:
   page-title:
     fontFamily: "Archivo Variable, Archivo, Segoe UI, Helvetica Neue, Arial, sans-serif"
-    fontSize: "24px"
-    fontWeight: 700
-    lineHeight: "30px"
-    letterSpacing: "0"
+    fontSize: "clamp(32px, 4cqi, 44px)"
+    fontWeight: 710
+    lineHeight: "1.06"
+    letterSpacing: "-0.048em"
   top-bar-title:
     fontFamily: "Archivo Variable, Archivo, Segoe UI, Helvetica Neue, Arial, sans-serif"
     fontSize: "20px"
@@ -83,15 +87,18 @@ typography:
     fontFeature: "tnum"
 rounded:
   none: "0px"
-  base: "2px"
+  small: "6px"
+  base: "10px"
+  large: "14px"
+  panel: "18px"
   full: "9999px"
 spacing:
-  rule-bar: "4px"
+  rule-bar: "3px"
   line: "5px"
   sm: "8px"
   md: "16px"
   lg: "24px"
-  strip-width: "232px"
+  strip-width: "268px"
   system-panel-width: "320px"
   top-bar-height: "64px"
 components:
@@ -127,8 +134,8 @@ components:
     padding: "0 20px"
     height: "36px"
   strip-row-active:
-    backgroundColor: "#ffffff"
-    textColor: "{colors.signage-black}"
+    backgroundColor: "#203b54"
+    textColor: "#ffffff"
   chip:
     textColor: "{colors.ink-light-secondary}"
     rounded: "{rounded.base}"
@@ -144,7 +151,28 @@ components:
     height: "36px"
 ---
 
-# Design System: Friday
+# Friday design guide
+
+The landing page introduces Friday on a coastal train journey. The app brings that journey into the workspace through the route diagram, the sky-blue F, and the small orange stop beside the page title. The two screens serve different reading speeds.
+
+## What carries across
+
+- Use [brand.css](frontend/brand.css) for the shared palette, route mark and message shape. Keep the warm paper, navy ink and sky blue recognizable across both entry points.
+- Use Archivo for headlines and prose. Use JetBrains Mono for route labels, keyboard shortcuts and technical values. The orange stop is a visual accent. Error states have their own color and a text explanation.
+- Give the landing page room for the scenery. Its Chat preview uses the same message shapes and route vocabulary as the workspace. Only the live route in the workspace reports actual connection status.
+- On an empty Chat, use the daylight panorama and companion in light mode and the evening scene in dark mode. Once a conversation starts, give that space back to messages. Keep the composer easy to reach.
+- Start other pages with the shared page heading, a short explanation and the main action. Keep tables, lists and timelines compact. Use gentle corners on controls and larger curves on the illustrated panel.
+- Keep the navigation dark in both themes. The current page uses an orange marker and the current conversation has a sky-blue bar. Keep New chat, search and the footer in reach. Let the navigation and history scroll together, with single-line titles and a collapsible Pinned section. On small screens, open menus vertically and close the drawer after navigation.
+- Follow the device theme on a first visit. Respect saved overrides, keyboard focus, reduced motion and the user's choice of model.
+
+## Checking changes
+
+Check both Get started links, a direct Chat reload, a populated conversation, Today and Settings at phone and desktop widths. Check the greeting over both scenes. The artwork should leave the heading clear, even when the viewport is narrow.
+
+<details>
+<summary>Original route diagram design, kept for historical context</summary>
+
+The notes below describe the earlier workspace. The current guide and [workspace stylesheet](frontend/src/index.css) supersede its color, shape, imagery and interaction rules.
 
 ## Overview
 
@@ -329,3 +357,5 @@ All eight pages sit in the same shell and reuse the same primitives.
 - **Don't** scale on hover, bounce, or animate layout. Restyle in place.
 - **Don't** invert the light theme to make the dark one, or the reverse.
 - **Don't** add a second blue or a green "success" colour.
+
+</details>

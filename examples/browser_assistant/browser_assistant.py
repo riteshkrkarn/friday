@@ -50,7 +50,7 @@ def main() -> None:
     args = parser.parse_args()
 
     try:
-        from openjarvis import Jarvis
+        from friday import Jarvis
     except ImportError:
         print(
             "Error: openjarvis is not installed. "

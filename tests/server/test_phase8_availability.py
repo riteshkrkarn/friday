@@ -6,12 +6,12 @@ from datetime import date, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from openjarvis.agents.specialists.routing import route
-from openjarvis.core.types import Message, Role
-from openjarvis.memory.controls import change
-from openjarvis.memory.personal import Scope
-from openjarvis.memory.timeline import correct
-from openjarvis.tools.item_store import ItemStore
+from friday.agents.specialists.routing import route
+from friday.core.types import Message, Role
+from friday.memory.controls import change
+from friday.memory.personal import Scope
+from friday.memory.timeline import correct
+from friday.tools.item_store import ItemStore
 from tests.memory.test_personal_capture import personal_app
 from tests.server.test_phase6_reports import ask
 
@@ -195,9 +195,9 @@ def test_contradictory_saved_limits_need_clarification(tmp_path):
 
 
 def test_blocked_weekdays_and_per_day_caps_are_independently_checked():
-    from openjarvis.agents.specialists.planning import PlanningAgent, Proposal, Session
-    from openjarvis.agents.specialists.sources import Record
-    from openjarvis.agents.specialists.verification import proposal_lines
+    from friday.agents.specialists.planning import PlanningAgent, Proposal, Session
+    from friday.agents.specialists.sources import Record
+    from friday.agents.specialists.verification import proposal_lines
 
     start = date(2027, 1, 23)  # Saturday
     history = [

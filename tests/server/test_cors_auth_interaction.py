@@ -14,7 +14,7 @@ import pytest
 fastapi = pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
-from openjarvis.server.app import create_app  # noqa: E402
+from friday.server.app import create_app  # noqa: E402
 
 
 def _make_engine():
@@ -26,7 +26,7 @@ def _make_engine():
 
 
 def _test_config():
-    from openjarvis.core.config import JarvisConfig
+    from friday.core.config import JarvisConfig
 
     cfg = JarvisConfig()
     cfg.analytics.enabled = False

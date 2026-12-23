@@ -6,19 +6,19 @@ import os
 import httpx
 import pytest
 
-from openjarvis.agents import native_openhands
-from openjarvis.connectors import chat_sources
-from openjarvis.core.types import ToolResult
-from openjarvis.engine.cloud import CloudEngine
-from openjarvis.engine.nim import NIMEngine
-from openjarvis.tools import description_loader
-from openjarvis.tools.calculator import CalculatorTool
-from openjarvis.tools.code_interpreter import CodeInterpreterTool
-from openjarvis.tools.connected_search import ConnectedSearchTool, _summary
-from openjarvis.tools.file_read import FileReadTool
-from openjarvis.tools.item_tools import ItemStoreTool
-from openjarvis.tools.think import ThinkTool
-from openjarvis.tools.web_search import WebSearchTool
+from friday.agents import native_openhands
+from friday.connectors import chat_sources
+from friday.core.types import ToolResult
+from friday.engine.cloud import CloudEngine
+from friday.engine.nim import NIMEngine
+from friday.tools import description_loader
+from friday.tools.calculator import CalculatorTool
+from friday.tools.code_interpreter import CodeInterpreterTool
+from friday.tools.connected_search import ConnectedSearchTool, _summary
+from friday.tools.file_read import FileReadTool
+from friday.tools.item_tools import ItemStoreTool
+from friday.tools.think import ThinkTool
+from friday.tools.web_search import WebSearchTool
 
 pytestmark = pytest.mark.skipif(
     os.getenv("FRIDAY_RUN_CLOUD_TESTS") != "1", reason="consumes provider quota"

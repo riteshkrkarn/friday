@@ -2,9 +2,9 @@ import datetime
 
 from fastapi.testclient import TestClient
 
-from openjarvis.memory.capture import capture_turn
-from openjarvis.memory.search import search
-from openjarvis.tools.item_store import ItemStore
+from friday.memory.capture import capture_turn
+from friday.memory.search import search
+from friday.tools.item_store import ItemStore
 from tests.memory.test_personal_capture import personal_app
 from tests.memory.test_personal_search import Vectors
 

@@ -61,7 +61,7 @@ def test_failed_report_does_not_lose_capture_or_duplicate_on_resume(
             def fail(*args, **kw):
                 raise OSError
 
-            m.setattr("openjarvis.reports.morning_brief.generate_morning_brief", fail)
+            m.setattr("friday.reports.morning_brief.generate_morning_brief", fail)
             r = ask(c, text)
             assert "Saved task" in r.text and "couldn't load" in r.text
             assert r.json()["interruption_reason"] == "partial_report"

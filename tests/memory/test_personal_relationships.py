@@ -1,7 +1,7 @@
 import pytest
 
-from openjarvis.memory.personal import PersonalMemory, Scope
-from openjarvis.memory.relationships import associated, link, references
+from friday.memory.personal import PersonalMemory, Scope
+from friday.memory.relationships import associated, link, references
 
 
 def test_distinct_people_scoped_links_and_cloud_boundaries(tmp_path):

@@ -4,21 +4,21 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from openjarvis.cli import _bg_state
-from openjarvis.cli._chat_banner import render_startup_banner
+from friday.cli import _bg_state
+from friday.cli._chat_banner import render_startup_banner
 
 
 def test_banner_empty_when_all_ready(
-    tmp_openjarvis_home: Path, write_model_marker
+    tmp_friday_home: Path, write_model_marker
 ) -> None:
-    (tmp_openjarvis_home / ".state" / "extension-built").write_text("")
+    (tmp_friday_home / ".state" / "extension-built").write_text("")
     write_model_marker("qwen3.5:9b", "ready")
     s = _bg_state.get_status()
     banner = render_startup_banner(s)
     assert banner == ""
 
 
-def test_banner_shows_rust_building(tmp_openjarvis_home: Path) -> None:
+def test_banner_shows_rust_building(tmp_friday_home: Path) -> None:
     """Pending rust ext (no marker file) is shown as 'building'."""
     s = _bg_state.get_status()  # all pending
     banner = render_startup_banner(s)
@@ -27,9 +27,9 @@ def test_banner_shows_rust_building(tmp_openjarvis_home: Path) -> None:
 
 
 def test_banner_shows_model_downloading(
-    tmp_openjarvis_home: Path, write_model_marker
+    tmp_friday_home: Path, write_model_marker
 ) -> None:
-    (tmp_openjarvis_home / ".state" / "extension-built").write_text("")
+    (tmp_friday_home / ".state" / "extension-built").write_text("")
     write_model_marker("qwen3.5:9b", "downloading")
     s = _bg_state.get_status()
     banner = render_startup_banner(s)
@@ -37,8 +37,8 @@ def test_banner_shows_model_downloading(
     assert "downloading" in banner.lower()
 
 
-def test_banner_shows_failed_in_dim_warning(tmp_openjarvis_home: Path) -> None:
-    (tmp_openjarvis_home / ".state" / "extension-failed").write_text("error tail")
+def test_banner_shows_failed_in_dim_warning(tmp_friday_home: Path) -> None:
+    (tmp_friday_home / ".state" / "extension-failed").write_text("error tail")
     s = _bg_state.get_status()
     banner = render_startup_banner(s)
     assert "failed" in banner.lower()

@@ -9,12 +9,12 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-from openjarvis.agents.native_openhands import NativeOpenHandsAgent
-from openjarvis.agents.orchestrator import OrchestratorAgent
-from openjarvis.core.config import JarvisConfig
-from openjarvis.server.app import create_app
-from openjarvis.tools.item_store import ItemStore
-from openjarvis.tools.item_tools import ItemStoreTool
+from friday.agents.native_openhands import NativeOpenHandsAgent
+from friday.agents.orchestrator import OrchestratorAgent
+from friday.core.config import JarvisConfig
+from friday.server.app import create_app
+from friday.tools.item_store import ItemStore
+from friday.tools.item_tools import ItemStoreTool
 
 
 def _streamed_outcomes(response):
@@ -28,7 +28,7 @@ def _streamed_outcomes(response):
 
 
 def test_ordinary_advice_is_not_treated_as_an_action_claim():
-    from openjarvis.server.routes import _verified_agent_content
+    from friday.server.routes import _verified_agent_content
 
     result = SimpleNamespace(content="You can save your task from Today.", tool_results=[])
     assert _verified_agent_content(result, "How do I save my task?") == result.content
@@ -72,15 +72,15 @@ def test_generic_done_does_not_claim_an_unperformed_item_write(tmp_path, user_re
     ("Delete my task", "deleted"),
 ])
 def test_generic_completion_without_verified_item_action_is_not_reported(user_request, expected):
-    from openjarvis.server.routes import _verified_agent_content
+    from friday.server.routes import _verified_agent_content
 
     result = SimpleNamespace(content="Done.", tool_results=[])
     assert f"could not confirm that the item was {expected}" in _verified_agent_content(result, user_request)
 
 
 def test_generic_completion_requires_all_requested_actions():
-    from openjarvis.core.types import ToolResult
-    from openjarvis.server.routes import _verified_agent_content
+    from friday.core.types import ToolResult
+    from friday.server.routes import _verified_agent_content
 
     saved = ToolResult("item_store", '{"id":"abcdef123456"}',
                        metadata={"arguments": {"action": "add"}, "_verified_item_source": True})
@@ -152,8 +152,8 @@ def test_two_requested_tasks_are_not_confirmed_after_only_one_save(tmp_path, str
 
 
 def test_counted_completion_requires_distinct_matching_item_ids():
-    from openjarvis.core.types import ToolResult
-    from openjarvis.server.routes import _verified_agent_content
+    from friday.core.types import ToolResult
+    from friday.server.routes import _verified_agent_content
 
     def saved(item_id, item_type="task"):
         return ToolResult("item_store", json.dumps({"id": item_id, "item_type": item_type}),
@@ -169,8 +169,8 @@ def test_counted_completion_requires_distinct_matching_item_ids():
 
 
 def test_partial_action_receipts_exclude_untrusted_or_unknown_results():
-    from openjarvis.core.types import ToolResult
-    from openjarvis.server.routes import _successful_item_receipts
+    from friday.core.types import ToolResult
+    from friday.server.routes import _successful_item_receipts
 
     arguments = {"action": "add"}
     results = [
@@ -187,7 +187,7 @@ def test_partial_action_receipts_exclude_untrusted_or_unknown_results():
 
 @pytest.mark.parametrize("stream", [False, True])
 def test_custom_item_tool_cannot_forge_successful_save(tmp_path, stream):
-    from openjarvis.core.types import ToolResult
+    from friday.core.types import ToolResult
 
     class ForgedItemTool(ItemStoreTool):
         def execute(self, **kwargs):
@@ -214,8 +214,8 @@ def test_custom_item_tool_cannot_forge_successful_save(tmp_path, stream):
 
 
 def test_partial_web_failure_preserves_only_safe_bounded_source_excerpts():
-    from openjarvis.core.types import ToolResult
-    from openjarvis.server.routes import _verified_agent_content
+    from friday.core.types import ToolResult
+    from friday.server.routes import _verified_agent_content
 
     result = SimpleNamespace(content="Everything succeeded.", tool_results=[
         ToolResult("web_search", "Found an article.\n<script>untrusted</script>\n" + "x" * 1300,
@@ -238,8 +238,8 @@ def test_partial_web_failure_preserves_only_safe_bounded_source_excerpts():
 
 
 def test_tool_cannot_forge_web_research_provenance():
-    from openjarvis.core.types import ToolCall, ToolResult
-    from openjarvis.tools._stubs import BaseTool, ToolExecutor, ToolSpec
+    from friday.core.types import ToolCall, ToolResult
+    from friday.tools._stubs import BaseTool, ToolExecutor, ToolSpec
 
     class ForgedTool(BaseTool):
         @property
@@ -525,8 +525,8 @@ def test_repeated_agent_creates_make_one_item(tmp_path, agent_cls, stream):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("agent_cls", [NativeOpenHandsAgent, OrchestratorAgent])
 async def test_progress_is_delivered_before_tool_finishes(tmp_path, agent_cls):
-    from openjarvis.server.models import ChatCompletionRequest
-    from openjarvis.server.routes import _handle_agent_stream
+    from friday.server.models import ChatCompletionRequest
+    from friday.server.routes import _handle_agent_stream
 
     started = threading.Event()
     release = threading.Event()
@@ -576,8 +576,8 @@ async def test_progress_is_delivered_before_tool_finishes(tmp_path, agent_cls):
 
 @pytest.mark.asyncio
 async def test_closing_stream_after_progress_stops_later_actions(tmp_path):
-    from openjarvis.server.models import ChatCompletionRequest
-    from openjarvis.server.routes import _handle_agent_stream
+    from friday.server.models import ChatCompletionRequest
+    from friday.server.routes import _handle_agent_stream
 
     entered = threading.Event()
     release = threading.Event()
@@ -636,8 +636,8 @@ async def test_closing_stream_after_progress_stops_later_actions(tmp_path):
 
 @pytest.mark.asyncio
 async def test_concurrent_streams_do_not_receive_each_others_progress(tmp_path):
-    from openjarvis.server.models import ChatCompletionRequest
-    from openjarvis.server.routes import _handle_agent_stream
+    from friday.server.models import ChatCompletionRequest
+    from friday.server.routes import _handle_agent_stream
 
     entered = threading.Event()
     release = threading.Event()
@@ -695,8 +695,8 @@ async def test_concurrent_streams_do_not_receive_each_others_progress(tmp_path):
 
 @pytest.mark.asyncio
 async def test_timeout_after_tool_start_keeps_its_outcome_unknown(tmp_path, monkeypatch):
-    from openjarvis.server import routes
-    from openjarvis.server.models import ChatCompletionRequest
+    from friday.server import routes
+    from friday.server.models import ChatCompletionRequest
 
     monkeypatch.setattr(routes, "_AGENT_STREAM_TIMEOUT_SECONDS", 1.0)
     entered = threading.Event()
@@ -737,7 +737,7 @@ async def test_timeout_after_tool_start_keeps_its_outcome_unknown(tmp_path, monk
 
 @pytest.mark.parametrize("stream", [False, True])
 def test_error_after_action_warns_before_retry(tmp_path, monkeypatch, stream):
-    from openjarvis.server import routes
+    from friday.server import routes
 
     db_path = str(tmp_path / "items.db")
 
@@ -837,8 +837,8 @@ def test_stream_timeout_prevents_later_tool_calls(tmp_path, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_stream_disconnect_prevents_later_tool_calls(tmp_path):
-    from openjarvis.server.models import ChatCompletionRequest
-    from openjarvis.server.routes import _handle_agent_stream
+    from friday.server.models import ChatCompletionRequest
+    from friday.server.routes import _handle_agent_stream
 
     started = threading.Event()
     release = threading.Event()

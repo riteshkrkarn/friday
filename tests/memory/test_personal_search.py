@@ -1,7 +1,7 @@
 import httpx
 
-from openjarvis.memory.personal import PersonalMemory, Scope
-from openjarvis.memory.search import search
+from friday.memory.personal import PersonalMemory, Scope
+from friday.memory.search import search
 
 
 class Vectors:

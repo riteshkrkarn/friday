@@ -4,9 +4,9 @@ from unittest.mock import Mock
 import pytest
 from fastapi.testclient import TestClient
 
-from openjarvis.agents.daily import reports_for
-from openjarvis.reminders.scheduler import DailyReminderScheduler
-from openjarvis.reminders.service import DeliveryReport
+from friday.agents.daily import reports_for
+from friday.reminders.scheduler import DailyReminderScheduler
+from friday.reminders.service import DeliveryReport
 from tests.server.test_phase6_reports import ask
 from tests.server.test_phase6_stores import friday
 

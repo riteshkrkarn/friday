@@ -6,9 +6,9 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-from openjarvis.core.types import ToolResult
-from openjarvis.tools.item_store import ItemStore
-from openjarvis.tools.web_search import WebSearchTool
+from friday.core.types import ToolResult
+from friday.tools.item_store import ItemStore
+from friday.tools.web_search import WebSearchTool
 from tests.server.test_research_checkpoint import _app
 
 A = "https://example.com/student"

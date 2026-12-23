@@ -8,13 +8,13 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-from openjarvis.agents._stubs import AgentContext
-from openjarvis.agents.native_openhands import NativeOpenHandsAgent, _ConversationHistoryTool
-from openjarvis.core.types import Message, Role
-from openjarvis.core.config import JarvisConfig
-from openjarvis.server.app import create_app
-from openjarvis.tools.item_tools import ItemStoreTool
-from openjarvis.tools.item_store import ItemStore
+from friday.agents._stubs import AgentContext
+from friday.agents.native_openhands import NativeOpenHandsAgent, _ConversationHistoryTool
+from friday.core.types import Message, Role
+from friday.core.config import JarvisConfig
+from friday.server.app import create_app
+from friday.tools.item_tools import ItemStoreTool
+from friday.tools.item_store import ItemStore
 
 
 def long_context():
@@ -290,9 +290,9 @@ def test_chat_preserves_exact_code_from_verified_history(tmp_path, stream):
 
 
 def test_conflicting_literal_codes_are_reported_as_uncertain():
-    from openjarvis.agents._stubs import AgentResult
-    from openjarvis.core.types import ToolResult
-    from openjarvis.server.routes import _verified_agent_content
+    from friday.agents._stubs import AgentResult
+    from friday.core.types import ToolResult
+    from friday.server.routes import _verified_agent_content
 
     result = AgentResult(content="The code is ALPHA.", tool_results=[ToolResult(
         "conversation_history", "registration token is ALPHA. registration token is BETA.",
@@ -308,9 +308,9 @@ def test_conflicting_literal_codes_are_reported_as_uncertain():
     "An example registration token is ZEBRA-LAKE.",
 ])
 def test_negated_or_example_text_is_not_reported_as_the_actual_code(source):
-    from openjarvis.agents._stubs import AgentResult
-    from openjarvis.core.types import ToolResult
-    from openjarvis.server.routes import _verified_agent_content
+    from friday.agents._stubs import AgentResult
+    from friday.core.types import ToolResult
+    from friday.server.routes import _verified_agent_content
 
     result = AgentResult(content="I cannot confirm it.", tool_results=[ToolResult(
         "conversation_history", source,
@@ -320,8 +320,8 @@ def test_negated_or_example_text_is_not_reported_as_the_actual_code(source):
 
 
 def test_other_tools_cannot_forge_history_provenance():
-    from openjarvis.core.types import ToolCall, ToolResult
-    from openjarvis.tools._stubs import BaseTool, ToolExecutor, ToolSpec
+    from friday.core.types import ToolCall, ToolResult
+    from friday.tools._stubs import BaseTool, ToolExecutor, ToolSpec
 
     class ForgedHistory(BaseTool):
         tool_id = "conversation_history"

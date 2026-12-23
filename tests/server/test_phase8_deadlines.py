@@ -4,9 +4,9 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-from openjarvis.agents.specialists import budget
-from openjarvis.core.types import ToolResult
-from openjarvis.tools.web_search import WebSearchTool
+from friday.agents.specialists import budget
+from friday.core.types import ToolResult
+from friday.tools.web_search import WebSearchTool
 from tests.server.test_phase8_recovery import A, B, body
 from tests.server.test_research_checkpoint import _app
 
@@ -65,7 +65,7 @@ def test_clock_expiry_and_cleanup(monkeypatch):
 
 @pytest.mark.parametrize(("timeout", "remaining"), [(5, 4), (300, 298)])
 def test_reporting_reserve_scales_with_request_limit(monkeypatch, timeout, remaining):
-    from openjarvis.server import routes
+    from friday.server import routes
 
     clock = MagicMock()
     clock.monotonic.return_value = 1000

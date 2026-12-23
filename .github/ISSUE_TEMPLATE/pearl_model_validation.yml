@@ -7,7 +7,7 @@ body:
       value: |
         Use this template when promoting a raw Hugging Face model to a
         Pearl-compatible `pearl-ai/*-pearl` mining model. A model should remain
-        `planned` in OpenJarvis until this checklist is complete.
+        `planned` in Friday until this checklist is complete.
   - type: input
     id: raw_model
     attributes:
@@ -74,7 +74,7 @@ body:
           required: true
         - label: `jarvis mine start` succeeds
           required: true
-        - label: `jarvis ask` succeeds through the mining engine
+        - label: `friday ask` succeeds through the mining engine
           required: true
         - label: `jarvis mine status` reports gateway/mining metrics
           required: true

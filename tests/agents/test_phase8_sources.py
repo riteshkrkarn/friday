@@ -3,11 +3,11 @@ from datetime import date
 
 import pytest
 
-from openjarvis.agents.specialists.routing import route
-from openjarvis.agents.specialists.sources import SourceError, grant
-from openjarvis.tools._stubs import ToolExecutor
-from openjarvis.tools.item_store import ItemStore
-from openjarvis.tools.item_tools import ItemStoreTool
+from friday.agents.specialists.routing import route
+from friday.agents.specialists.sources import SourceError, grant
+from friday.tools._stubs import ToolExecutor
+from friday.tools.item_store import ItemStore
+from friday.tools.item_tools import ItemStoreTool
 
 
 def test_capabilities_are_single_use_scoped_and_projected(tmp_path):
@@ -53,7 +53,7 @@ def test_custom_replacements_and_cancelled_work_cannot_run(tmp_path):
 def test_missing_provenance_or_broken_records_fail_closed(
     tmp_path, monkeypatch, content
 ):
-    from openjarvis.core.types import ToolResult
+    from friday.core.types import ToolResult
 
     executor = ToolExecutor([ItemStoreTool(str(tmp_path / "db"))])
     fake = ToolResult(

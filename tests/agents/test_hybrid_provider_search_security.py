@@ -6,14 +6,14 @@ from unittest.mock import MagicMock
 
 import pytest
 
-import openjarvis.agents.hybrid.conductor as conductor_module
-import openjarvis.agents.hybrid.minions as minions_module
-from openjarvis.agents._stubs import AgentContext
-from openjarvis.agents.hybrid.advisors import AdvisorsAgent
-from openjarvis.agents.hybrid.conductor import ConductorAgent
-from openjarvis.agents.hybrid.minions import MinionsAgent
-from openjarvis.core.events import EventBus, EventType
-from openjarvis.security.capabilities import CapabilityPolicy
+import friday.agents.hybrid.conductor as conductor_module
+import friday.agents.hybrid.minions as minions_module
+from friday.agents._stubs import AgentContext
+from friday.agents.hybrid.advisors import AdvisorsAgent
+from friday.agents.hybrid.conductor import ConductorAgent
+from friday.agents.hybrid.minions import MinionsAgent
+from friday.core.events import EventBus, EventType
+from friday.security.capabilities import CapabilityPolicy
 
 
 class _Limiter:

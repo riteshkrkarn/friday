@@ -13,10 +13,10 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from openjarvis.agents.specialists import replies
-from openjarvis.connectors import chat_sources, gmail, oauth
-from openjarvis.connectors._stubs import Document
-from openjarvis.tools.item_store import ItemStore
+from friday.agents.specialists import replies
+from friday.connectors import chat_sources, gmail, oauth
+from friday.connectors._stubs import Document
+from friday.tools.item_store import ItemStore
 from tests.server.test_phase6_reports import ask
 from tests.server.test_phase13_sources import (
     active,

@@ -3,8 +3,8 @@ from concurrent.futures import ThreadPoolExecutor
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from openjarvis.server import item_routes
-from openjarvis.tools.item_store import ItemStore
+from friday.server import item_routes
+from friday.tools.item_store import ItemStore
 
 
 def test_change_retries_do_not_overwrite_intervening_edits(tmp_path, monkeypatch):

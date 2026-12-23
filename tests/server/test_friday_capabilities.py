@@ -5,11 +5,11 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-from openjarvis.agents.native_openhands import NativeOpenHandsAgent
-from openjarvis.core.config import JarvisConfig
-from openjarvis.prompt.builder import SystemPromptBuilder
-from openjarvis.server.app import create_app
-from openjarvis.tools.item_tools import ItemStoreTool
+from friday.agents.native_openhands import NativeOpenHandsAgent
+from friday.core.config import JarvisConfig
+from friday.prompt.builder import SystemPromptBuilder
+from friday.server.app import create_app
+from friday.tools.item_tools import ItemStoreTool
 
 
 @pytest.mark.parametrize("stream", [False, True])
@@ -93,8 +93,8 @@ def test_caller_system_prompt_is_preserved():
 
 
 def test_capability_status_tracks_service_lifecycle(tmp_path):
-    from openjarvis.reminders.scheduler import DailyReminderScheduler
-    from openjarvis.server.capabilities import capability_snapshot
+    from friday.reminders.scheduler import DailyReminderScheduler
+    from friday.server.capabilities import capability_snapshot
 
     engine = MagicMock()
     app = create_app(engine, "test-model", config=JarvisConfig())

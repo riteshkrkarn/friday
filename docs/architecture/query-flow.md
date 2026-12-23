@@ -1,6 +1,6 @@
 # Query Flow
 
-This page traces the end-to-end journey of a user query through the OpenJarvis system, from the moment it enters the CLI or SDK to the final response and telemetry recording.
+This page traces the end-to-end journey of a user query through the Friday system, from the moment it enters the CLI or SDK to the final response and telemetry recording.
 
 ---
 
@@ -19,7 +19,7 @@ sequenceDiagram
     participant TEL as Telemetry
     participant TRC as Trace Collector
 
-    User->>CLI: jarvis ask "query" / j.ask("query")
+    User->>CLI: friday ask "query" / j.ask("query")
     CLI->>CFG: load_config()
     CFG-->>CLI: JarvisConfig (hardware, engine defaults)
 
@@ -70,7 +70,7 @@ sequenceDiagram
 
 ## Direct Mode vs Agent Mode
 
-OpenJarvis supports two query processing paths, selected by the `--agent` CLI flag or the `agent` parameter in the SDK.
+Friday supports two query processing paths, selected by the `--agent` CLI flag or the `agent` parameter in the SDK.
 
 The CLI and SDK have different defaults:
 
@@ -83,12 +83,12 @@ In direct mode, the query goes straight to the inference engine with optional me
 
 ```bash
 # CLI
-jarvis ask --agent "" "What is the capital of France?"
+friday ask --agent "" "What is the capital of France?"
 ```
 
 ```python
 # SDK (direct mode is the default)
-j = Jarvis()
+j = Friday()
 response = j.ask("What is the capital of France?")
 ```
 
@@ -100,8 +100,8 @@ In agent mode, the query is handled by a named agent. The CLI's default `SimpleA
 
 ```bash
 # CLI
-jarvis ask "Hello"  # Uses SimpleAgent with the default configuration
-jarvis ask --agent orchestrator --tools calculator,think "What is 2^10 + 3^5?"
+friday ask "Hello"  # Uses SimpleAgent with the default configuration
+friday ask --agent orchestrator --tools calculator,think "What is 2^10 + 3^5?"
 ```
 
 ```python
@@ -161,8 +161,8 @@ for ek, model_ids in all_models.items():
 If no model was explicitly specified, the router policy selects one:
 
 ```python
-from openjarvis.learning import ensure_registered
-from openjarvis.learning.router import build_routing_context
+from friday.learning import ensure_registered
+from friday.learning.router import build_routing_context
 ensure_registered()  # Ensure learning policies are registered
 
 policy_key = router_policy or config.learning.routing.policy
@@ -299,12 +299,12 @@ TRACE_COMPLETE      {trace: Trace(...)}
 
 ## SDK Query Flow
 
-The `Jarvis` class in `sdk.py` provides the same query flow through a Python API:
+The `Friday` class in `sdk.py` provides the same query flow through a Python API:
 
 ```python
-from openjarvis import Jarvis
+from friday import Friday
 
-j = Jarvis(model="qwen3:8b", engine_key="ollama")
+j = Friday(model="qwen3:8b", engine_key="ollama")
 
 # Direct mode
 response = j.ask("Hello")

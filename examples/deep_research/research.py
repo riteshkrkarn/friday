@@ -50,7 +50,7 @@ def main(
     """
     # Lazy import so that --help works without a running engine or heavy deps.
     try:
-        from openjarvis import Jarvis
+        from friday import Jarvis
     except ImportError:
         click.echo(
             "Error: openjarvis is not installed. "

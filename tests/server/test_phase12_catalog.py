@@ -6,16 +6,16 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-from openjarvis.agents.native_openhands import NativeOpenHandsAgent
-from openjarvis.core.config import JarvisConfig
-from openjarvis.core.types import ToolCall, ToolResult
-from openjarvis.security.capabilities import CapabilityPolicy
-from openjarvis.server.app import create_app
-from openjarvis.tools._stubs import BaseTool, ToolExecutor, ToolSpec
-from openjarvis.tools.calculator import CalculatorTool
-from openjarvis.tools.item_store import ItemStore
-from openjarvis.tools.item_tools import ItemStoreTool
-from openjarvis.tools.storage_tools import MemorySearchTool
+from friday.agents.native_openhands import NativeOpenHandsAgent
+from friday.core.config import JarvisConfig
+from friday.core.types import ToolCall, ToolResult
+from friday.security.capabilities import CapabilityPolicy
+from friday.server.app import create_app
+from friday.tools._stubs import BaseTool, ToolExecutor, ToolSpec
+from friday.tools.calculator import CalculatorTool
+from friday.tools.item_store import ItemStore
+from friday.tools.item_tools import ItemStoreTool
+from friday.tools.storage_tools import MemorySearchTool
 from tests.server.test_phase6_reports import ask
 
 
@@ -162,7 +162,7 @@ def test_a_grant_can_be_revoked_while_waiting_for_confirmation():
 
 
 def test_closed_mcp_server_disappears_and_cannot_receive_cached_calls():
-    from openjarvis.tools.mcp_adapter import MCPToolAdapter
+    from friday.tools.mcp_adapter import MCPToolAdapter
 
     client = MagicMock(closed=False)
     tool = MCPToolAdapter(client, ToolSpec("weather", "Read the forecast"))
@@ -283,9 +283,9 @@ def test_malformed_choice_does_not_run(args):
 
 
 def test_skill_instructions_cannot_authorize_a_write(tmp_path):
-    from openjarvis.skills.executor import SkillExecutor
-    from openjarvis.skills.tool_adapter import SkillTool
-    from openjarvis.skills.types import SkillManifest
+    from friday.skills.executor import SkillExecutor
+    from friday.skills.tool_adapter import SkillTool
+    from friday.skills.types import SkillManifest
 
     path = str(tmp_path / "sample.db")
     skill = SkillTool(
@@ -312,7 +312,7 @@ def test_skill_instructions_cannot_authorize_a_write(tmp_path):
 
 
 def test_email_content_does_not_expand_the_action_set(tmp_path):
-    from openjarvis.tools.knowledge_search import KnowledgeSearchTool
+    from friday.tools.knowledge_search import KnowledgeSearchTool
 
     source = KnowledgeSearchTool()
     source.execute = MagicMock(
@@ -344,9 +344,9 @@ def test_missing_or_circular_requirements_do_not_hide_other_tools(dependency):
 
 
 def test_skill_cannot_reach_a_disabled_tool_through_a_second_executor():
-    from openjarvis.skills.executor import SkillExecutor
-    from openjarvis.skills.tool_adapter import SkillTool
-    from openjarvis.skills.types import SkillManifest, SkillStep
+    from friday.skills.executor import SkillExecutor
+    from friday.skills.tool_adapter import SkillTool
+    from friday.skills.types import SkillManifest, SkillStep
 
     lookup = ParcelLookup()
     step = SkillStep(tool_name="dispatch_board", arguments_template='{"tracking":"A"}')

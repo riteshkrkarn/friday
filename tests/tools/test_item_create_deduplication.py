@@ -4,10 +4,10 @@ import concurrent.futures
 import json
 import threading
 
-from openjarvis.core.types import ToolCall, ToolResult
-from openjarvis.tools._stubs import ToolExecutor, ToolSpec
-from openjarvis.tools.item_store import ItemStore
-from openjarvis.tools.item_tools import ItemStoreTool
+from friday.core.types import ToolCall, ToolResult
+from friday.tools._stubs import ToolExecutor, ToolSpec
+from friday.tools.item_store import ItemStore
+from friday.tools.item_tools import ItemStoreTool
 
 
 def _call(arguments, call_id="call"):
@@ -135,7 +135,7 @@ def test_timed_out_create_is_not_repeated_while_outcome_is_unknown():
 
 
 def test_cancelled_queued_tool_does_not_start(tmp_path, monkeypatch):
-    from openjarvis.tools import _stubs
+    from friday.tools import _stubs
 
     cancelled = threading.Event()
     path = str(tmp_path / "items.db")

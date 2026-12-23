@@ -2,8 +2,8 @@ from datetime import date
 
 import pytest
 
-from openjarvis.agents.specialists.routing import route
-from openjarvis.core.types import Message, Role
+from friday.agents.specialists.routing import route
+from friday.core.types import Message, Role
 
 DAY = date(2027, 1, 20)
 
