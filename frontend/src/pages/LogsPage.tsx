@@ -64,17 +64,16 @@ export function LogsPage() {
           <PageHeader
             title="Logs"
             meta={`${logEntries.length} ${logEntries.length === 1 ? 'entry' : 'entries'} this session`}
-            description="Chat requests, model switches, tool calls and errors, newest at the bottom."
-            actions={
+            actions={!empty && (
               <>
-                <button onClick={handleCopy} disabled={empty} className="tn-btn tn-btn-sm">
+                <button onClick={handleCopy} className="tn-btn tn-btn-sm">
                   <Copy size={13} aria-hidden="true" /> Copy all
                 </button>
-                <button onClick={clearLogs} disabled={empty} className="tn-btn tn-btn-sm">
+                <button onClick={clearLogs} className="tn-btn tn-btn-sm">
                   <Trash2 size={13} aria-hidden="true" /> Clear
                 </button>
               </>
-            }
+            )}
           />
 
           <div
@@ -86,7 +85,7 @@ export function LogsPage() {
               {empty ? (
                 <div role="row" className="py-6 font-sans text-[14px] leading-5" style={{ borderBottom: '1px solid var(--color-border)' }}>
                   <span role="cell" style={{ color: 'var(--color-text-tertiary)' }}>
-                    Nothing logged yet. Send a message or switch models and entries appear here.
+                    Send a message or switch models to see activity here.
                   </span>
                 </div>
               ) : (

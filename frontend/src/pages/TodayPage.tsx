@@ -107,6 +107,9 @@ const TYPE_META: Record<ItemType, { label: string }> = {
   achievement: { label: 'Achievement' },
 };
 
+const ITEM_FILTERS = (['all', 'hackathon', 'project', 'task', 'achievement'] as const)
+  .map(type => ({ type, label: type === 'all' ? 'All' : TYPE_META[type].label + 's' }));
+
 const BRIEF_SECTIONS = [
   ['deadlines_today', 'Today and overdue deadlines'],
   ['upcoming_deadlines', 'Upcoming deadlines'],
@@ -191,7 +194,7 @@ function formatDueBadge(dueDate?: string): { text: string; urgent: boolean } | n
 
 export function TodayPage() {
   const navigate = useNavigate();
-  const { hash } = useLocation();
+  const { hash, key } = useLocation();
   const [items, setItems] = useState<FridayItem[]>(loadItems);
   const [rules, setRules] = useState<LearnedRule[]>(loadRules);
   const [notifications, setNotifications] = useState<ReminderNotification[]>([]);
@@ -226,6 +229,11 @@ export function TodayPage() {
   const itemsVersion = useRef(0);
   const [refreshIndex, setRefreshIndex] = useState(0);
   const pendingCreate = useRef<PendingCreate | null>(loadPendingCreate());
+
+  const captureInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (hash === '#capture') captureInput.current?.focus();
+  }, [hash, key]);
 
   // Quick capture state
   const [newTitle, setNewTitle] = useState('');
@@ -634,8 +642,10 @@ export function TodayPage() {
             meta={todayLabel}
             description={
               <>
-                {figure(upcomingCount)} dated deadline{upcomingCount === 1 ? '' : 's'}, {figure(openCount)} open item{openCount === 1 ? '' : 's'} and{' '}
-                {figure(needsUpdateCount)} finished win{needsUpdateCount === 1 ? '' : 's'} still missing from your resume.
+                {figure(upcomingCount)} dated deadline{upcomingCount === 1 ? '' : 's'}, {figure(openCount)} open item{openCount === 1 ? '' : 's'}.
+                {needsUpdateCount > 0 && (
+                  <> {figure(needsUpdateCount)} finished win{needsUpdateCount === 1 ? '' : 's'} missing from your resume.</>
+                )}
               </>
             }
             actions={
@@ -668,6 +678,7 @@ export function TodayPage() {
               <Mic size={18} aria-hidden="true" style={{ color: 'var(--color-text-tertiary)', flexShrink: 0 }} />
               <input
                 type="text"
+                ref={captureInput}
                 value={newTitle}
                 disabled={busy}
                 onChange={(e) => setNewTitle(e.target.value)}
@@ -679,7 +690,7 @@ export function TodayPage() {
               {captureStatus?.active && <Kbd className="hidden md:inline-flex shrink-0">{captureStatus.trigger_key} ×2</Kbd>}
             </div>
 
-            <div className="flex items-center gap-2 p-1.5 sm:p-0 sm:pr-1.5">
+            <div className="tn-capture-fields">
               <select
                 value={newType}
                 disabled={busy}
@@ -759,7 +770,7 @@ export function TodayPage() {
 
           <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] gap-x-12 gap-y-12 mt-12">
             {/* Item Store */}
-            <section aria-labelledby="today-items" className="min-w-0">
+            <section aria-labelledby="today-items" className="tn-tracked-items min-w-0">
               <SectionHeading
                 as="h2"
                 id="today-items"
@@ -780,18 +791,29 @@ export function TodayPage() {
                 Tracked items
               </SectionHeading>
 
+              <select
+                className="tn-select tn-item-filter mt-3 w-full"
+                aria-label="Filter items by type"
+                aria-controls="today-item-list"
+                value={filterType}
+                onChange={event => setFilterType(event.target.value as typeof filterType)}
+              >
+                {ITEM_FILTERS.map(({ type, label }) => (
+                  <option key={type} value={type}>{type === 'all' ? 'All types' : label}</option>
+                ))}
+              </select>
               <div role="tablist" aria-label="Filter items by type" className="tn-tabs mt-2 overflow-x-auto">
-                {(['all', 'hackathon', 'project', 'task', 'achievement'] as const).map((t) => (
+                {ITEM_FILTERS.map(({ type, label }) => (
                   <button
-                    key={t}
+                    key={type}
                     type="button"
                     role="tab"
-                    aria-selected={filterType === t}
+                    aria-selected={filterType === type}
                     aria-controls="today-item-list"
-                    onClick={() => setFilterType(t)}
+                    onClick={() => setFilterType(type)}
                     className="tn-tab shrink-0"
                   >
-                    {t === 'all' ? 'All' : TYPE_META[t].label + 's'}
+                    {label}
                   </button>
                 ))}
               </div>

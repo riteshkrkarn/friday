@@ -1,5 +1,5 @@
 // Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
-import { useRef, useEffect, useState, useCallback, type CSSProperties } from 'react';
+import { useRef, useEffect, useState, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { SuggestionNotice } from './SuggestionNotice';
 import { MessageBubble } from './MessageBubble';
@@ -104,7 +104,7 @@ export function ChatArea() {
 
   // Check if any data sources are connected
   const [hasConnectedSources, setHasConnectedSources] = useState<boolean | null>(null);
-  const [bannerDismissed, setBannerDismissed] = useState(false);
+  const [hintDismissed, setHintDismissed] = useState(false);
 
   useEffect(() => {
     listConnectors()
@@ -160,54 +160,11 @@ export function ChatArea() {
     { icon: Trophy, title: 'Log a win', prompt: 'Add this to my achievements so it lands on my resume: ' },
   ];
 
-  const places: Array<{ label: string; onClick: () => void }> = [
-    { label: 'Today', onClick: () => navigate('/today') },
-    { label: 'Data Sources', onClick: () => navigate('/data-sources') },
-    { label: 'Skills', onClick: () => navigate('/skills') },
-    {
-      label: 'Messaging channels',
-      onClick: () => { navigate('/data-sources'); setTimeout(() => window.dispatchEvent(new CustomEvent('switch-tab', { detail: 'messaging' })), 100); },
-    },
-    { label: 'Walkthrough', onClick: () => navigate('/get-started') },
-  ];
-
   const compose = (text: string) => {
     window.dispatchEvent(new CustomEvent('friday:compose', { detail: text }));
   };
   return (
     <div className="flex flex-col h-full">
-      {/* Data sources banner */}
-      {hasConnectedSources === false && !bannerDismissed && (
-        <div className="px-4 sm:px-6 pt-4 shrink-0">
-          <div
-            className="tn-connect mx-auto flex items-center gap-3 px-4 py-2 text-[14px]"
-            style={{ maxWidth: 'calc(var(--chat-max-width) - 48px)', '--station-fill': 'var(--color-surface)' } as CSSProperties}
-          >
-            <Cable size={17} aria-hidden="true" className="hidden sm:block shrink-0" />
-            <span className="flex-1" style={{ color: 'var(--color-text-secondary)' }}>
-              Ask about your email and notes.<span className="hidden lg:inline"> Connect Gmail or Notion to get started.</span>
-            </span>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => navigate('/data-sources')}
-                className="tn-btn tn-btn-sm"
-              >
-                Connect
-              </button>
-              <button
-                type="button"
-                onClick={() => setBannerDismissed(true)}
-                className="tn-icon-btn"
-                aria-label="Dismiss"
-                title="Dismiss"
-              >
-                <X size={16} />
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
       <div
         ref={listRef}
         onScroll={handleScroll}
@@ -242,14 +199,26 @@ export function ChatArea() {
               ))}
             </ul>
 
-            <nav aria-label="Go to" className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 mt-5 px-0.5 text-[13px]">
-              <span style={{ color: 'var(--color-text-tertiary)' }}>Go to</span>
-              {places.map((p) => (
-                <button key={p.label} type="button" onClick={p.onClick} className="tn-link-quiet">
-                  {p.label}
+            {hasConnectedSources === false && !hintDismissed && (
+              <div className="mt-3 flex items-center justify-center gap-1 text-[13px]">
+                <button
+                  type="button"
+                  className="tn-link-quiet flex items-center gap-2 py-2"
+                  onClick={() => navigate('/data-sources')}
+                >
+                  <Cable size={15} aria-hidden="true" />
+                  Connect Gmail or Notion
                 </button>
-              ))}
-            </nav>
+                <button
+                  type="button"
+                  className="tn-icon-btn"
+                  aria-label="Dismiss connection suggestion"
+                  onClick={() => setHintDismissed(true)}
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           <div className="max-w-[var(--chat-max-width)] mx-auto px-4 sm:px-6 py-8">

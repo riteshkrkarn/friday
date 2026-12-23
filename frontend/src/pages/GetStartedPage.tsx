@@ -24,6 +24,7 @@ import { Kbd, PageHeader, SectionHeading } from '../components/transit';
 
 interface WalkthroughStep {
   id: string;
+  label: string;
   title: string;
   subtitle: string;
   description: string;
@@ -36,6 +37,7 @@ interface WalkthroughStep {
 const WALKTHROUGH_STEPS: WalkthroughStep[] = [
   {
     id: 'chat',
+    label: 'Chat',
     title: 'Chat & Multi-Model Routing',
     subtitle: 'Local Ollama, NVIDIA NIM, Groq, OpenAI, Anthropic, or Gemini',
     description:
@@ -51,6 +53,7 @@ const WALKTHROUGH_STEPS: WalkthroughStep[] = [
   },
   {
     id: 'capture',
+    label: 'Quick Capture',
     title: 'Quick Capture (Voice, Hotkey & Telegram)',
     subtitle: 'Log hackathons, projects, tasks, and achievements in seconds',
     description:
@@ -61,11 +64,12 @@ const WALKTHROUGH_STEPS: WalkthroughStep[] = [
       'Telegram fallback: send /capture <note> from anywhere',
     ],
     actionLabel: 'Try Quick Capture',
-    actionPath: '/today',
+    actionPath: '/today#capture',
     icon: Mic,
   },
   {
     id: 'brief',
+    label: 'Today',
     title: 'Today & Morning Brief',
     subtitle: 'Overdue alerts, upcoming deadlines, and portfolio tracking',
     description:
@@ -81,6 +85,7 @@ const WALKTHROUGH_STEPS: WalkthroughStep[] = [
   },
   {
     id: 'reminders',
+    label: 'Reminders',
     title: 'Daily Reminders & Channels',
     subtitle: 'Email, Telegram, and Web UI notifications',
     description:
@@ -96,6 +101,7 @@ const WALKTHROUGH_STEPS: WalkthroughStep[] = [
   },
   {
     id: 'learning',
+    label: 'Learning',
     title: 'Repetition Learning & Shortcuts',
     subtitle: 'Turn repeated habits into one-tap automations',
     description:
@@ -111,6 +117,7 @@ const WALKTHROUGH_STEPS: WalkthroughStep[] = [
   },
   {
     id: 'workspace',
+    label: 'Agents',
     title: 'Agents, Overview & Settings',
     subtitle: 'Monitor performance, manage API keys, and run custom agents',
     description:
@@ -197,6 +204,8 @@ const WORKSPACE_MAP = [
 ];
 
 const SHORTCUTS = [
+  { keys: 'Enter', action: 'Send message' },
+  { keys: 'Shift+Enter', action: 'Insert a new line' },
   { keys: 'Cmd/Ctrl+K', action: 'Switch model' },
   { keys: 'Right Ctrl ×2', action: 'Voice Quick Capture' },
   { keys: 'Cmd/Ctrl+I', action: 'Toggle System panel' },
@@ -218,30 +227,24 @@ export function GetStartedPage() {
     <div className="flex-1 overflow-y-auto">
       <div className="tn-page">
       <div className="tn-page-inner flex flex-col" data-measure="form">
-        <PageHeader
-          title="Walkthrough"
-          description="Six stops through what Friday does, each with a button that takes you there."
-          actions={
-            <button type="button" onClick={() => navigate('/chat')} className="tn-btn">
-              <MessageSquare size={16} aria-hidden="true" />
-              Open Chat
-            </button>
-          }
-        />
-        {/* Walkthrough: six stations on one line */}
-        <section aria-labelledby="walkthrough-title">
-          <SectionHeading as="h2" id="walkthrough-title">Stops</SectionHeading>
-
-          <ol className="mt-5 flex flex-col md:flex-row" aria-label="Walkthrough steps">
+        <PageHeader title="Walkthrough" />
+        <section aria-label="Walkthrough">
+          <select className="tn-select tn-step-select w-full" aria-label="Walkthrough step"
+            value={stepIdx} onChange={event => setStepIdx(Number(event.target.value))}>
+            {WALKTHROUGH_STEPS.map((item, index) => (
+              <option key={item.id} value={index}>{index + 1}. {item.label}</option>
+            ))}
+          </select>
+          <ol className="tn-walk-steps" aria-label="Walkthrough steps">
             {WALKTHROUGH_STEPS.map((s, idx) => {
               const active = idx === stepIdx;
               const passed = idx < stepIdx;
               return (
-                <li key={s.id} className="relative md:flex-1 min-w-0">
+                <li key={s.id} className="relative flex-1 min-w-0">
                   {idx < last && (
                     <span
                       aria-hidden="true"
-                      className="absolute left-[5.5px] top-[18px] h-full w-[5px] md:left-[8px] md:top-[5.5px] md:h-[5px] md:w-full"
+                      className="absolute left-[8px] top-[5.5px] h-[5px] w-full"
                       style={{ background: passed ? 'var(--color-text)' : 'var(--color-input-border)', transition: 'background-color 160ms ease-out' }}
                     />
                   )}
@@ -249,7 +252,7 @@ export function GetStartedPage() {
                     type="button"
                     onClick={() => setStepIdx(idx)}
                     aria-current={active ? 'step' : undefined}
-                    className="relative flex md:flex-col items-center md:items-start gap-3 md:gap-2 w-full py-2 md:py-0 pr-3 text-left cursor-pointer group"
+                    className="relative flex flex-col items-start gap-2 w-full pr-3 text-left cursor-pointer group"
                   >
                     <span
                       aria-hidden="true"
@@ -268,7 +271,7 @@ export function GetStartedPage() {
                         className="block text-[13px] leading-[18px] group-hover:underline underline-offset-[3px]"
                         style={{ color: active ? 'var(--color-text)' : SECONDARY, fontWeight: active ? 700 : 500 }}
                       >
-                        {s.title.replace(/\s*\(.*\)\s*$/, '').split(' & ')[0].trim()}
+                        {s.label}
                       </span>
                     </span>
                   </button>
@@ -283,9 +286,9 @@ export function GetStartedPage() {
               <div className="tn-mono text-[12px] mb-1" style={{ color: 'var(--color-text-tertiary)' }}>
                 Step {stepIdx + 1} of {WALKTHROUGH_STEPS.length}
               </div>
-              <h3 className="text-[20px] leading-[26px] font-bold" style={{ color: 'var(--color-text)' }}>
+              <h2 className="text-[20px] leading-[26px] font-bold" style={{ color: 'var(--color-text)' }}>
                 {step.title}
-              </h3>
+              </h2>
               <p className="text-[14px] mt-1" style={{ color: SECONDARY }}>
                 {step.subtitle}
               </p>

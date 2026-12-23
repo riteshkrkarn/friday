@@ -21,7 +21,7 @@ export function DashboardPage() {
         <div className="tn-page-inner">
           <PageHeader
             title="Overview"
-            description="What this computer spent answering you, measured against the same tokens on cloud models."
+            description="Compare local usage with estimated cloud costs."
           />
 
           {offline ? (

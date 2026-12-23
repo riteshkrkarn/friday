@@ -11,7 +11,7 @@ import {
   lineForModel,
   type Line,
 } from '../../lib/transit-lines';
-import { LineMap, SectionHeading, type LineMapItem } from '../transit';
+import { LiveRoute, type LiveStop, LineMap, SectionHeading, type LineMapItem } from '../transit';
 import type { ChatMessage, ModelInfo, ServerInfo } from '../../types';
 interface EnergyData {
   total_energy_j?: number;
@@ -40,6 +40,11 @@ export function SystemPanel({ className = '' }: { className?: string }) {
   const models = useAppStore((s) => s.models);
   const serverInfo = useAppStore((s) => s.serverInfo);
   const apiReachable = useAppStore((s) => s.apiReachable);
+  const selectedModel = useAppStore((s) => s.selectedModel);
+  const modelLoading = useAppStore((s) => s.modelLoading);
+  const deepResearch = useAppStore((s) => s.deepResearch);
+  const isStreaming = useAppStore((s) => s.streamState.isStreaming);
+  const setCommandPaletteOpen = useAppStore((s) => s.setCommandPaletteOpen);
   const [energy, setEnergy] = useState<EnergyData | null>(null);
   const [telemetry, setTelemetry] = useState<TelemetryStats | null>(null);
 
@@ -81,6 +86,43 @@ export function SystemPanel({ className = '' }: { className?: string }) {
     [messages, models, serverInfo, apiReachable],
   );
 
+  // The route a request takes right now. Every stop comes from real state:
+  // the /health check, the server's engine, the selected model, the last reply.
+  const modelId = selectedModel || serverInfo?.model || '';
+  const owner = models.find((m) => m.id === modelId)?.owned_by;
+  const lastReply = [...messages]
+    .reverse()
+    .find((m) => m.role === 'assistant' && m.telemetry?.model_id === modelId);
+  const engine = lastReply?.telemetry?.engine || (serverInfo?.engine !== 'multi' ? serverInfo?.engine : undefined);
+  const latency = lastReply?.telemetry?.total_ms;
+  const offline = apiReachable === false;
+  const checking = apiReachable == null;
+
+  const stops: LiveStop[] = [
+    { id: 'device', line: 'local', label: 'This device', state: 'open' },
+    {
+      id: 'server',
+      line: 'local',
+      label: 'Friday',
+      state: offline ? 'failed' : checking ? 'unavailable' : 'open',
+      detail: offline ? 'offline' : checking ? 'checking' : undefined,
+      title: offline ? 'Friday server is not answering' : 'Friday server',
+    },
+  ];
+  if (engine && !offline) {
+    stops.push({ id: 'engine', line: lineForEngine(engine), label: engine, state: 'open', mono: true });
+  }
+  stops.push({
+    id: 'model',
+    line: deepResearch ? 'data' : lineForModel(modelId, owner),
+    label: deepResearch ? 'Deep Research' : modelId || 'Choose a model',
+    mono: !!modelId && !deepResearch,
+    state: offline ? 'unavailable' : !modelId || modelLoading ? 'unavailable' : isStreaming ? 'current' : 'open',
+    detail: modelLoading ? 'loading' : isStreaming ? 'answering' : latency != null ? formatMs(latency) : undefined,
+    onClick: () => setCommandPaletteOpen(true),
+    title: 'Switch model',
+  });
+
   return (
     <aside
       aria-label="System"
@@ -112,6 +154,7 @@ export function SystemPanel({ className = '' }: { className?: string }) {
         {/* Network */}
         <section aria-labelledby="sys-network">
           <SectionHeading id="sys-network">Network</SectionHeading>
+          <LiveRoute stops={stops} className="mt-4" />
           {network.engineCount === 0 && (
             <p className="text-[13px] mt-3" style={{ color: 'var(--color-text-secondary)' }}>
               No engine has answered yet

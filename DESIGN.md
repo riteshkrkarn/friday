@@ -100,7 +100,7 @@ spacing:
   lg: "24px"
   strip-width: "268px"
   system-panel-width: "320px"
-  top-bar-height: "64px"
+  top-bar-height: "56px"
 components:
   button:
     backgroundColor: "transparent"
@@ -161,7 +161,8 @@ The landing page introduces Friday on a coastal train journey. The app brings th
 - Use Archivo for headlines and prose. Use JetBrains Mono for route labels, keyboard shortcuts and technical values. The orange stop is a visual accent. Error states have their own color and a text explanation.
 - Give the landing page room for the scenery. Its Chat preview uses the same message shapes and route vocabulary as the workspace. Only the live route in the workspace reports actual connection status.
 - On an empty Chat, use the daylight panorama and companion in light mode and the evening scene in dark mode. Once a conversation starts, give that space back to messages. Keep the composer easy to reach.
-- Start other pages with the shared page heading, a short explanation and the main action. Keep tables, lists and timelines compact. Use gentle corners on controls and larger curves on the illustrated panel.
+- Keep the 56px app header focused on model selection and approvals. Show the full model ID, engine and response time in Chat’s system panel. When Friday is offline, link directly to connection settings.
+- Start other pages with the shared page heading. Add a short explanation or action only when it helps the reader take the next step. Keep tables, lists and timelines compact. Use gentle corners on controls and larger curves on the illustrated panel.
 - Keep the navigation dark in both themes. The current page uses an orange marker and the current conversation has a sky-blue bar. Keep New chat, search and the footer in reach. Let the navigation and history scroll together, with single-line titles and a collapsible Pinned section. On small screens, open menus vertically and close the drawer after navigation.
 - Follow the device theme on a first visit. Respect saved overrides, keyboard focus, reduced motion and the user's choice of model.
 

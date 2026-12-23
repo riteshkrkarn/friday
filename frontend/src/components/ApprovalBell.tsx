@@ -50,7 +50,17 @@ export function ApprovalBell({ inline = false }: { inline?: boolean } = {}) {
       }
     };
     document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+        containerRef.current?.querySelector('button')?.focus();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handler);
+      document.removeEventListener('keydown', onKeyDown);
+    };
   }, [open]);
 
   const handleApprove = async (id: string) => {
@@ -82,6 +92,7 @@ export function ApprovalBell({ inline = false }: { inline?: boolean } = {}) {
         onClick={() => setOpen(o => !o)}
         className="tn-icon-btn relative"
         title="Agent approvals"
+        aria-label={count ? `Agent approvals, ${count} pending` : 'Agent approvals'}
         aria-expanded={open}
         style={count > 0 ? { color: 'var(--color-text)' } : undefined}
       >
@@ -100,7 +111,7 @@ export function ApprovalBell({ inline = false }: { inline?: boolean } = {}) {
       {open && (
         <div
           className="tn-panel tn-rule-top absolute right-0 top-full mt-2 overflow-hidden flex flex-col z-40"
-          style={{ width: 'min(360px, calc(100vw - 24px))', maxHeight: '500px' }}
+          style={{ width: 'min(360px, calc(100cqi - 24px))', maxHeight: 'min(500px, calc(100dvh - 78px))' }}
         >
           {/* Header */}
           <div

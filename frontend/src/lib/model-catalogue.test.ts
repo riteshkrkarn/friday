@@ -1,0 +1,14 @@
+import { describe, expect, it } from 'vitest';
+import { modelDisplayName } from './model-catalogue';
+
+describe('modelDisplayName', () => {
+  it('uses the catalogue name without the provider path or description', () => {
+    expect(modelDisplayName('groq/openai/gpt-oss-120b')).toBe('GPT-OSS 120B');
+    expect(modelDisplayName('qwen3.5:4b')).toBe('Qwen 3.5 4B');
+  });
+
+  it('keeps custom model tags and offers a choice when no model is selected', () => {
+    expect(modelDisplayName('local/group/custom:1b')).toBe('custom:1b');
+    expect(modelDisplayName('')).toBe('Choose a model');
+  });
+});

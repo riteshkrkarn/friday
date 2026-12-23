@@ -66,7 +66,7 @@ export function SkillsPage() {
     <div className="min-w-0 flex-1 overflow-y-auto" ref={top}>
       <div className="tn-page">
         <div className="tn-page-inner" data-measure="form">
-          <PageHeader title="Skills" description="Give Friday a method to follow. Once enabled, a skill is available whenever you ask a related question in Chat." />
+          <PageHeader title="Skills" description="Choose the skills Friday can use in Chat." />
           <SectionHeading as="h2">Add from GitHub</SectionHeading>
           <form className="mt-4 flex flex-wrap items-center gap-2"
             onSubmit={event => { event.preventDefault(); void perform('preview'); }}>

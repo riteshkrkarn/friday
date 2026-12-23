@@ -1,7 +1,6 @@
 import { Fragment } from 'react';
 import { lineColor, type Line, type StationState } from '../../lib/transit-lines';
 import { Station } from './Station';
-import { Kbd } from './Kbd';
 
 export interface LiveStop {
   id: string;
@@ -14,8 +13,6 @@ export interface LiveStop {
   /** Makes the stop a button (the model stop opens the picker). */
   onClick?: () => void;
   title?: string;
-  /** Hide the label below the `sm` breakpoint; the station stays. */
-  compact?: boolean;
 }
 
 interface LiveRouteProps {
@@ -25,7 +22,7 @@ interface LiveRouteProps {
 }
 
 /**
- * The route a request takes right now, drawn inline in the top bar:
+ * The route a request takes right now, shown in the system panel:
  * this device, the Friday server, the engine and the model. A failed stop
  * breaks the line: every segment after it is dashed grey.
  */
@@ -40,12 +37,12 @@ export function LiveRoute({ stops, label = 'Current route', className = '' }: Li
         const body = (
           <>
             <Station line={stop.line} state={stop.state} size={12} />
-            <span className={`tn-live-label ${stop.mono ? 'tn-mono' : ''} ${stop.compact ? 'hidden sm:inline' : ''}`}>
+            <span className={`tn-live-label ${stop.mono ? 'tn-mono' : ''}`}>
               {stop.label}
             </span>
             {stop.detail && (
               <span
-                className="tn-mono tn-live-detail hidden md:inline"
+                className="tn-mono tn-live-detail"
                 style={{ color: stop.state === 'failed' ? 'var(--fail)' : undefined }}
               >
                 {stop.detail}
@@ -59,7 +56,6 @@ export function LiveRoute({ stops, label = 'Current route', className = '' }: Li
               {stop.onClick ? (
                 <button type="button" className="tn-live-btn" onClick={stop.onClick} title={stop.title}>
                   {body}
-                  <Kbd className="hidden lg:inline-flex ml-1">⌘K</Kbd>
                 </button>
               ) : (
                 <span className="tn-live-btn" title={stop.title}>{body}</span>

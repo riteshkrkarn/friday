@@ -93,3 +93,14 @@ export const CLOUD_PROVIDERS: CloudProvider[] = [
     ],
   },
 ];
+
+const modelNames = new Map(
+  [...CATALOGUE_MODELS, ...CLOUD_PROVIDERS.flatMap(provider => provider.models)]
+    .map(model => [model.id, model.desc.split(':')[0]] as const),
+);
+
+/** Display only. Keep provider-qualified IDs for selection and routing. */
+export function modelDisplayName(id: string): string {
+  if (!id) return 'Choose a model';
+  return modelNames.get(id) ?? id.slice(id.lastIndexOf('/') + 1);
+}

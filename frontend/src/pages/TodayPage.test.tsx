@@ -76,6 +76,13 @@ afterEach(async () => {
 });
 
 describe('Today item persistence', () => {
+  it('focuses the capture field when opened through Quick Capture', async () => {
+    routing.hash = '#capture';
+    mockRequests();
+    await mount();
+    expect(document.activeElement).toBe(container.querySelector('input[aria-label="Quick capture"]'));
+  });
+
   it('focuses a linked item and returns to Chat with a draft request only', async () => {
     routing.hash = '#item-a12345678901';
     mockRequests([{ ...savedItem, id: 'a12345678901' }]);

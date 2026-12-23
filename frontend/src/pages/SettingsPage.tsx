@@ -572,19 +572,12 @@ export function SettingsPage() {
     <div ref={scrollRef} className="flex-1 overflow-y-auto">
       <div className="tn-page">
       <div className="tn-page-inner">
-        <PageHeader
-          title="Settings"
-          description="Appearance, the server Friday talks to, models, keys, memory and your data."
-          actions={
-            <span aria-live="polite" className="h-5">
-              {saved && (
-                <span className="tn-mono inline-flex items-center gap-1 text-[12px]" style={{ color: 'var(--color-text-secondary)' }}>
-                  <Check size={12} aria-hidden="true" /> saved
-                </span>
-              )}
-            </span>
-          }
-        />
+        <div className="relative">
+          <PageHeader title="Settings" />
+          <span aria-live="polite" className="absolute top-0 right-0 text-[12px] text-[var(--color-text-secondary)]">
+            {saved && <span className="inline-flex items-center gap-1"><Check size={12} aria-hidden="true" /> Saved</span>}
+          </span>
+        </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-[168px_minmax(0,1fr)] gap-x-14">
         <SectionIndex scrollRoot={scrollRef} />

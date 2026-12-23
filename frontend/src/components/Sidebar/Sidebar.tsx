@@ -4,7 +4,7 @@ import { Menu } from '@base-ui/react/menu';
 import { useNavigate, useLocation } from 'react-router';
 import {
   ArrowLeft, Blocks, Bot, CalendarDays, Cable, ChartNoAxesColumn, ChevronRight,
-  CircleHelp, Ellipsis, FileCode2, Folder, FolderPlus, Globe, LayoutGrid, MessageCircle,
+  CircleHelp, Ellipsis, FileCode2, Folder, FolderPlus, Globe, LayoutGrid, MessageCircle, Mic,
   PanelLeftClose, PanelLeft, Pencil, Plus, Search, Settings2, ScrollText, Trash2, X,
 } from 'lucide-react';
 import fridayMark from '../../../landing/friday.svg';
@@ -62,7 +62,7 @@ export function Sidebar() {
     <>
       {!sidebarOpen && (
         <button onClick={toggleSidebar}
-          className="tn-strip fixed top-4 left-3 z-30 w-8 h-8 flex items-center justify-center rounded-lg cursor-pointer"
+          className="tn-strip fixed top-3 left-3 z-30 w-8 h-8 flex items-center justify-center rounded-lg cursor-pointer"
           aria-label="Open sidebar">
           <PanelLeft size={16} />
         </button>
@@ -120,6 +120,7 @@ export function Sidebar() {
                       useAppStore.getState().setDeepResearch(true);
                       go('/chat');
                     }}><Globe /> Deep Research</Menu.Item>
+                    <Menu.Item onClick={() => go('/today#capture')}><Mic /> Quick Capture</Menu.Item>
                     <Menu.Item disabled={streaming} onClick={() => go('/chat', true)}><FileCode2 /> Code review</Menu.Item>
                     <Menu.Separator />
                     {tools.map(({ path, icon: Icon, label }) => (

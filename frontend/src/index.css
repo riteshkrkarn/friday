@@ -628,6 +628,12 @@
     .tn-page-header { flex-direction: column; }
     .tn-page-header > div { max-width: 100%; }
   }
+  .tn-walk-steps { display: flex; }
+  .tn-step-select { display: none; }
+  @container (max-width: 700px) {
+    .tn-walk-steps { display: none; }
+    .tn-step-select { display: block; }
+  }
   .tn-eyebrow {
     display: flex;
     align-items: center;
@@ -736,118 +742,76 @@
     background: var(--friday-orange);
   }
 
-  /* Top bar: conversation title and the live route. */
+  /* Shared app header. */
   .tn-main {
     container-type: inline-size;
   }
   .tn-topbar {
-    height: 64px;
+    height: 56px;
     flex-shrink: 0;
     display: flex;
     align-items: center;
     gap: 16px;
-    padding-right: 12px;
+    padding-right: 20px;
     border-bottom: 1px solid var(--color-border);
     background: var(--color-bg);
-    user-select: none;
     z-index: 10;
     min-width: 0;
   }
-  @media (min-width: 768px) {
-    .tn-topbar { padding-right: 20px; }
-  }
-  .tn-topbar-title {
-    font: 700 18px/26px var(--font-display);
-    color: var(--color-text);
-    min-width: 0;
-    max-width: 32ch;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .tn-topbar-divider {
-    width: 1px;
-    height: 24px;
-    background: var(--color-border);
-    flex-shrink: 0;
-  }
-
-  /* Live route: inline stations joined by 5px segments. */
-  .tn-live {
-    display: flex;
-    align-items: center;
-    min-width: 0;
-    list-style: none;
-  }
-  /* Fixed stops keep their names; only the model id truncates. */
-  .tn-live-stop {
+  .tn-model-picker {
     display: flex;
     flex-shrink: 0;
-  }
-  .tn-live-stop:last-child .tn-live-label {
-    max-width: min(280px, 22vw);
-  }
-  .tn-live-stop:last-child {
-    flex: 0 1 auto;
-    min-width: 0;
-  }
-  .tn-live-stop:last-child .tn-live-btn {
-    max-width: 100%;
-  }
-  @container (max-width: 1000px) {
-    .tn-topbar-capture { display: none !important; }
-  }
-  @container (max-width: 700px) {
-    .tn-live-stop[data-stop="device"],
-    .tn-live-stop[data-stop="engine"],
-    .tn-live-seg[data-after-stop="device"],
-    .tn-live-seg[data-after-stop="engine"] { display: none; }
-  }
-  @container (max-width: 480px) {
-    .tn-topbar-title, .tn-topbar-divider, .tn-topbar-configure { display: none; }
-    .tn-live-stop:last-child .tn-live-label { max-width: none; }
-    .tn-live-detail { display: none; }
-  }
-  .tn-live-btn {
-    display: inline-flex;
     align-items: center;
     gap: 8px;
     min-width: 0;
-    height: 36px;
-    padding: 0 6px;
+    max-width: min(36ch, 46%);
+    padding: 8px 10px;
     border-radius: var(--radius-sm);
-    font: 500 13px/18px var(--font-display);
     color: var(--color-text);
-    white-space: nowrap;
-  }
-  button.tn-live-btn {
-    padding: 0 12px;
-    border-radius: var(--radius-full);
-    background: var(--color-surface);
-    border: 1px solid var(--color-input-border);
+    font-size: 14px;
+    font-weight: 600;
     cursor: pointer;
-    transition: border-color 120ms ease-out, background-color 120ms ease-out;
   }
-  button.tn-live-btn:hover {
-    border-color: var(--color-text);
-  }
-  .tn-live-label {
+  .tn-model-picker svg { color: var(--color-text-secondary); }
+  .tn-model-picker:hover { background: var(--color-bg-tertiary); }
+  .tn-topbar-title {
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    max-width: min(42ch, 38%);
+    margin-left: auto;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--color-text-secondary);
   }
-  .tn-live-detail {
-    font-size: 12px;
-    color: var(--color-text-tertiary);
+  @container (max-width: 600px) {
+    .tn-topbar { padding-right: 12px; gap: 4px; }
+    .tn-topbar-title { display: none; }
+    .tn-model-picker { flex-shrink: 1; max-width: none; padding-inline: 6px; }
   }
+
+  /* The full route is available on demand in Chat's system panel. */
+  .tn-live {
+    display: flex;
+    flex-direction: column;
+    font-size: 13px;
+    color: var(--color-text-secondary);
+  }
+  .tn-live-btn {
+    display: flex;
+    align-items: center;
+    text-align: left;
+    gap: 8px;
+    width: 100%;
+  }
+  button.tn-live-btn { cursor: pointer; }
+  button.tn-live-btn:hover .tn-live-label { text-decoration: underline; }
+  .tn-live-label { overflow-wrap: anywhere; }
+  .tn-live-detail { margin-left: auto; font-size: 11px; }
   .tn-live-seg {
-    flex: 0 0 23px;
-    height: 3px;
+    height: 10px;
+    width: 2px;
+    margin-left: 5px;
   }
-  .tn-live-seg-pending {
-    height: 0;
-    border-top: 3px dashed var(--line-none);
-  }
+  .tn-live-seg-pending { border-left: 2px dashed var(--color-border); }
   .tn-strip-row:focus-visible {
     outline-offset: -2px;
   }
@@ -1587,13 +1551,34 @@
   .tn-capture:focus-within {
     border-color: var(--action);
   }
-  @media (max-width: 639px) {
-    .tn-capture > div:last-child { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.2fr) auto; }
+  .tn-capture-fields {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-right: 6px;
+  }
+  @container (max-width: 740px) {
+    .tn-capture-fields { display: grid; grid-template-columns: minmax(0,1fr) minmax(120px,1.05fr) auto; padding: 6px; }
     .tn-capture :is(.tn-input, .tn-select) { width: 100%; min-width: 0; padding-inline: 5px; }
     .tn-capture .tn-btn { padding-inline: 10px; }
   }
-  @media (min-width: 640px) {
+  @container (max-width: 410px) {
+    .tn-capture .tn-btn svg { display: none; }
+  }
+  @container (max-width: 359px) {
+    .tn-capture-fields { grid-template-columns: minmax(0,1fr) minmax(120px,1.05fr); }
+    .tn-capture .tn-btn { grid-column: 1 / -1; }
+  }
+  @container (min-width: 741px) {
     .tn-capture { flex-direction: row; align-items: center; }
+  }
+  .tn-tracked-items { container-type: inline-size; }
+  .tn-item-filter { display: none; }
+  @container (max-width: 460px) {
+    .tn-tracked-items > .tn-tabs { display: none; }
+    .tn-item-filter { display: block; }
+    .tn-dl-day:first-child:not([data-overdue]),
+    .tn-dl-day[data-overdue] + .tn-dl-day { flex-basis: 18px; }
   }
 
   /* Today: two weeks as one line, deadlines as stations. */
@@ -1678,12 +1663,6 @@
     flex-direction: column;
     justify-content: safe center;
     container-type: inline-size;
-  }
-  .tn-connect {
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-lg);
-    background: var(--color-surface);
-    color: var(--action);
   }
   .tn-journey {
     position: relative;

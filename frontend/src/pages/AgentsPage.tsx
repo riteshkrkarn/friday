@@ -3539,9 +3539,9 @@ export function AgentsPage() {
             ? `${managedAgents.length} agent${managedAgents.length !== 1 ? 's' : ''}${runningCount > 0 ? ` · ${runningCount} running` : ''}`
             : undefined
         }
-        description="Agents run on a schedule, watch your sources and message you through your channels. Each one is a line; its runs are the stations."
+        description="Schedule agents to watch your sources and send updates."
         actions={
-          agentManagerAvailable !== false && (
+          managedAgents.length > 0 && agentManagerAvailable !== false && (
             <button onClick={() => setShowWizard(true)} className="tn-btn tn-btn-primary">
               <Plus size={15} aria-hidden="true" /> New agent
             </button>

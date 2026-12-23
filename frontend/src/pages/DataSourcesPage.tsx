@@ -2068,7 +2068,7 @@ export function DataSourcesPage() {
       <div className="tn-page-inner" data-measure="form">
       <PageHeader
         title="Data Sources"
-        description="What Friday can read and search, the channels you can reach it from, and what it remembers."
+        description="Manage connected accounts, messaging channels and memory."
       />
       <div className="tn-tabs mb-8 overflow-x-auto" role="tablist" aria-label="Data Sources sections">
         {tabs.map((tab) => (

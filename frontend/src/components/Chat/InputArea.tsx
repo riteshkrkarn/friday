@@ -20,7 +20,7 @@ import {
   resolveChatEngine,
 } from '../../lib/chat-telemetry';
 import { MicButton } from './MicButton';
-import { Kbd, Station } from '../transit';
+import { Station } from '../transit';
 import { useSpeech } from '../../hooks/useSpeech';
 import type {
   ChatMessage,
@@ -226,7 +226,7 @@ export function InputArea() {
     }
     if (!content || streamState.isStreaming) return;
     if (!requestModel) {
-      toast.error('Pick a model first (⌘K)');
+      toast.error('Choose a model first');
       return;
     }
 
@@ -752,7 +752,7 @@ export function InputArea() {
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder={selectedModel ? 'Ask Friday anything…' : 'Pick a model first (⌘K)...'}
+          placeholder={selectedModel ? 'Ask Friday anything…' : 'Choose a model to start…'}
           rows={1}
           aria-label="Message"
           className="block w-full bg-transparent outline-none resize-none text-[15px] leading-[22px] px-4 pt-4 pb-2"
@@ -798,7 +798,7 @@ export function InputArea() {
               type="button"
               onClick={() => void sendMessage()}
               disabled={streamState.isStreaming || !input.trim() || modelLoading || !selectedModel}
-              title={selectedModel ? 'Send message' : 'Pick a model first (⌘K)'}
+              title={selectedModel ? 'Send message (Enter)' : 'Choose a model first'}
               className="tn-btn tn-btn-primary shrink-0"
               aria-label="Send message"
             >
@@ -807,14 +807,6 @@ export function InputArea() {
             </button>
           )}
         </div>
-      </div>
-      <div className="flex items-center justify-between gap-3 mt-2 px-0.5 text-[12px]" style={{ color: 'var(--color-text-tertiary)' }}>
-        <span className="flex items-center gap-1.5 flex-wrap">
-          <Kbd>Enter</Kbd> send <span aria-hidden="true">·</span> <Kbd>Shift+Enter</Kbd> newline
-        </span>
-        <span className="hidden sm:flex items-center gap-1.5">
-          <Kbd>⌘K</Kbd> switch model
-        </span>
       </div>
     </div>
   );
