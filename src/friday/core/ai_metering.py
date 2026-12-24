@@ -485,6 +485,10 @@ class Attempt:
                 success=ok,
                 **self.units,
             )
+            if self.provider == "nvidia" and self.model.startswith("private/nvidia/"):
+                # A caller may only have a deployment ID, e.g. a provider report.
+                event["model"] = self.model.removeprefix("private/")
+                self.extra.setdefault("metadata", {"original_model_id": self.model})
             if self.reported:
                 self.extra["source"] = "provider_report"
             else:
@@ -553,9 +557,16 @@ class Attempt:
             data = chunk
         if _get(chunk, "type") == "message_start":
             data = _get(chunk, "message")
-        self.model = _label(
-            _get(data, "model") or _get(data, "model_version"), self.model
-        )
+        reported = _label(_get(data, "model") or _get(data, "model_version"), None)
+        if reported and self.provider == "nvidia":
+            # NIM can return a private deployment name that also drops parts of
+            # the public SKU. Price the exact model requested on this attempt.
+            if reported != self.model or "metadata" not in self.extra:
+                self.extra["metadata"] = {"original_model_id": reported}
+            if self.model == "unknown":
+                self.model = reported
+        elif reported:
+            self.model = reported
         usage = (
             _get(data, "usage")
             or _get(_get(data, "x_groq"), "usage")

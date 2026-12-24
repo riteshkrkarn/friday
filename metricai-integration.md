@@ -23,11 +23,12 @@ uv run --extra server --extra inference-cloud --extra metricai friday serve
 
 ## How counting works
 
+- NVIDIA calls use the public model ID requested on each attempt for pricing. NVIDIA can return a different deployment name, such as `private/nvidia/nemotron-3.5-super-120b-a12b` for `nvidia/nemotron-3.5-super-vl-120b-a12b`. MetricAI receives that returned ID in `metadata.original_model_id`. Use the public ID and provider `nvidia` for the workspace rate.
 - [Provider adapters](src/friday/core/ai_metering.py) capture model calls, first-token timing, outcomes, and reported usage. Streaming updates replace earlier snapshots. Missing fields remain unknown. No data is inferred from generated text. The [manual SDK](https://metricai.live/docs/guides/manual-tracking) sends usage metadata only. Prompts, responses, tool arguments, URLs and raw provider errors stay out of these events.
 - [Sessions](https://metricai.live/docs/guides/sessions) group model calls in one execution. Agent, tool, step and parent tags identify the caller. The local installation has an opaque identity per database and project key. No session is exported for an execution with zero AI calls.
 - Each provider retry or fallback gets a new event ID. The HTTP hooks on supported provider clients only observe explicitly scoped model calls. Friday's [SQLite outbox](src/friday/telemetry/metricai_export.py) reuses the [same idempotency key](https://metricai.live/docs/platform/idempotency) for every delivery attempt, including after restart. SDK provider instrumentation, buffering and SDK delivery retries are disabled. Avoid a second proxy or automatic tracker for the same clients.
 - The outbox defaults to `metricai.db` under the Friday configuration directory. Set `db_path` under `[metricai]` to change it. A worker retries missing acknowledgements with backoff, drains briefly on shutdown, and resumes when the same key and database are available. Drain the queue before rotating keys. Old events never move to a different credential. The queue holds 10,000 pending events per key and keeps 200 recent delivered events. Storage failures or a full queue can drop events. Check the dashboard counters. Inference continues during a MetricAI outage.
-- Turn the setting off and restart to stop recording and sending. Pending data stays in SQLite. To resume delivery, enable the same configuration again.
+- Set `FRIDAY_METRICAI_ENABLED=false` in the same file and restart to stop export. Friday's local usage recording is independent. Pending data stays in SQLite. To resume delivery, enable the same configuration again.
 
 <details>
 <summary>Implementation checklist by call path</summary>

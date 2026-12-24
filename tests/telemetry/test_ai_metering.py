@@ -18,6 +18,8 @@ from friday.telemetry.metricai_export import Outbox
 
 MESSAGES = [Message(role=Role.USER, content="sensitive user message")]
 NIM = "https://nim.test/v1/chat/completions"
+NIM_PUBLIC = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+NIM_REPORTED = "private/nvidia/nemotron-3.5-super-120b-a12b"
 GROQ = "https://api.groq.com/openai/v1/chat/completions"
 USAGE = {"prompt_tokens": 120, "completion_tokens": 30, "total_tokens": 150}
 ANSWER = {
@@ -323,6 +325,76 @@ def test_agent_sdk_retries_then_one_fallback(
     ]
     assert len({e["idempotency_key"] for e in events.calls}) == expected + 2
     assert len({e["session_id"] for e in events.calls}) == 1
+
+
+def test_nim_price_id_and_original_reach_metricai(tmp_path, monkeypatch, respx_mock):
+    pytest.importorskip("metricai")
+    from friday.telemetry.ai_usage import UsageMonitor
+
+    monkeypatch.setenv("METRICAI_PROXY_URL", "https://metricai.test")
+    provider = respx_mock.post(NIM).respond(200, json={**ANSWER, "model": NIM_REPORTED})
+    ingest = respx_mock.post("https://metricai.test/v1/sdk/events").respond(202)
+    box = Outbox(str(tmp_path / "queue.db"), "fake")
+    monitor = UsageMonitor(tmp_path / "local.db", box)
+    engine = NIMEngine(host="https://nim.test")
+    try:
+        with meter.scope(sink=monitor):
+            result = engine.generate(MESSAGES, model=NIM_PUBLIC)
+        assert result["model"] == NIM_REPORTED
+        assert provider.call_count == 1
+        assert json.loads(provider.calls[0].request.content)["model"] == NIM_PUBLIC
+        assert box.send_one() and box.send_one() and not box.send_one()
+        attempt, close = [json.loads(c.request.content) for c in ingest.calls]
+        assert attempt["provider"] == "nvidia" and attempt["model"] == NIM_PUBLIC
+        assert attempt["metadata"]["original_model_id"] == NIM_REPORTED
+        assert attempt["input_tokens"] == 120 and attempt["output_tokens"] == 30
+        assert close["event_type"] == "session_close"
+        assert close["session_id"] == attempt["session_id"]
+        local = monitor.status()["calls"][0]
+        assert local["model"] == NIM_PUBLIC
+        assert local["extra"]["original_model_id"] == NIM_REPORTED
+    finally:
+        engine.close()
+        monitor.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["stream", "stream_full"])
+async def test_nim_stream_preserves_deployment_across_frames(
+    method, events, respx_mock
+):
+    frames = [
+        {"model": NIM_REPORTED, "choices": [{"delta": {"content": "ok"}}]},
+        {"model": NIM_PUBLIC, "choices": []},
+        {"choices": [], "usage": USAGE},
+    ]
+    body = "".join(f"data: {json.dumps(f)}\n\n" for f in frames) + "data: [DONE]\n\n"
+    respx_mock.post(NIM).respond(200, text=body)
+    engine = NIMEngine(host="https://nim.test")
+    try:
+        async for _ in getattr(engine, method)(MESSAGES, model=NIM_PUBLIC):
+            pass
+    finally:
+        engine.close()
+    (attempt,) = events.calls
+    assert attempt["model"] == NIM_PUBLIC
+    assert attempt["extra"]["metadata"]["original_model_id"] == NIM_REPORTED
+    assert attempt["input_tokens"] == 120 and attempt["output_tokens"] == 30
+
+
+def test_nim_normalization_is_provider_scoped_and_filters_unsafe_ids(events):
+    with meter.Attempt("nvidia", NIM_PUBLIC) as call:
+        call.observe({"model": "private/nvidia/nvapi-secret"})
+    with meter.Attempt("groq", "requested") as call:
+        call.observe({"model": "resolved"})
+    with meter.Attempt("nvidia", NIM_REPORTED):
+        pass
+    safe, other, deployment = events.calls
+    assert safe["model"] == NIM_PUBLIC and "metadata" not in safe["extra"]
+    assert "nvapi-secret" not in json.dumps(events)
+    assert other["model"] == "resolved" and "metadata" not in other["extra"]
+    assert deployment["model"] == NIM_REPORTED.removeprefix("private/")
+    assert deployment["extra"]["metadata"]["original_model_id"] == NIM_REPORTED
 
 
 def test_nim_preserves_real_counts_before_estimation(events, respx_mock):

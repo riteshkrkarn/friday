@@ -95,6 +95,9 @@ class UsageMonitor:
                     )
                     if k in extra
                 }
+                original = extra.get("metadata", {}).get("original_model_id")
+                if original:
+                    data["extra"]["original_model_id"] = original
                 if data["input_tokens"] is None and estimated is not None:
                     data["estimated_input_tokens"] = estimated
                 now = time.time()
