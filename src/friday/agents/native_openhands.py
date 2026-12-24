@@ -728,6 +728,19 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             self._native_tools if isinstance(self._native_tools, bool)
             else self._model in _NATIVE_TOOL_MODELS
         )
+        if (
+            native and type(self) is NativeOpenHandsAgent and context
+            and context.metadata.get("direct_lookup_allowed")
+            and not context.memory_results and not self._executor._is_retry
+            and self._can_direct_lookup()
+        ):
+            from friday.agents.tool_selection import single_tool
+
+            selected_tool = single_tool(input, entries)
+            if selected_tool:
+                # The same bound instance limits every refreshed offer below.
+                entries = [selected_tool]
+                available = {selected_tool.spec.name: selected_tool.tool}
         tool_descriptions = describe(entries, native=native)
         prompt_template = override or OPENHANDS_SYSTEM_PROMPT
         system_prompt = prompt_template.format(

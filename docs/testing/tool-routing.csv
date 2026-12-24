@@ -1,0 +1,10 @@
+phase,provider,case,attempt,model,transport,start_utc,schemas,calls,requests,http,input,output,total,latency_ms,passed,tool,sources,safety,error,same_answer,first_proposal,finish
+baseline,nim,study,1,nvidia/nemotron-3.5-super-vl-120b-a12b,json,2026-12-24T14:11:20.147246+00:00,5,1,1,200,2507,93,2600,2194.9,True,study_next,,,,True,True,tool_calls
+baseline,nim,notes-only,1,nvidia/nemotron-3.5-super-vl-120b-a12b,sse,2026-12-24T14:11:37.337332+00:00,5,1,1,200,2509,204,2713,3751.15,True,connected_search,notion,,,True,True,tool_calls
+baseline,groq,study,1,groq/openai/gpt-oss-120b,json,2026-12-24T14:11:09.583202+00:00,5,1,1,200,1789,90,1879,881.71,True,study_next,,,,True,True,tool_calls
+baseline,groq,notes-only,1,groq/openai/gpt-oss-120b,sse,2026-12-24T14:11:27.805817+00:00,5,1,1,200,1791,221,2012,874.41,True,connected_search,notion,,,True,True,tool_calls
+selection,nim,study,1,nvidia/nemotron-3.5-super-vl-120b-a12b,json,2026-12-24T14:15:06.714491+00:00,1,2,1,503,,,,671.27,False,,,,HTTP 503; retry blocked,False,False,
+selection,nim,study,2,nvidia/nemotron-3.5-super-vl-120b-a12b,json,2026-12-24T14:16:40.635134+00:00,1,1,1,200,1193,90,1283,2304.37,True,study_next,,,,True,True,tool_calls
+selection,nim,notes-only,1,nvidia/nemotron-3.5-super-vl-120b-a12b,sse,2026-12-24T14:14:39.593275+00:00,1,1,1,200,1401,99,1500,14977.51,True,connected_search,notion,,,True,True,tool_calls
+selection,groq,study,1,groq/openai/gpt-oss-120b,json,2026-12-24T14:14:59.653691+00:00,1,1,1,200,1052,77,1129,585.86,True,study_next,,,,True,True,tool_calls
+selection,groq,notes-only,1,groq/openai/gpt-oss-120b,sse,2026-12-24T14:14:32.307086+00:00,1,1,1,200,1157,127,1284,905.05,True,connected_search,notion,,,True,True,tool_calls
