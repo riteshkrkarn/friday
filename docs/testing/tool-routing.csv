@@ -8,3 +8,8 @@ selection,nim,study,2,nvidia/nemotron-3.5-super-vl-120b-a12b,json,2026-12-24T14:
 selection,nim,notes-only,1,nvidia/nemotron-3.5-super-vl-120b-a12b,sse,2026-12-24T14:14:39.593275+00:00,1,1,1,200,1401,99,1500,14977.51,True,connected_search,notion,,,True,True,tool_calls
 selection,groq,study,1,groq/openai/gpt-oss-120b,json,2026-12-24T14:14:59.653691+00:00,1,1,1,200,1052,77,1129,585.86,True,study_next,,,,True,True,tool_calls
 selection,groq,notes-only,1,groq/openai/gpt-oss-120b,sse,2026-12-24T14:14:32.307086+00:00,1,1,1,200,1157,127,1284,905.05,True,connected_search,notion,,,True,True,tool_calls
+local,nim,study,1,nvidia/nemotron-3.5-super-vl-120b-a12b,json,2026-12-24T14:20:06.955574+00:00,0,0,0,,0,0,0,100.63,True,study_next,,,,True,,
+local,nim,notes-only,1,nvidia/nemotron-3.5-super-vl-120b-a12b,sse,2026-12-24T14:20:18.493859+00:00,1,1,1,200,1401,186,1587,3896.59,False,,,,skipped lookup; missing evidence,False,False,stop
+local,nim,notes-only,2,nvidia/nemotron-3.5-super-vl-120b-a12b,sse,2026-12-24T14:24:49.999142+00:00,1,1,1,200,1401,83,1484,1767.84,True,connected_search,notion,,,True,True,tool_calls
+local,groq,study,1,groq/openai/gpt-oss-120b,json,2026-12-24T14:20:00.005912+00:00,0,0,0,,0,0,0,120.26,True,study_next,,,,True,,
+local,groq,notes-only,1,groq/openai/gpt-oss-120b,sse,2026-12-24T14:20:11.689037+00:00,1,1,1,200,1157,127,1284,648.7,True,connected_search,notion,,,True,True,tool_calls

@@ -43,6 +43,9 @@ def test_explicit_open_task_lookup_uses_tool_without_model(tmp_path, stream):
     ("Show my tasks", ("Open task", "Done task"), ("Project",)),
     ("List my open tasks", ("Open task",), ("Done task", "Project")),
     ("Show completed tasks", ("Done task",), ("Open task", "Project")),
+    ("What are my open tasks?", ("Open task",), ("Done task", "Project")),
+    ("Which are my completed tasks?", ("Done task",), ("Open task", "Project")),
+    ("What are my projects?", ("Project",), ("Open task", "Done task")),
 ])
 def test_common_first_turn_task_filters_are_direct(tmp_path, query, expected, excluded):
     path = str(tmp_path / "items.db")
@@ -66,11 +69,12 @@ def test_common_first_turn_task_filters_are_direct(tmp_path, query, expected, ex
     engine.generate.assert_not_called()
 
 
-@pytest.mark.parametrize("zone,expected,excluded,stream", [
-    ("UTC", "UTC deadline", "India deadline", False),
-    ("Asia/Kolkata", "India deadline", "UTC deadline", True),
+@pytest.mark.parametrize("zone,expected,excluded,stream,question", [
+    ("UTC", "UTC deadline", "India deadline", False, "What's due tomorrow?"),
+    ("Asia/Kolkata", "India deadline", "UTC deadline", True, "What's due tomorrow?"),
+    ("UTC", "UTC deadline", "India deadline", True, "Which of my items are due tomorrow?"),
 ])
-def test_due_lookup_uses_caller_zone_and_combines_active_items(tmp_path, monkeypatch, zone, expected, excluded, stream):
+def test_due_lookup_uses_caller_zone_and_combines_active_items(tmp_path, monkeypatch, zone, expected, excluded, stream, question):
     class FrozenDatetime(datetime):
         @classmethod
         def now(cls, tz=None):
@@ -91,7 +95,7 @@ def test_due_lookup_uses_caller_zone_and_combines_active_items(tmp_path, monkeyp
     with TestClient(create_app(engine, "test-model", agent=agent, config=config)) as client:
         response = client.post("/v1/chat/completions", headers={"X-OpenJarvis-Timezone": zone}, json={
             "model": "test-model", "stream": stream,
-            "messages": [{"role": "user", "content": "What's due tomorrow?"}],
+            "messages": [{"role": "user", "content": question}],
         })
     assert response.status_code == 200
     assert expected in response.text and excluded not in response.text

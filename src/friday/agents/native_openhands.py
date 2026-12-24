@@ -728,16 +728,30 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             self._native_tools if isinstance(self._native_tools, bool)
             else self._model in _NATIVE_TOOL_MODELS
         )
+        selected_tool = None
         if (
-            native and type(self) is NativeOpenHandsAgent and context
+            not override and type(self) is NativeOpenHandsAgent and context
             and context.metadata.get("direct_lookup_allowed")
             and not context.memory_results and not self._executor._is_retry
             and self._can_direct_lookup()
         ):
-            from friday.agents.tool_selection import single_tool
+            from friday.agents.tool_selection import local_call, single_tool
 
             selected_tool = single_tool(input, entries)
-            if selected_tool:
+            direct = local_call(input, selected_tool) if selected_tool else None
+            if direct:
+                self._executor._session_user_text = input
+                offered = {direct.name: selected_tool}
+                if direct.name == "calculator":
+                    result = self._executor.execute(direct, offered=offered)
+                    content = "I couldn't complete that calculation."
+                    if result.success:
+                        expression = _json.loads(direct.arguments)["expression"]
+                        content = f"`{expression} = {result.content.removesuffix('.0')}`"
+                    self._emit_turn_end(turns=1)
+                    return AgentResult(content=content, tool_results=[result], turns=1)
+                return self._repository_answer(input, [direct], offered, 1, {}, [])
+            if native and selected_tool:
                 # The same bound instance limits every refreshed offer below.
                 entries = [selected_tool]
                 available = {selected_tool.spec.name: selected_tool.tool}
@@ -1281,6 +1295,19 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                         and not any(m.role == Role.USER for m in context.conversation.messages)
                         and self._can_direct_lookup() and not load_system_prompt_override("native_openhands")):
                     fallback = lookup_fallback(input)
+                    if (
+                        not fallback and selected_tool
+                        and selected_tool.spec.name == "connected_search"
+                        and result.get("finish_reason") == "stop"
+                    ):
+                        from friday.agents.tool_selection import explicit_lookup
+
+                        local = explicit_lookup(input)
+                        if local:
+                            return self._connected_answer(
+                                input, [local], offered, turns, total_usage,
+                                all_tool_results, summarize=False,
+                            )
                 if fallback:
                     return self._connected_answer(
                         input, [fallback], offered, turns, total_usage,
@@ -1333,7 +1360,9 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 )
         return None
 
-    def _connected_answer(self, question, calls, offered, turns, usage, prior):
+    def _connected_answer(
+        self, question, calls, offered, turns, usage, prior, *, summarize=True,
+    ):
         from friday.tools.connected_search import (
             ConnectedSearchTool,
             SearchResult,
@@ -1356,7 +1385,9 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                     break
                 records.append(result)
             else:
-                content = answer_search(self, question, records, usage, entry.tool)
+                content = answer_search(
+                    self, question, records, usage, entry.tool, summarize=summarize,
+                )
         self._emit_turn_end(turns=turns)
         return AgentResult(
             content=content, tool_results=prior, turns=turns,

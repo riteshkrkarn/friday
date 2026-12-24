@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import re
 
 from friday.agents.context_sources import POSSIBLE_ACTION
+from friday.core.types import ToolCall
 from friday.skills.approved_sources import LEARN
 from friday.skills.integrations import IntegrationTool
 from friday.tools.calculator import CalculatorTool
@@ -34,9 +36,10 @@ _ARITHMETIC = re.compile(
     re.I,
 )
 _SOURCE_REQUEST = re.compile(
-    r"(?:please )?(?:use|read|check|search|look in) (?:only )?(?:my |our )?"
-    r"(?P<source>[\w-]+)(?: only)? (?:for|about) [\w'-]+(?: [\w'-]+){0,10}"
-    r"(?:,? leave (?:my |our )?[\w-]+ (?:alone|out|untouched))?",
+    r"(?:please )?(?:use|read|check|search|look in) (?:only )?(?P<owner>my |our )?"
+    r"(?P<source>[\w-]+)(?: only)? (?:for|about) (?:the )?"
+    r"(?P<topic>[\w'-]+(?: [\w'-]+){0,10}?)"
+    r"(?:,? leave (?:my |our )?(?P<exclude>[\w-]+) (?:alone|out|untouched))?",
     re.I,
 )
 _MIXED = re.compile(
@@ -61,6 +64,35 @@ def _source(text: str) -> str | None:
     return None
 
 
+def explicit_lookup(question: str) -> ToolCall | None:
+    """Recover a skipped, explicitly scoped read using only the user's topic."""
+    text = question.strip().rstrip("?.!")
+    match = _SOURCE_REQUEST.fullmatch(text)
+    if not match or not match["owner"] or len(text) > 250:
+        return None
+    source = _source(text)
+    if not source:
+        return None
+    if match["exclude"] and not any(
+        name != source and pattern.fullmatch(match["exclude"])
+        for name, pattern in SOURCE_PATTERNS.items()
+    ):
+        return None
+    topic = match["topic"]
+    if re.search(
+        r"\b(?:this|that|these|those|it|anything|everything|all|only|leave|"
+        r"since|until|before|after|today|yesterday|last|recent|latest)\b",
+        topic,
+        re.I,
+    ) or not re.search(r"\w{3}", topic):
+        return None
+    return ToolCall(
+        "verify_scoped_read",
+        "connected_search",
+        json.dumps({"source": source, "query": topic}),
+    )
+
+
 def single_tool(question: str, entries: list[Capability]) -> Capability | None:
     """Narrow a live offer only for a recognized request and trusted binding."""
     text = question.strip().rstrip("?!.")
@@ -80,4 +112,38 @@ def single_tool(question: str, entries: list[Capability]) -> Capability | None:
             scope = _source(text)
             if scope and scope in entry.spec.parameters["properties"]["source"]["enum"]:
                 return entry
+    return None
+
+
+def local_call(question: str, entry: Capability) -> ToolCall | None:
+    """Build a read only if the existing tool can answer the whole request."""
+    text = question.strip().rstrip("?.")
+    if entry.spec.name == LEARN and type(entry.tool) is IntegrationTool:
+        match = _STUDY.fullmatch(text)
+        sessions = entry.tool.sessions
+        if not match or not sessions:
+            return None
+        # The integration prioritizes the oldest pending item. For a specific
+        # exercise or question it must be the only pending item of either kind.
+        pending = [s.pending for s in sessions if s.pending != "none"]
+        if match["pending"] and pending != [match["pending"].lower()]:
+            return None
+        return ToolCall("local_study", LEARN, "{}")
+
+    if entry.spec.name == "calculator" and type(entry.tool) is CalculatorTool:
+        match = _ARITHMETIC.fullmatch(text)
+        if not match:
+            return None
+        expression = match["expression"]
+        # Both calculator backends use floats. Keep all intermediate integers
+        # exactly representable and leave fractions and date-like inputs alone.
+        if (
+            "/" in expression
+            or sum(c.isdigit() for c in expression) > 14
+            or re.fullmatch(r"\d{1,4}-\d{1,2}-\d{1,4}", expression)
+        ):
+            return None
+        return ToolCall(
+            "local_math", "calculator", json.dumps({"expression": expression})
+        )
     return None

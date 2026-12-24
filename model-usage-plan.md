@@ -50,3 +50,7 @@ The [study tool](src/friday/skills/integrations.py) now describes the empty call
 All 70 offline release cases passed in each Chat mode. One additional live request returned `study_next({})` directly. Friday ran it once and returned the exact reference answer for the unfinished Fourier series exercise. Compared with the previous optimized NIM run, input fell from 2,520 to 2,507 tokens and output from 85 to 71. The observed total fell from 2,605 to 2,578. The previous raw arguments were discarded, so the original malformed value remains unknown.
 
 This follow-up is separate from the eight-request comparison. Local evidence is in `results/nim-study-fix/`. Phase 7 remains open for long conversations and a larger sample of quality and latency.
+
+## Tool selection and local execution
+
+The [phase comparison](docs/testing/tool-routing.md) and [per-attempt measurements](docs/testing/tool-routing.csv) start from the post-fix checkpoint `de878824`. Phase 1 narrows unambiguous standalone requests to one authorized tool. Phase 2 handles eligible reads and integer arithmetic locally. Both stages retain normal model assistance when the user's instructions require interpretation.

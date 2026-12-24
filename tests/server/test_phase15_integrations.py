@@ -140,6 +140,42 @@ def test_plugin_and_study_are_explicit_local_reads(setup, stream):
 
 
 @pytest.mark.parametrize("stream", [False, True])
+def test_unambiguous_study_lookup_never_calls_a_model(setup, stream):
+    client, engine = setup()
+    with client as c:
+        access(c, LEARN, sessions=[STUDY]).raise_for_status()
+        question = (
+            "Which practice exercise did I leave unfinished in my study sessions?"
+        )
+        answer = ask(c, question, stream, request_id="local-study")
+        assert "Fourier series" in answer.text
+        assert "Retry the unfinished exercise" in answer.text
+        if not stream:
+            assert answer.json()["usage"]["total_tokens"] == 0
+        engine.generate.assert_not_called()
+        access(c, LEARN, False).raise_for_status()
+        engine.generate.return_value = {"content": "No study access."}
+        answer = ask(c, question, stream, request_id="revoked-study")
+        assert "Fourier series" not in answer.text
+        engine.generate.assert_called_once()
+
+
+@pytest.mark.parametrize("pending", ["question", "exercise"])
+def test_specific_study_lookup_with_competing_records_stays_model_assisted(
+    setup, pending
+):
+    client, engine = setup()
+    with client as c:
+        other = dict(STUDY, title="Geometry", pending=pending)
+        access(c, LEARN, sessions=[STUDY, other]).raise_for_status()
+        engine.generate.return_value = {"content": "Which session?"}
+        reply = ask(c, "Which exercise is unfinished in my practice sessions?")
+        assert "Which session?" in reply.text
+        engine.generate.assert_called_once()
+        assert "Fourier series" not in str(engine.generate.call_args)
+
+
+@pytest.mark.parametrize("stream", [False, True])
 def test_nim_study_read_keeps_the_selection_local(setup, respx_mock, stream):
     client, engine = setup()
     nim = NIMEngine(host="https://nim.test")
@@ -162,7 +198,15 @@ def test_nim_study_read_keeps_the_selection_local(setup, respx_mock, stream):
                     "message": {"tool_calls": [call]},
                 }
                 route.respond(json={"choices": [choice]})
-                response = ask(c, question, stream, request_id=f"study-{i}")
+                # Exercise NIM's adapter on a follow-up. A standalone study
+                # lookup now uses the selected sessions without a model call.
+                response = ask(
+                    c,
+                    question,
+                    stream,
+                    request_id=f"study-{i}",
+                    history=[{"role": "user", "content": "Use my study sessions."}],
+                )
                 assert route.call_count == i + 1
                 body = route.calls[-1].request.content
                 assert b"Fourier series" not in body

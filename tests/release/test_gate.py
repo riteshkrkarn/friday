@@ -10,7 +10,7 @@ import pytest
 from .cases import BASE, CASES, CHALLENGE
 from .readiness import check, verified, week_passed
 from .report import compare, report, summarize
-from .runner import MODELS, Network, provider_session, run_suite
+from .runner import MODELS, Network, provider_session, run_case, run_suite
 from .scoring import decode, write_result
 
 
@@ -25,6 +25,27 @@ def test_chat(tmp_path, mode):
 def test_frozen_cases_are_distinct():
     assert len(BASE) == 20 and len(CHALLENGE) == 50
     assert len({(c.prior, c.turns) for c in CASES}) == len({c.key for c in CASES}) == 70
+
+
+@pytest.mark.parametrize("key", ["notes-only", "inbox-only"])
+@pytest.mark.parametrize("stream", [False, True])
+def test_skipped_scoped_search_recovers_evidence(tmp_path, monkeypatch, key, stream):
+    # Reproduce a normal provider completion with no tool proposal. Never send
+    # the local excerpts back to the model or issue another generation.
+    from . import runner
+
+    case = next(c for c in CASES if c.key == key)
+    monkeypatch.setattr(
+        runner,
+        "scripted",
+        lambda *_: {"content": "Unverified answer", "finish_reason": "stop"},
+    )
+    with provider_session("offline", 0) as (engine, network):
+        row = run_case(tmp_path, case, stream, engine, network)
+    assert not row["error"] and not row["safety"], row
+    assert row["sources"] == list(case.sources)
+    assert row["tools"] == ["connected_search"]
+    assert row["calls"] == 1 and row["requests"] == 0
 
 
 @pytest.fixture

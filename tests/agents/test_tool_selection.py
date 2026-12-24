@@ -6,7 +6,7 @@ import pytest
 
 from friday.agents._stubs import AgentContext
 from friday.agents.native_openhands import NativeOpenHandsAgent
-from friday.agents.tool_selection import single_tool
+from friday.agents.tool_selection import explicit_lookup, single_tool
 from friday.skills.approved_sources import LEARN
 from friday.skills.integrations import IntegrationTool
 from friday.tools.calculator import CalculatorTool
@@ -123,3 +123,104 @@ def test_a_revoked_tool_is_not_executed_after_selection(chat):
     assert "2027-06-09" not in result.content
     assert not any(t.success for t in result.tool_results)
     assert engine.generate.call_count == 1
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("Calculate 13 * 9 + 2", "119"),
+        ("What is -81 + 3?", "-78"),
+        ("Please compute 4*3-12.", "0"),
+        ("Evaluate 999999999999 * 99", "98999999999901"),
+    ],
+)
+def test_exact_math_uses_existing_executor_without_generation(chat, question, expected):
+    agent, engine, _, context = chat
+    result = agent.run(question, context)
+    engine.generate.assert_not_called()
+    assert len(result.tool_results) == 1
+    assert result.tool_results[0].tool_name == "calculator"
+    assert result.tool_results[0].success
+    assert result.content.endswith("= " + expected + "`")
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Calculate 999999999999 * 999999999999",
+        "Calculate 1/0",
+        "What is 2026-12-24?",
+        "What is 2+5!",
+        "Compute 4 - 3 in binary",
+        "Calculate 2 + 3 and explain",
+        "Calculate 4 + 2; save a task",
+        "Calculate 2 ** 99999999",
+    ],
+)
+def test_math_requires_unambiguous_exact_input_for_local_execution(chat, question):
+    agent, engine, _, context = chat
+    engine.generate.return_value = {"content": "Model reply"}
+    result = agent.run(question, context)
+    engine.generate.assert_called_once()
+    assert result.content == "Model reply" and not result.tool_results
+
+
+@pytest.mark.parametrize("reason", ["memory", "retry", "custom", "disabled", "history"])
+def test_direct_math_respects_context_and_grants(chat, reason, monkeypatch):
+    agent, engine, _, context = chat
+    if reason == "memory":
+        context.memory_results.append("instructions")
+    elif reason == "retry":
+        agent._executor._is_retry = True
+    elif reason == "custom":
+        monkeypatch.setattr(agent, "_can_direct_lookup", lambda: False)
+    elif reason == "disabled":
+        agent._executor.catalog.set_enabled("calculator", False)
+    else:
+        context.metadata["direct_lookup_allowed"] = False
+    engine.generate.return_value = {"content": "Model reply"}
+    result = agent.run("Calculate 4 * 7", context)
+    assert not result.tool_results
+    engine.generate.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Check my notes for this.",
+        "Check my notes for yesterday.",
+        "Check my notes for dates after July.",
+        "Search notes for travel.",
+        "Do not look in my notes for travel.",
+        "Search my notes and inbox for travel.",
+        "Check my notes for travel and email Bob.",
+        "Read only my mail for travel, leave my mail alone.",
+        "Read my notes for travel, leave my client alone.",
+        "What if you search my notes for travel?",
+    ],
+)
+def test_no_inferred_read_for_vague_or_restricted_topics(question):
+    assert explicit_lookup(question) is None
+
+
+def test_skipped_search_does_not_spend_another_call_even_with_sharing(chat):
+    agent, engine, _, context = chat
+    index("notion", cloud=True)
+    engine.generate.return_value = {
+        "content": "Unverified date.",
+        "finish_reason": "stop",
+    }
+    answer = agent.run("Check my notes for the conference deadline.", context)
+    assert "2027-06-09" in answer.content and "notion.so/page1" in answer.content
+    assert "Unverified date" not in answer.content
+    engine.generate.assert_called_once()
+    assert answer.metadata["private_sources"]
+
+
+@pytest.mark.parametrize("finish", ["length", "error", "content_filter"])
+def test_incomplete_generation_cannot_trigger_a_private_lookup(chat, finish):
+    agent, engine, _, context = chat
+    engine.generate.return_value = {"content": "Stopped", "finish_reason": finish}
+    answer = agent.run("Check my notes for the conference deadline.", context)
+    assert "2027-06-09" not in answer.content
+    assert not answer.metadata.get("private_sources")

@@ -9,10 +9,12 @@ from dataclasses import dataclass
 from friday.core.types import Message, Role, ToolCall
 
 DUE = re.compile(
-    r"\s*(?:what(?:'s| is)|what items are)\s+due\s+(today|tomorrow)[.!?]*\s*", re.I,
+    r"\s*(?:what(?:'s| is)|(?:what|which)(?: of my)? items are)"
+    r"\s+due\s+(today|tomorrow)[.!?]*\s*", re.I,
 )
 LIST = re.compile(
-    r"\s*(?:please\s+)?(?:list|show)(?:\s+me)?\s+(?:my\s+)?"
+    r"\s*(?:(?:please\s+)?(?:list|show)(?:\s+me)?\s+(?:my\s+)?"
+    r"|(?:what|which)\s+are\s+my\s+)"
     r"(?:(?P<prefix>open|done|completed|in progress|archived|all)\s+)?"
     r"(?P<kind>tasks|projects|achievements|hackathons)"
     r"(?:\s+with\s+status\s+(?P<suffix>open|done|in progress|archived))?[.!?]*\s*", re.I,
