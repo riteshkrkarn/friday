@@ -8,6 +8,26 @@ vi.mock('../../lib/api', () => ({ apiFetch: vi.fn() }));
 import { apiFetch } from '../../lib/api';
 import { AIUsage } from './AIUsage';
 
+it('shows sub-millisecond validation and tool timing even for a local Chat', async () => {
+  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+  const container = document.createElement('div');
+  const root = createRoot(container);
+  vi.mocked(apiFetch).mockResolvedValueOnce(Response.json({
+    enabled: true, local: true, exporting: false, calls: [],
+    chat_latency: [{
+      session_id: 'local-run', at: 1, stream: true, interrupted: false, http_status: 200,
+      preprocessing_ms: 4, provider_ms: 0, provider_count: 0, tool_ms: 3, tool_count: 1,
+      validation_ms: 0.004, validation_count: 1, other_ms: 2, total_ms: 9.004,
+    }],
+  }));
+  await act(async () => root.render(<AIUsage />));
+  expect(container.querySelector('summary')?.textContent).toContain('Chat latency');
+  expect(container.querySelector('tbody')?.textContent).toContain('local-run');
+  expect(Array.from(container.querySelectorAll('td')).slice(1).map(cell => cell.textContent))
+    .toEqual(['4', '0 (0)', '3 (1)', '<0.01 (1)', '2', '9']);
+  await act(async () => root.unmount());
+});
+
 it('shows attempts, missing units and delivery status only when enabled', async () => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   const container = document.createElement('div');

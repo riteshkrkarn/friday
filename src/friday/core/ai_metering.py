@@ -15,6 +15,8 @@ from contextvars import ContextVar
 from functools import wraps
 from uuid import uuid4
 
+from friday.core import chat_latency
+
 _log = logging.getLogger(__name__)
 _guard = threading.RLock()
 _monitors = {}
@@ -297,6 +299,16 @@ class RunContext:
         )
         try:
             with scope(sink=self.state.ai_meter):
+                run = _run.get()
+                if (
+                    _foreground.get()
+                    and request_scope.get("method") == "POST"
+                    and run is not None
+                    and getattr(run.sink, "path", None)
+                ):
+                    return await chat_latency.track_chat(
+                        self.app, request_scope, receive, send, run.sink, run.session
+                    )
                 return await self.app(request_scope, receive, send)
         finally:
             _foreground.reset(foreground)
@@ -332,6 +344,7 @@ class Attempt:
         self.stream = stream
         self.characters = characters
         self.reported = reported
+        self._timer = None
         self.sink = run.sink if run else current()
         self.started = time.monotonic()
         self.started_at = time.time()
@@ -360,7 +373,12 @@ class Attempt:
         self.tool = _tool.get()
         self.key = uuid4().hex
 
+    def start_timing(self):
+        if self._timer is None and not self.reported:
+            self._timer = chat_latency.begin("provider")
+
     def __enter__(self):
+        self.start_timing()
         return self
 
     def prepare(self, payload):
@@ -409,6 +427,9 @@ class Attempt:
         self.finish(exc)
 
     def finish(self, exc=None):
+        if self._timer is not None:
+            self._timer.leave("provider")
+            self._timer = None
         if self.sink is None:
             return
         try:
@@ -600,8 +621,9 @@ def post(provider, model, send, /, *args, **kwargs):
     """Raw HTTP inference. Observe the unmodified response before local estimates."""
     if current() is None:
         return send(*args, **kwargs)
-    with Attempt(provider, model) as attempt:
-        attempt.prepare(kwargs.get("json"))
+    attempt = Attempt(provider, model)
+    attempt.prepare(kwargs.get("json"))
+    with attempt:
         response = send(*args, **kwargs)
         attempt.response(response)
         try:
@@ -613,8 +635,9 @@ def post(provider, model, send, /, *args, **kwargs):
 
 @asynccontextmanager
 async def http_stream(provider, model, client, /, *args, **kwargs):
-    with Attempt(provider, model, stream=True) as attempt:
-        attempt.prepare(kwargs.get("json"))
+    attempt = Attempt(provider, model, stream=True)
+    attempt.prepare(kwargs.get("json"))
+    with attempt:
         async with client.stream(*args, **kwargs) as response:
             attempt.response(response)
             yield response, attempt
@@ -675,6 +698,7 @@ def _request(request):
                 active.attempt.run.done()
                 active.attempt.sink = None
                 raise
+    active.attempt.start_timing()
     active.attempt.requests += 1
 
 
@@ -708,6 +732,7 @@ class _SDKCall:
     @contextmanager
     def sending(self):
         token = _active.set(self)
+        self.attempt.start_timing()
         try:
             yield
         except BaseException as exc:

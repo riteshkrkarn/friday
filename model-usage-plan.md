@@ -58,3 +58,7 @@ The [phase comparison](docs/testing/tool-routing.md) and [per-attempt measuremen
 ## Selective conversation history
 
 The [long-chat comparison](docs/testing/long-chat.md) and [per-run measurements](docs/testing/long-chat.csv) start from `7ce6e764`. The selector retained 20 of 44 prior messages on a focused question while leaving the full history available for read-only lookup. Both providers passed all four answer checks before and after. Combined reported input fell 30.00% and total tokens fell 27.59% (5,900 → 4,272). NIM was slower and Groq was faster. Phase 7 remains open for broader quality and latency measurements.
+
+## Chat latency tracking
+
+The [timing breakdown](docs/testing/chat-latency.md) and [measurements](docs/testing/chat-latency.csv) separate preprocessing, provider requests, tool execution, validation and other elapsed time. On the station follow-up, both providers passed all four quality checks. The provider request accounted for 92.14% of NIM server time and 84.11% of Groq server time. The dashboard now shows recent Chat timings alongside AI usage. A larger sample is still needed for p95 comparisons.

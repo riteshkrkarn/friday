@@ -39,6 +39,10 @@ class UsageMonitor:
                     );
                     CREATE INDEX IF NOT EXISTS ai_time ON ai_attempts(at);
                     CREATE INDEX IF NOT EXISTS ai_run ON ai_attempts(run);
+                    CREATE TABLE IF NOT EXISTS chat_latency (
+                        run TEXT PRIMARY KEY, at REAL NOT NULL, body TEXT NOT NULL
+                    );
+                    CREATE INDEX IF NOT EXISTS chat_latency_time ON chat_latency(at);
                 """)
             except Exception:
                 db.close()
@@ -106,6 +110,27 @@ class UsageMonitor:
                 self.lost += 1
                 logger.warning("Local AI usage record unavailable")
 
+    def record_chat_latency(self, session, data):
+        """Chat timing is local, including runs without any model calls."""
+        if not self.path:
+            return
+        with self.lock:
+            if self.closed:
+                return
+            try:
+                now = time.time()
+                with self._database() as db:
+                    db.execute(
+                        "INSERT INTO chat_latency(run,at,body) VALUES(?,?,?)",
+                        (session, now, json.dumps(data)),
+                    )
+                    db.execute(
+                        "DELETE FROM chat_latency WHERE at < ?", (now - 7 * 86400,)
+                    )
+            except Exception:
+                self.lost += 1
+                logger.warning("Local chat latency record unavailable")
+
     def status(self):
         status = dict(
             enabled=bool(self.path or self.exporter),
@@ -129,6 +154,14 @@ class UsageMonitor:
             status["local_dropped"] = self.lost
             try:
                 db = self._database()
+                status["chat_latency"] = [
+                    dict(json.loads(r["body"]), session_id=r["run"], at=r["at"])
+                    for r in db.execute(
+                        "SELECT * FROM chat_latency WHERE at >= ? "
+                        "ORDER BY at DESC, rowid DESC LIMIT 20",
+                        (now - 7 * 86400,),
+                    )
+                ]
                 status["calls"] = [
                     dict(
                         json.loads(r["body"]),
@@ -188,7 +221,8 @@ class UsageMonitor:
         if not self.path:
             return 0
         with self.lock, self._database() as db:
-            return db.execute("DELETE FROM ai_attempts").rowcount
+            chats = db.execute("DELETE FROM chat_latency").rowcount
+            return chats + db.execute("DELETE FROM ai_attempts").rowcount
 
     def close(self):
         with self.lock:

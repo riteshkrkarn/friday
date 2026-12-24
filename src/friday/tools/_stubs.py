@@ -23,6 +23,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Dict, List, Optional
 
 from friday.core import ai_metering as meter
+from friday.core.chat_latency import measure
 from friday.core.events import EventBus, EventType
 from friday.core.types import ToolCall, ToolResult
 
@@ -881,7 +882,7 @@ class ToolExecutor:
                         call_params["_item_request_scope"] = item_request_scope
                         call_params["_item_request_attempt"] = item_request_attempt
             origin = parent or (self.catalog if self.catalog.agent_tools else None)
-            with meter.scope(tool=tool_call.name), chat_scope(origin):
+            with meter.scope(tool=tool_call.name), chat_scope(origin), measure("tool"):
                 tool_result = tool.execute(**call_params)
             # These diagnostics describe the executor, not the tool's claims.
             tool_result.metadata.pop("_executor_timeout", None)

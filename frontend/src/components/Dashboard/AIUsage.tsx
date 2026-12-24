@@ -19,8 +19,26 @@ interface Call {
   modalities?: { characters?: number; audio_seconds?: number; image_count?: number } | null;
 }
 
+interface ChatLatency {
+  session_id: string;
+  at: number;
+  stream: boolean;
+  interrupted: boolean;
+  http_status: number | null;
+  total_ms: number;
+  preprocessing_ms: number;
+  provider_ms: number;
+  tool_ms: number;
+  validation_ms: number;
+  other_ms: number;
+  provider_count: number;
+  tool_count: number;
+  validation_count: number;
+}
+
 interface Status {
   enabled: boolean;
+  chat_latency?: ChatLatency[];
   local?: boolean;
   exporting?: boolean;
   local_error?: boolean;
@@ -49,6 +67,49 @@ function units(call: Call) {
   if (input == null && call.output_tokens == null) return 'Usage unknown';
   const cache = call.extra.cache_read_tokens;
   return `${input ?? '—'} in / ${call.output_tokens ?? '—'} out${cache == null ? '' : ` · ${cache} cached`}`;
+}
+
+function ms(value: number) {
+  return value > 0 && value < 0.01 ? '<0.01' : value.toLocaleString(undefined, { maximumFractionDigits: 2 });
+}
+
+function ChatTimings({ rows }: { rows: ChatLatency[] }) {
+  return (
+    <details className="my-5">
+      <summary className="cursor-pointer font-medium">
+        Chat latency · {ms(rows[0].total_ms)} ms for the latest request
+      </summary>
+      <p className="mt-2 text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+        Times are in milliseconds. Counts in parentheses show calls or checks.
+        Other includes retry waits and formatting. Overlapping work counts once.
+      </p>
+      <div className="mt-3 max-h-80 overflow-auto">
+        <table className="w-full whitespace-nowrap text-left tabular-nums">
+          <caption className="sr-only">Recent Chat timings in milliseconds, newest first</caption>
+          <thead><tr>
+            {['Chat / run', 'Preprocessing', 'Provider', 'Tools', 'Validation', 'Other', 'Total'].map(label => (
+              <th key={label} scope="col" className="pr-5 pb-2 font-medium">{label}</th>
+            ))}
+          </tr></thead>
+          <tbody>{rows.map(row => (
+            <tr key={row.session_id} style={{ borderTop: '1px solid var(--color-border)' }}>
+              <td className="py-3 pr-5">
+                {new Date(row.at * 1000).toLocaleString()} · {row.stream ? 'Stream' : 'JSON'}
+                {row.interrupted ? ' · Interrupted' : row.http_status && row.http_status >= 400 ? ` · HTTP ${row.http_status}` : ''}
+                <code className="block text-xs select-all" style={{ color: 'var(--color-text-secondary)' }}>{row.session_id}</code>
+              </td>
+              <td className="pr-5">{ms(row.preprocessing_ms)}</td>
+              <td className="pr-5">{ms(row.provider_ms)} ({row.provider_count})</td>
+              <td className="pr-5">{ms(row.tool_ms)} ({row.tool_count})</td>
+              <td className="pr-5">{ms(row.validation_ms)} ({row.validation_count})</td>
+              <td className="pr-5">{ms(row.other_ms)}</td>
+              <td className="font-medium">{ms(row.total_ms)}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+    </details>
+  );
 }
 
 export function AIUsage() {
@@ -127,6 +188,7 @@ export function AIUsage() {
               </p>
             </div>
           )}
+          {!!status.chat_latency?.length && <ChatTimings rows={status.chat_latency} />}
           {status.calls.length === 0 ? <p>No AI calls recorded yet.</p> : (
             <div className="overflow-auto max-h-80">
               <table className="w-full whitespace-nowrap text-left tabular-nums">

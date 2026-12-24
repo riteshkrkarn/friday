@@ -22,6 +22,7 @@ from typing import Any
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
+from friday.core.chat_latency import measure
 from friday.core.paths import get_config_dir
 from friday.core.types import Message, Role, ToolCall
 from friday.engine.multi import fallback_router as _fallback_router
@@ -459,6 +460,7 @@ def _report_item_outcome(intent, results) -> str:
     return f"I could not confirm that the item was {verb} as requested. Please check its title or ID."
 
 
+@measure("validation")
 def _verified_agent_content(result, input_text: str = "", *, intent=None, unresolved=0) -> str:
     """Do not relay an unverified success claim after a tool reports failure."""
     from friday.agents.specialists.coordinator import DelegatedResult

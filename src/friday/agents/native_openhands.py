@@ -30,6 +30,7 @@ from friday.agents.prompt_loader import (
     load_system_prompt_override,
 )
 from friday.core import ai_metering as meter
+from friday.core.chat_latency import measure
 from friday.core.events import EventBus
 from friday.core.registry import AgentRegistry
 from friday.core.types import Message, Role, ToolCall, ToolResult
@@ -1335,9 +1336,10 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 content = self._strip_think_tags(content)
                 content = self._strip_tool_call_text(content)
                 if reduced_history and not all_tool_results and context:
-                    content = reconcile_meeting_place(
-                        input, context.conversation.messages, content,
-                    )
+                    with measure("validation"):
+                        content = reconcile_meeting_place(
+                            input, context.conversation.messages, content,
+                        )
             self._emit_turn_end(turns=turns)
             return AgentResult(
                 content=content,

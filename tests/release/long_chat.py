@@ -185,6 +185,7 @@ def run(home, provider, stream=False, case="lantern", *, replay=None):
         config.agent.context_from_memory = False
         config.skills.skills_dir = str(home / "skills")
         config.traces.db_path = str(home / "traces.db")
+        config.telemetry.db_path = str(home / "telemetry.db")
         agent = r.NativeOpenHandsAgent(engine, model, tools=[r.CalculatorTool()])
         app = r.create_app(engine, model, agent=agent, config=config)
         with r.TestClient(app) as client:
@@ -203,6 +204,12 @@ def run(home, provider, stream=False, case="lantern", *, replay=None):
                 },
             )
             stats["ms"] = round((perf_counter() - start) * 1000, 2)
+            monitor = app.state.ai_meter
+            timings = monitor.status().get("chat_latency") if monitor else None
+            if timings:
+                stats["latency"] = {
+                    k: v for k, v in timings[0].items() if k not in ("session_id", "at")
+                }
             stats["requests"] = network.sent
             stats["statuses"] = network.statuses
             stats["blocked"] = network.exhausted or bool(network.violations)
