@@ -1,5 +1,7 @@
 # Selective history in long chats
 
+The [follow-up with interleaved topics](history-switches.md) tests corrections, pronouns and topic resets. The [indirect correction comparison](indirect-corrections.md) covers the missed change of meeting place.
+
 ## Scope
 
 For focused questions in long conversations, Friday [selects complete exchanges](../../src/friday/agents/history_selection.py) locally. It keeps the first exchange, the last two, the working objective, recognized constraints and corrections, matches in both speakers’ text and the exchanges next to those matches. The current request stays intact. History stays in its original role and order.

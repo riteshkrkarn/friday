@@ -67,6 +67,43 @@ def test_the_question_changes_which_middle_exchanges_survive(query, evidence):
 
 
 @pytest.mark.parametrize(
+    ("update", "follow_up"),
+    [
+        ("Rina is unavailable. Leon will lead.", None),
+        ("Rina and Jules picked the courtyard.", None),
+        ("Back to Jules for a moment.", "She settled on the courtyard."),
+        ("The auditorium lost power. The courtyard it is.", None),
+    ],
+)
+def test_indirect_changes_follow_details_in_a_matched_answer(update, follow_up):
+    messages, positions = prompt("Who is running the robotics seminar and where?")
+    messages[5].content = "How is the robotics seminar coming along?"
+    messages[6].content = "Rina and Jules offered to lead in the auditorium."
+    messages[21].content = update
+    if follow_up:
+        messages[23].content = follow_up
+    selected = select_history(messages, positions)
+    assert len(selected) < len(messages)
+    assert messages[21] in selected and messages[22] in selected
+    if follow_up:
+        assert messages[23] in selected and messages[24] in selected
+    assert update not in selected[0].text
+
+
+def test_updates_do_not_expand_backwards_or_recruit_unrelated_topics():
+    messages, positions = prompt("Where is the robotics seminar?")
+    messages[9].content = "The auditorium is closed for repairs."
+    messages[17].content = "The robotics seminar will be in the auditorium."
+    messages[27].content = "The auditorium is unavailable. We settled on the courtyard."
+    messages[33].content = "The courtyard is closed for the choir rehearsal."
+    messages[37].content = "Does the auditorium have a lift?"
+    selected = select_history(messages, positions)
+    assert messages[27] in selected
+    for i in (9, 33, 37):
+        assert messages[i] not in selected
+
+
+@pytest.mark.parametrize(
     "query",
     [
         "Summarize the whole conversation about Lantern.",

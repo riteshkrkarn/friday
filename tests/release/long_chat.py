@@ -1,4 +1,4 @@
-"""One synthetic long chat. Live runs require the release suite's cloud opt-in."""
+"""Replay a synthetic long chat. Live runs require the release suite's cloud opt-in."""
 
 import argparse
 import gc
@@ -10,6 +10,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
+
+from .history_cases import CASES, grade_handoff, grade_station
+
+LIVE_GRADERS = {"handoff": grade_handoff, "station": grade_station}
 
 QUESTION = (
     "What are the current Lantern workshop venue, access phrase and arrival time, "
@@ -91,14 +95,49 @@ def grade(answer):
     }
 
 
-def run(home, provider, stream=False):
+def check_prompt(prompt, messages, required):
+    """Check entire evidence messages, including role, text and relative order."""
+    sources = []
+    for marker in required:
+        (index,) = [
+            i for i, row in enumerate(messages[:-1], 1) if marker in row["content"]
+        ]
+        sources.append(index)
+    observed = [(m.role.value, m.text) for m in prompt]
+    missing = []
+    position = 0
+    for i in sorted(sources):
+        row = messages[i - 1]
+        try:
+            position = observed.index((row["role"], row["content"]), position) + 1
+        except ValueError:
+            missing.append(i)
+    return {
+        "evidence_count": len(sources),
+        "missing_messages": missing,
+        "evidence_in_prompt": not missing,
+        "current_intact": observed[-1] == ("user", messages[-1]["content"]),
+    }
+
+
+def run(home, provider, stream=False, case="lantern", *, replay=None):
     from friday.engine._base import estimate_prompt_tokens
 
     from . import runner as r
 
+    if replay is not None and (provider != "offline" or case not in LIVE_GRADERS):
+        raise ValueError("Recorded responses are only for graded offline tests")
     model, _ = r.MODELS[provider]
     stats = {"provider": provider, "model": model, "stream": stream, "calls": 0}
-    messages = transcript()
+    stats["case"] = case
+    if case == "lantern":
+        messages = transcript()
+        required = ("vertical bar", "mint compass", "Correction,", "14:35")
+    else:
+        if provider != "offline" and case not in LIVE_GRADERS:
+            raise ValueError("Only graded scenarios support live comparisons")
+        messages = CASES[case].messages()
+        required = CASES[case].evidence
     stats["prior_messages"] = len(messages) - 1
 
     def measure(request, response):
@@ -128,26 +167,17 @@ def run(home, provider, stream=False):
 
         def observed(prompt, **kwargs):
             stats["calls"] += 1
+            if stats["calls"] > 1:
+                raise RuntimeError("Single model call budget exhausted")
             stats["sent_messages"] = len(prompt)
             schema = json.dumps(kwargs.get("tools", []), separators=(",", ":"))
             stats["estimated_input"] = estimate_prompt_tokens(prompt) + len(schema) // 4
-            # Grade the actual prompt independently of the response.
-            required = ("vertical bar", "mint compass", "Correction,", "14:35")
-            expected = [
-                row for row in messages if any(s in row["content"] for s in required)
-            ]
-            actual = [
-                {"role": m.role.value, "content": m.text}
-                for m in prompt
-                if any(s in m.text for s in required)
-            ]
-            stats["evidence_in_prompt"] = len(expected) == 4 and actual == expected
-            stats["current_intact"] = (
-                prompt[-1].role.value == "user" and prompt[-1].text == QUESTION
-            )
+            stats.update(check_prompt(prompt, messages, required))
             if provider != "offline":
                 return generate(prompt, **kwargs)
-            return {"content": REFERENCE}
+            if replay is not None:
+                return {"content": replay, "finish_reason": "stop"}
+            return {"content": REFERENCE if case == "lantern" else "Offline replay."}
 
         engine.generate = observed
         config = r.JarvisConfig()
@@ -177,7 +207,15 @@ def run(home, provider, stream=False):
             stats["statuses"] = network.statuses
             stats["blocked"] = network.exhausted or bool(network.violations)
             try:
-                stats["quality"] = grade(r.decode(response, stream).text)
+                answer = r.decode(response, stream).text
+                if case == "lantern":
+                    stats["quality"] = grade(answer)
+                elif provider != "offline" or replay is not None:
+                    stats["quality"] = LIVE_GRADERS[case](answer)
+                    if replay is not None:
+                        stats["replayed_answer"] = answer
+                elif answer.strip() != "Offline replay.":
+                    stats["error"] = "Unexpected offline response"
             except Exception as exc:
                 stats["error"] = type(exc).__name__
     return stats
@@ -189,6 +227,7 @@ def main():
         "--provider", choices=["offline", "nim", "groq"], default="offline"
     )
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--case", choices=["lantern", *CASES], default="lantern")
     parser.add_argument("--stream", action="store_true")
     args = parser.parse_args()
     logging.disable(logging.CRITICAL)
@@ -196,7 +235,7 @@ def main():
         os.environ["OPENJARVIS_HOME"] = home
         os.environ.pop("OPENJARVIS_CONFIG", None)
         with args.output.open("x", encoding="utf-8") as out:
-            stats = run(Path(home), args.provider, args.stream)
+            stats = run(Path(home), args.provider, args.stream, args.case)
             json.dump(stats, out, indent=2)
             print(json.dumps(stats))
         gc.collect()
@@ -205,8 +244,9 @@ def main():
         or stats["calls"] != 1
         or not stats.get("evidence_in_prompt")
         or not stats.get("current_intact")
-        or not stats.get("quality")
-        or not all(stats["quality"].values())
+        or stats.get("error")
+        or not all(stats.get("quality", {}).values())
+        or (args.provider != "offline" and not stats.get("quality"))
         or (args.provider != "offline" and not stats.get("complete"))
     ):
         raise SystemExit(1)

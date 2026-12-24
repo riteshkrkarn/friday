@@ -18,7 +18,11 @@ from datetime import datetime, timedelta
 from typing import Any, List, Optional
 
 from friday.agents.context_sources import POSSIBLE_ACTION
-from friday.agents.history_selection import IMPORTANT_USER_CONTEXT, select_history
+from friday.agents.history_selection import (
+    IMPORTANT_USER_CONTEXT,
+    reconcile_meeting_place,
+    select_history,
+)
 from friday.agents._stubs import AgentContext, AgentResult, ToolUsingAgent
 from friday.agents.working_context import WorkingContext, retained_answer_details
 from friday.agents.prompt_loader import (
@@ -874,6 +878,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 messages.insert(-1, Message(role=Role.USER, content=ex["input"]))
                 messages.insert(-1, Message(role=Role.ASSISTANT, content=ex["output"]))
 
+        reduced_history = False
         if (
             self._history_positions and not override and not self._executor._is_retry
             and type(available.get("conversation_history")) is _ConversationHistoryTool
@@ -881,6 +886,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         ):
             history_view = select_history(messages, self._history_positions)
             if history_view is not messages:
+                reduced_history = True
                 self._executor._session_read_only = True
                 messages = history_view
 
@@ -1328,6 +1334,10 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             if not json_data:
                 content = self._strip_think_tags(content)
                 content = self._strip_tool_call_text(content)
+                if reduced_history and not all_tool_results and context:
+                    content = reconcile_meeting_place(
+                        input, context.conversation.messages, content,
+                    )
             self._emit_turn_end(turns=turns)
             return AgentResult(
                 content=content,
