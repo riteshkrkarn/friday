@@ -1,0 +1,9 @@
+phase,provider,model,transport,start_utc,prior_messages,sent_messages,wire_messages,temperature,max_tokens,calls,requests,http,estimated_input,input,output,total,latency_ms,evidence_in_prompt,current_intact,complete,corrected_venue,earlier_phrase,recent_time,format_and_order,blocked,error
+before,offline,mock,json,2026-12-24T15:04:00.004916+00:00,44,46,,,,1,0,,3367,,,,176.69,True,True,,,,,,False,
+before,offline,mock,sse,2026-12-24T15:04:10.573143+00:00,44,46,,,,1,0,,3367,,,,186.84,True,True,,,,,,False,
+after,offline,mock,json,2026-12-24T15:04:17.813935+00:00,44,22,,,,1,0,,2235,,,,79.16,True,True,,,,,,False,
+after,offline,mock,sse,2026-12-24T15:04:22.333257+00:00,44,22,,,,1,0,,2235,,,,46.69,True,True,,,,,,False,
+before,groq,groq/openai/gpt-oss-120b,json,2026-12-24T15:05:26.529753+00:00,44,46,46,0.0,512,1,1,200,3367,2605,164,2769,987.59,True,True,True,True,True,True,True,False,
+before,nim,nvidia/nemotron-3.5-super-vl-120b-a12b,json,2026-12-24T15:05:44.750891+00:00,44,46,46,0.0,512,1,1,200,3367,2985,146,3131,3201.56,True,True,True,True,True,True,True,False,
+after,nim,nvidia/nemotron-3.5-super-vl-120b-a12b,json,2026-12-24T15:06:05.594837+00:00,44,22,22,0.0,512,1,1,200,2235,2125,146,2271,3309.07,True,True,True,True,True,True,True,False,
+after,groq,groq/openai/gpt-oss-120b,json,2026-12-24T15:06:42.989977+00:00,44,22,22,0.0,512,1,1,200,2235,1788,213,2001,880.13,True,True,True,True,True,True,True,False,

@@ -148,6 +148,7 @@ class Network:
         self.lock = Lock()
         self.violations = set()
         self.exhausted = False
+        self.observe = None
 
     def restrict(self, patch):
         send = httpx.Client._send_single_request
@@ -173,6 +174,8 @@ class Network:
                 self.sent += 1
             response = send(client, request)
             self.statuses.append(response.status_code)
+            if self.observe:
+                self.observe(request, response)
             return response
 
         async def deny(*args, **kwargs):

@@ -18,6 +18,7 @@ from datetime import datetime, timedelta
 from typing import Any, List, Optional
 
 from friday.agents.context_sources import POSSIBLE_ACTION
+from friday.agents.history_selection import IMPORTANT_USER_CONTEXT, select_history
 from friday.agents._stubs import AgentContext, AgentResult, ToolUsingAgent
 from friday.agents.working_context import WorkingContext, retained_answer_details
 from friday.agents.prompt_loader import (
@@ -80,11 +81,6 @@ _NATIVE_TOOL_MODELS = frozenset({
 
 _INFORMATION_REQUEST = re.compile(
     r"^\s*(?:please\s+)?(?:what|who|where|when|why|how|summari[sz]e|describe|explain|compare|list|show)\b",
-    re.IGNORECASE,
-)
-_IMPORTANT_USER_CONTEXT = re.compile(
-    r"\b(?:never|always|must|should|not|no|don't|avoid|except|unless|only|important|remember|"
-    r"prefer|please|deadline|due|timezone|actually|instead|correction)\b|[\d\"']",
     re.IGNORECASE,
 )
 
@@ -353,13 +349,19 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             protected_indexes = set(user_indexes[-3:])
             state = WorkingContext.from_turns(messages[:-1])
             protected_turns = {*state.constraints, state.objective}
+            # State numbers refer to the visible exchanges. Lookup references
+            # continue to use the original conversation, including omitted pairs.
+            visible = (i for i, m in enumerate(messages) if m.role in (Role.USER, Role.ASSISTANT))
+            protected_indexes.update(
+                i for n, i in enumerate(visible, 1) if n in protected_turns
+            )
             if user_indexes:
                 protected_indexes.add(user_indexes[0])
             for index in user_indexes:
                 message = messages[index]
                 position = message.metadata.get("_history_index") or self._history_positions.get(id(message))
-                if (index in protected_indexes or not position or position in protected_turns
-                        or _IMPORTANT_USER_CONTEXT.search(message.text)):
+                if (index in protected_indexes or not position
+                        or IMPORTANT_USER_CONTEXT.search(message.text)):
                     continue
                 excess_chars = max(0, estimate_prompt_tokens(messages) - max_prompt_tokens) * 4
                 if not excess_chars:
@@ -871,6 +873,16 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             if ex.get("input") and ex.get("output"):
                 messages.insert(-1, Message(role=Role.USER, content=ex["input"]))
                 messages.insert(-1, Message(role=Role.ASSISTANT, content=ex["output"]))
+
+        if (
+            self._history_positions and not override and not self._executor._is_retry
+            and type(available.get("conversation_history")) is _ConversationHistoryTool
+            and self._can_direct_lookup()
+        ):
+            history_view = select_history(messages, self._history_positions)
+            if history_view is not messages:
+                self._executor._session_read_only = True
+                messages = history_view
 
         # The final user request can contain constraints at its end. Never
         # silently remove them to fit an approximate token budget.
