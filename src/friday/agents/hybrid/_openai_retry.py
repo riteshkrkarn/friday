@@ -66,6 +66,7 @@ from typing import Any, Callable, Optional, Tuple
 from urllib.parse import urlparse
 
 from friday.core import ai_metering as meter
+from friday.engine.recovery import in_recovery_scope
 
 # ---------------------------------------------------------------------------
 # Tunables (read once at module load, can be overridden via env)
@@ -224,10 +225,11 @@ def _wrap_create(orig: Callable[..., Any]) -> Callable[..., Any]:
     def wrapped(self: Any, *args: Any, **kwargs: Any) -> Any:
         client = getattr(self, "_client", None)
         local = client is not None and _is_local_endpoint(client)
-        # The patch also reaches Friday's interactive CloudEngine clients.
-        # They explicitly disable SDK retries so the agent can honor its own
-        # short deadline and Retry-After policy without a second retry loop.
-        if not local and getattr(client, "max_retries", None) == 0:
+        # A routed client may allow SDK retries. Never multiply them by the
+        # batch retry loop before handing control back to Friday's router.
+        if not local and (
+            getattr(client, "max_retries", None) == 0 or in_recovery_scope()
+        ):
             return meter.hybrid_create("openai", orig, self, *args, **kwargs)
         # Local vLLM calls bypass the per-org throttle (no rate limit) and
         # the long retry loop (vLLM is mostly either up or down — a 60s

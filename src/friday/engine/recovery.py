@@ -50,6 +50,11 @@ def recovery():
     return _recovery.get() or Recovery()
 
 
+def in_recovery_scope() -> bool:
+    """A router or interactive agent already owns the recovery decision."""
+    return _recovery.get() is not None
+
+
 def response_for(exc):
     response = getattr(exc, "response", None)
     if response is None and isinstance(exc, EngineConnectionError):

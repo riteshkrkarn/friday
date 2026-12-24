@@ -479,6 +479,8 @@ class Attempt:
                 )
             if status is not None:
                 self.extra["provider_status"] = status
+            if self.kind in ("initial", "retry", "fallback", "report"):
+                self.extra["attempt_kind"] = self.kind
             if self.step:
                 self.extra["step_id"], self.extra["parent_step_id"] = self.step
             event["extra"] = self.extra
@@ -670,6 +672,10 @@ def _request(request):
     active = _active.get()
     if active is None or request.method != "POST":
         return
+    # An SDK can catch a quota denial as a connection error and try again.
+    # Never let it send an unreserved request after the local guard fired.
+    if active.denied is not None:
+        raise active.denied
     if active.attempt.requests:
         # A subsequent SDK send proves the previous attempt was retried.
         old = active.attempt
@@ -694,7 +700,8 @@ def _request(request):
                     old.request_tokens,
                     background=not _foreground.get(),
                 )
-            except BaseException:
+            except BaseException as exc:
+                active.denied = exc
                 active.attempt.run.done()
                 active.attempt.sink = None
                 raise
@@ -712,6 +719,7 @@ class _SDKCall:
     """Observe per-client retries without modifying the provider's retry policy."""
 
     def __init__(self, provider, model, function, streaming):
+        self.denied = None
         self.attempt = Attempt(provider, model, stream=streaming)
         resource = getattr(function, "__self__", None)
         client = getattr(getattr(resource, "_client", None), "_client", None)
@@ -737,6 +745,8 @@ class _SDKCall:
             yield
         except BaseException as exc:
             self.attempt.finish(exc)
+            if self.denied is not None and exc is not self.denied:
+                raise self.denied from exc
             raise
         finally:
             _active.reset(token)

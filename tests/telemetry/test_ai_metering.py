@@ -246,6 +246,59 @@ def test_sdk_retries_are_real_attempts(events):
     assert len({e["idempotency_key"] for e in events.calls}) == count
 
 
+@pytest.mark.parametrize("rpm,expected", [(10, 3), (1, 1)])
+def test_agent_sdk_retries_then_one_fallback(
+    router, events, respx_mock, monkeypatch, tmp_path, rpm, expected
+):
+    from friday.agents.hybrid import _openai_retry
+    from friday.agents.native_openhands import NativeOpenHandsAgent
+    from friday.engine.quotas import Quotas
+    from friday.tools.calculator import CalculatorTool
+
+    _openai_retry.patch_openai_globally()
+    monkeypatch.setattr(time, "sleep", lambda delay: None)
+    router._fallbacks.reverse()
+    primary = router._fallbacks[0][0]
+    cloud = router._engine_for(primary)
+    cloud._groq_client = cloud._groq_client.with_options(max_retries=2)
+    events.quotas = Quotas(tmp_path / "quota.db", {"groq": {"rpm": rpm}})
+    failed = respx_mock.post(GROQ).mock(side_effect=httpx.ReadTimeout("slow"))
+    tool = {
+        "id": "calc-1",
+        "type": "function",
+        "function": {
+            "name": "calculator",
+            "arguments": '{"expression":"137*24+19*18"}',
+        },
+    }
+    selection = {
+        "model": "nim",
+        "choices": [{"message": {"content": "", "tool_calls": [tool]}}],
+        "usage": USAGE,
+    }
+    fallback = respx_mock.post(NIM).mock(
+        side_effect=[
+            httpx.Response(200, json=selection),
+            httpx.Response(200, json={**ANSWER, "model": "nim"}),
+        ]
+    )
+    agent = NativeOpenHandsAgent(router, primary, tools=[CalculatorTool()])
+    result = agent.run("Use the calculator to total 137*24+19*18.")
+    assert [
+        (t.tool_name, t.success, float(t.content)) for t in result.tool_results
+    ] == [("calculator", True, 3630)]
+    assert failed.call_count == expected
+    assert fallback.call_count == 2
+    assert [e["extra"]["attempt_kind"] for e in events.calls] == [
+        "initial",
+        *(["retry"] * (expected - 1)),
+        "fallback",
+        "initial",
+    ]
+    assert len({e["idempotency_key"] for e in events.calls}) == expected + 2
+    assert len({e["session_id"] for e in events.calls}) == 1
+
+
 def test_nim_preserves_real_counts_before_estimation(events, respx_mock):
     respx_mock.post(NIM).respond(200, json={**ANSWER, "usage": {"prompt_tokens": 1}})
     engine = NIMEngine(host="https://nim.test")
