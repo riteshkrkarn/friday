@@ -156,7 +156,9 @@ efficiency_weight = 0.1
 # Supporting config
 # ═══════════════════════════════════════════════════════════════
 [metricai]
-# Install the metricai extra and set METRICAI_API_KEY before opting in.
+# Set FRIDAY_METRICAI_ENABLED=true and METRICAI_API_KEY together in the root .env.
+# That local switch overrides the default below.
+env_file = "../../.env"
 enabled = false
 
 [telemetry]

@@ -4,16 +4,16 @@ Friday records one event per AI provider attempt. An agent run that tries NVIDIA
 
 ## Enable a Friday workspace
 
-1. Create a dedicated MetricAI project. Turn off [prompt and output storage](https://metricai.live/docs/settings/data-privacy). Supply its key as `METRICAI_API_KEY` in the server or CLI environment. Keep the secret out of the repository and the frontend.
-2. In the active [config](configs/friday/config.toml), change the existing `[metricai]` setting to `enabled = true`. Export defaults to off, even if a key exists. Friday's analytics and local telemetry preferences remain separate.
+1. Create a dedicated MetricAI project. Turn off [prompt and output storage](https://metricai.live/docs/settings/data-privacy). Keep the secret out of version control and the frontend.
+2. Set both `FRIDAY_METRICAI_ENABLED=true` and `METRICAI_API_KEY` in the repository root's ignored `.env` file. The [shipped configuration](configs/friday/config.toml) resolves `[metricai].env_file` relative to the TOML file. When the local switch is present, Friday uses the key from that same file exclusively. If the switch is absent, the TOML setting `enabled` controls export and Friday uses the server process's `METRICAI_API_KEY`. The default is off.
 3. From the project root, start Friday with the optional SDK. Keep any other extras your deployment uses.
 
 ```powershell
-$env:OPENJARVIS_CONFIG = Join-Path (Get-Location) 'configs\friday\config.toml'
+$env:FRIDAY_CONFIG = Join-Path (Get-Location) 'configs\friday\config.toml'
 uv run --extra server --extra inference-cloud --extra metricai friday serve
 ```
 
-4. Open **Dashboard → AI usage · MetricAI**. Refresh after a chat. Copy the run ID into [MetricAI Runs](https://metricai.live/docs/dashboard/runs) and check the provider, model, attempts, tokens and charges. The local read-only endpoint `GET /v1/telemetry/ai` shows recent calls and delivery health. Queue totals include session-close records.
+4. Open **Dashboard → AI usage**. Refresh after a chat. Copy the run ID into [MetricAI Runs](https://metricai.live/docs/dashboard/runs) and check the provider, model, attempts, tokens and charges. The local read-only endpoint `GET /v1/telemetry/ai` shows recent calls and delivery health. Queue totals include session-close records.
 5. Review [model pricing](https://metricai.live/docs/settings/model-pricing) for all six configured routes. Compare a known usage example with provider billing before marking a rate verified. Use **verified**, **free** or **unpriced** as local labels. The default is **unchecked**. Labels never assign prices or invent a zero cost. For example, to flag a missing rate, add the following table using the provider and resolved model shown in Friday.
 
 ```toml

@@ -1249,6 +1249,8 @@ class MetricAIConfig:
     db_path: str = field(default_factory=lambda: str(get_config_dir() / "metricai.db"))
     # Local status only. Prices are maintained in MetricAI.
     pricing: Dict[str, str] = field(default_factory=dict)
+    # Optional project-local opt-in. Resolve relative to the active TOML file.
+    env_file: str = ""
 
 
 @dataclass(slots=True)

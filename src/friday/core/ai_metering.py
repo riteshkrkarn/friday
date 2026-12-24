@@ -75,6 +75,31 @@ def acquire_default():
         return None
 
 
+def _export_settings(config):
+    """Keep an explicit project opt-in and its credential together."""
+    cfg = getattr(config, "metricai", None)
+    env_file = getattr(cfg, "env_file", "")
+    if isinstance(env_file, str) and env_file:
+        try:
+            values = {}
+            path = config._config_dir / env_file
+            for line in path.read_text(encoding="utf-8-sig").splitlines():
+                name, sep, value = line.partition("=")
+                name = name.strip()
+                if sep and name in {"FRIDAY_METRICAI_ENABLED", "METRICAI_API_KEY"}:
+                    values[name] = value.strip().strip("'\"").strip()
+            if "FRIDAY_METRICAI_ENABLED" in values:
+                enabled = values["FRIDAY_METRICAI_ENABLED"].lower() == "true"
+                return enabled, values.get("METRICAI_API_KEY", "") if enabled else ""
+        except FileNotFoundError:
+            pass
+        except (OSError, UnicodeError):
+            _log.warning("Cannot read the configured MetricAI environment file")
+            return False, ""
+    enabled = getattr(cfg, "enabled", False) is True
+    return enabled, os.environ.get("METRICAI_API_KEY", "").strip() if enabled else ""
+
+
 def acquire(config):
     """Share the exporter across CLI, server and worker threads in one process."""
     from friday.telemetry.ai_usage import UsageMonitor
@@ -86,8 +111,7 @@ def acquire(config):
     )
     path = getattr(telemetry, "db_path", None) if local else None
     cfg = getattr(config, "metricai", None)
-    export = getattr(cfg, "enabled", False) is True
-    key = os.environ.get("METRICAI_API_KEY", "").strip() if export else ""
+    export, key = _export_settings(config)
     intelligence = getattr(config, "intelligence", None)
     limits = getattr(intelligence, "provider_limits", None)
     if not isinstance(limits, dict):

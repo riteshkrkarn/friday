@@ -95,6 +95,32 @@ def test_fallback_is_two_attempts_one_run(router, respx_mock):
         assert text not in json.dumps(events)
 
 
+def test_workspace_export_uses_only_the_paired_key(tmp_path, monkeypatch):
+    from friday.core.config import load_config
+
+    monkeypatch.setenv("METRICAI_API_KEY", "other-project")
+    settings = tmp_path / "config" / "config.toml"
+    settings.parent.mkdir()
+    settings.write_text('[metricai]\nenv_file = "../.env"\n', encoding="utf-8")
+    config = load_config(path=settings)
+    workspace = tmp_path / ".env"
+    assert meter._export_settings(config) == (False, "")
+    workspace.write_text("METRICAI_API_KEY=workspace\n", encoding="utf-8")
+    assert meter._export_settings(config) == (False, "")
+    workspace.write_text(
+        'METRICAI_API_KEY="workspace"\nFRIDAY_METRICAI_ENABLED=true\n',
+        encoding="utf-8-sig",
+    )
+    assert meter._export_settings(config) == (True, "workspace")
+    workspace.write_text("FRIDAY_METRICAI_ENABLED=true\n", encoding="utf-8")
+    assert meter._export_settings(config) == (True, "")
+    config.metricai.enabled = True
+    workspace.write_text("FRIDAY_METRICAI_ENABLED=false\n", encoding="utf-8")
+    assert meter._export_settings(config) == (False, "")
+    config.metricai.env_file = ""
+    assert meter._export_settings(config) == (True, "other-project")
+
+
 def test_local_agent_fallback_and_restart(tmp_path, router, respx_mock, monkeypatch):
     from fastapi.testclient import TestClient
 
