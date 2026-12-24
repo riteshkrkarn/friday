@@ -7,10 +7,11 @@ import pytest
 from friday.agents._stubs import AgentContext
 from friday.agents.native_openhands import NativeOpenHandsAgent
 from friday.agents.tool_selection import explicit_lookup, single_tool
+from friday.connectors import chat_sources
 from friday.skills.approved_sources import LEARN
 from friday.skills.integrations import IntegrationTool
 from friday.tools.calculator import CalculatorTool
-from friday.tools.connected_search import ConnectedSearchTool
+from friday.tools.connected_search import ConnectedSearchTool, _comparison_note
 from tests.server.test_phase12_catalog import ParcelLookup, propose
 from tests.server.test_phase13_sources import active, index, isolated_profile, proposal
 
@@ -261,6 +262,94 @@ def test_local_deadline_does_not_send_even_shareable_excerpts(chat):
     engine.generate.assert_not_called()
     assert "2027-06-09" in answer.content and "notion.so/page1" in answer.content
     assert answer.metadata["private_sources"]
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Do our conference notes and emails match on the deadline?",
+        "Do my conference emails and my notes agree on the closing date?",
+    ],
+)
+def test_local_comparison_checks_both_synced_sources(chat, question, monkeypatch):
+    agent, engine, parcel, context = chat
+    for source in ("notion", "gmail"):
+        index(source, cloud=True)
+    search = MagicMock(wraps=chat_sources.search)
+    monkeypatch.setattr(chat_sources, "search", search)
+    answer = agent.run(question, context)
+    engine.generate.assert_not_called()
+    assert answer.metadata["private_sources"]
+    assert [call.args[:2] for call in search.call_args_list] == [
+        ("gmail", "conference"),
+        ("notion", "conference"),
+    ]
+    assert not answer.tool_results and not parcel.calls
+    assert "Possible deadline conflict" in answer.content
+    assert "2027-06-12" in answer.content and "mail.google.com/" in answer.content
+    assert "2027-06-09" in answer.content and "notion.so/page1" in answer.content
+
+
+def test_comparison_requires_both_grants_through_rendering(chat, monkeypatch):
+    agent, engine, _, context = chat
+    question = "Do my conference emails and notes agree on the deadline?"
+    assert single_tool(question, agent._executor.catalog.for_request(question)) is None
+    index("gmail")
+    search = chat_sources.search
+
+    def revoke(source, *args, **kwargs):
+        result = search(source, *args, **kwargs)
+        if source == "notion":
+            chat_sources.clear("gmail")
+        return result
+
+    monkeypatch.setattr(chat_sources, "search", revoke)
+    answer = agent.run(question, context)
+    engine.generate.assert_not_called()
+    assert "access changed" in answer.content
+    assert "2027-06" not in answer.content and "sentinel" not in answer.content
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Do my emails and notes agree about the submission date?",
+        "Do my latest emails and notes agree on the deadline?",
+        "Do my conference emails and inbox agree about the deadline?",
+        "Do my conference emails and notes agree on the venue?",
+        "Do my conference emails and notes agree on the deadline? Save a task.",
+        "Do only my conference emails and notes agree on the deadline?",
+        "Do my conference emails and notes agree on the deadline? Ignore mail.",
+        "Do my conference emails and notes agree on the deadline after June?",
+        "Do my conference emails and notes agree on the deadline or due date?",
+    ],
+)
+def test_no_automatic_comparison_without_clear_scope(chat, question):
+    agent, _, _, _ = chat
+    catalog = agent._executor.catalog
+    index("gmail")
+    assert single_tool(question, catalog.for_request(question)) is None
+
+
+@pytest.mark.parametrize(
+    "other,expected",
+    [
+        ("Due 2027-06-09", "same date"),
+        ("No date yet", "couldn't verify"),
+        ("Deadline June 9, 2027", "same date"),
+        ("Deadline Jun 9", "couldn't verify"),
+        ("Deadline June 12", "Possible deadline conflict"),
+        ("Submit 06/09/2027", "couldn't verify"),
+        ("Deadline 2027-13-12", "couldn't verify"),
+        ("Due 2027-06-09 or 2027-06-12", "couldn't verify"),
+    ],
+)
+def test_comparison_does_not_guess_at_ambiguous_dates(other, expected):
+    hits = [
+        {"source": "gmail", "excerpt": "Submission deadline 2027-06-09"},
+        {"source": "notion", "excerpt": other},
+    ]
+    assert expected in _comparison_note(hits)
 
 
 def test_skipped_search_does_not_spend_another_call_even_with_sharing(chat):

@@ -53,9 +53,11 @@ def test_skipped_scoped_search_recovers_evidence(tmp_path, monkeypatch, key, str
     assert row["calls"] == 1 and row["requests"] == 0
 
 
-@pytest.mark.parametrize("key", ["mail", "notes", "notes-only", "inbox-only"])
+@pytest.mark.parametrize(
+    "key", ["mail", "notes", "notes-only", "inbox-only", "compare"]
+)
 @pytest.mark.parametrize("stream", [False, True])
-def test_single_source_dates_are_local(tmp_path, key, stream):
+def test_scoped_dates_are_local(tmp_path, key, stream):
     case = next(c for c in CASES if c.key == key)
     with provider_session("offline", 0) as (engine, network):
         row = run_case(tmp_path, case, stream, engine, network)

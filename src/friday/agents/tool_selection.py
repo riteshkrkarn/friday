@@ -49,6 +49,12 @@ _MIXED = re.compile(
     re.I,
 )
 _DATE_FIELD = r"(?:deadline|(?:submission|closing|due) date)"
+_COMPARE_DATE = re.compile(
+    r"do (?:my|our) (?P<topic>[\w'-]+(?: [\w'-]+){0,3}) "
+    r"(?P<first>[\w-]+) and (?:my |our )?(?P<second>[\w-]+) "
+    rf"(?:agree|match) (?:on|about) the {_DATE_FIELD}",
+    re.I,
+)
 _RECORD_DATE = re.compile(
     rf"(?:what's|what is|which is) the {_DATE_FIELD} (?:in|from) "
     r"(?:my|our) (?P<topic>[\w'-]+(?: [\w'-]+){0,3}) [\w-]+",
@@ -60,10 +66,50 @@ _NOTED = re.compile(
 )
 
 
+def _specific_topic(topic: str) -> bool:
+    return bool(re.search(r"\w{3}", topic)) and not re.search(
+        r"\b(?:this|that|these|those|it|all|any|last|latest|recent|today|tomorrow|"
+        r"yesterday|since|until|before|after|no|only|list|explain|summarize|find|"
+        r"show|tell|how|why|when|where|what|which|who|your|their|his|her)\b",
+        topic,
+        re.I,
+    )
+
+
+def _comparison_topic(text: str) -> str | None:
+    """Require two distinct, explicitly named sources and one shared topic."""
+    match = _COMPARE_DATE.fullmatch(text)
+    if not match or len(text) > 250 or source_scope(text) != "both":
+        return None
+    topic = match["topic"]
+    if (
+        not _specific_topic(topic)
+        or _MIXED.search(topic)
+        or POSSIBLE_ACTION.search(topic)
+        or any(pattern.search(topic) for pattern in SOURCE_PATTERNS.values())
+        or re.search(
+            r"\b(?:my|our|from|other|different|newest|previous|earlier)\b", topic, re.I
+        )
+    ):
+        return None
+    if all(
+        pattern.fullmatch(match["first"]) or pattern.fullmatch(match["second"])
+        for pattern in SOURCE_PATTERNS.values()
+    ):
+        return topic
+    return None
+
+
 def _date_lookup(text: str) -> ToolCall | None:
     """Identify a concrete deadline request without inferring a source or topic."""
     if len(text) > 250 or "\n" in text:
         return None
+    if topic := _comparison_topic(text):
+        return ToolCall(
+            "compare_sources",
+            "connected_search",
+            json.dumps({"source": "both", "query": topic}),
+        )
     if noted := _NOTED.fullmatch(text):
         text = f"check {noted[1]} {noted[2]} for {noted[3]}"
     if record := _RECORD_DATE.fullmatch(text):
@@ -82,15 +128,7 @@ def _date_lookup(text: str) -> ToolCall | None:
             return None
         topic = field[1]
         call = explicit_lookup(text)
-    if not re.search(r"\w{3}", topic) or re.search(
-        r"\b(?:this|that|these|those|it|all|any|last|latest|recent|today|tomorrow|"
-        r"yesterday|since|until|before|after|no|only|list|explain|summarize|find|"
-        r"show|tell|how|why|when|where|what|which|who|your|their|his|her)\b",
-        topic,
-        re.I,
-    ):
-        return None
-    return call
+    return call if _specific_topic(topic) else None
 
 
 def _source(text: str) -> str | None:
@@ -154,7 +192,7 @@ def single_tool(question: str, entries: list[Capability]) -> Capability | None:
             return entry
     elif entry := by_name.get("connected_search"):
         if type(entry.tool) is ConnectedSearchTool:
-            scope = _source(text)
+            scope = "both" if _comparison_topic(text) else _source(text)
             if scope and scope in entry.spec.parameters["properties"]["source"]["enum"]:
                 return entry
     return None

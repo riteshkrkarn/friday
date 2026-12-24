@@ -12,6 +12,9 @@ from friday.core.types import Message, Role, ToolCall, ToolResult
 from friday.tools._stubs import BaseTool, ToolSpec
 
 HEADING = "**Connected sources**"
+_CONFLICT_NOTE = (
+    "**Possible deadline conflict.** The dates differ. Confirm which applies."
+)
 _LABELS = {"gmail": "Gmail", "notion": "Notion"}
 _SOURCE_TERMS = {
     "gmail": {
@@ -348,18 +351,50 @@ class ConnectedSearchTool(BaseTool):
         return result
 
 
-def _conflict(hits):
+def _deadline_dates(hits):
     dates = {}
     for hit in hits:
         if re.search(
-            r"\b(due|deadline|submit|submission|closes?)\b", hit["excerpt"], re.I
+            r"\b(due|deadline|submit|submission|closes?|closing date)\b",
+            hit["excerpt"],
+            re.I,
         ):
             dates.setdefault(hit["source"], set()).update(_DATE.findall(hit["excerpt"]))
-    return bool(
-        dates.get("gmail")
-        and dates.get("notion")
-        and dates["gmail"].isdisjoint(dates["notion"])
-    )
+    return dates.get("gmail"), dates.get("notion")
+
+
+def _conflict(hits):
+    mail, notes = _deadline_dates(hits)
+    return bool(mail and notes and mail.isdisjoint(notes))
+
+
+def _date_key(value):
+    # Do not guess the order of slash-separated dates or supply a missing year.
+    value = value.replace(",", "")
+    partial = bool(re.fullmatch(r"[a-zA-Z]+ \d{1,2}", value))
+    if partial:
+        value += " 2000"  # Validate Feb 29, then discard the placeholder year.
+    for pattern in ("%Y-%m-%d", "%B %d %Y", "%b %d %Y"):
+        try:
+            day = datetime.strptime(value, pattern)
+        except ValueError:
+            continue
+        return (None if partial else day.year, day.month, day.day)
+    return None
+
+
+def _comparison_note(hits):
+    # The excerpts can contain several dates or use different date formats.
+    # Only compare a single unambiguous pair. Leave the citations visible.
+    mail, notes = _deadline_dates(hits)
+    if len(hits) == 2 and mail and notes and len(mail) == len(notes) == 1:
+        left, right = _date_key(next(iter(mail))), _date_key(next(iter(notes)))
+        if left and left == right:
+            return "Both excerpts mention the same date."
+        if left and right:
+            if left[1:] != right[1:] or (left[0] and right[0]):
+                return _CONFLICT_NOTE
+    return "I couldn't verify a single matching deadline from these excerpts."
 
 
 def _summary(agent, question, hits, usage):
@@ -442,10 +477,11 @@ def answer_search(
         lines.append(
             "Showing local excerpts. Model sharing is off for at least one source."
         )
-    if flag_conflict and _conflict(hits):
-        lines.append(
-            "**Possible deadline conflict.** The dates differ. Confirm which applies."
-        )
+    if flag_conflict and hits:
+        if not summarize and source_scope(question) == "both":
+            lines.append(_comparison_note(hits))
+        elif _conflict(hits):
+            lines.append(_CONFLICT_NOTE)
     for name in sorted(missing):
         lines.append(f"No matching {_LABELS[name]} items in the synced selection.")
     for n, hit in enumerate(hits, 1):
