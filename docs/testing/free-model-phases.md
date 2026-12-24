@@ -53,3 +53,31 @@ The phase 3 final control provides the baseline for the unchanged provider path.
 | --- | ---: | ---: | ---: | ---: | --- |
 | NIM | 57 → 57 | 100 → 101 | 157 → 158 | 1,781.98 → 1,871.90 | 3/3 → 3/3 |
 | Groq | 107 → 107 | 78 → 78 | 185 → 185 | 275.32 → 329.18 | 3/3 → 3/3 |
+
+## 5. Quota forecasting
+
+Starting at `d77f788e`, the local quota ledger also checks positive provider balances with a usable reset time. The comparison uses estimated prompt tokens plus the output ceiling. A shortfall stops the request before sending and returns the wait until reset. Missing or unusable headers leave the existing limits and cooldowns in place. The ledger treats a configured account as shared and reserves conservatively for overlapping work. A request that would use fewer output tokens than its ceiling may have to wait.
+
+88 tests passed offline. In a separate simulation each trial reported a fresh balance and a 30-second reset, then requested a reservation for 70 tokens. With 40 tokens left the previous version admitted 30/30 attempts and the new version admitted 0/30. Median decision time was 2.79 → 1.73 ms. With 400 left both admitted 30/30, taking 3.06 → 3.59 ms. No quota was consumed. These are simulated admissions, not observed provider errors.
+
+The phase 4 final control served as the baseline. The offline control passed 3/3 and took 0.251 → 0.250 ms. Live tests used sufficient quota and did not try to trigger a rate limit.
+
+| Live backup | Input | Output | Total | Router ms | Quality |
+| --- | ---: | ---: | ---: | ---: | --- |
+| NIM | 57 → 57 | 101 → 103 | 158 → 160 | 1,871.90 → 1,391.69 | 3/3 → 3/3 |
+| Groq | 107 → 107 | 78 → 78 | 185 → 185 | 329.18 → 439.26 | 3/3 → 3/3 |
+
+## Combined result
+
+| Offline JSON suite | Original `db80c5eb` | Before `8c875856` | After all five phases |
+| --- | ---: | ---: | ---: |
+| Cases passed | 70/70 | 70/70 | 70/70 |
+| Fully local | 43 | 44 | 48 |
+| Simulated model calls | 31 | 30 | 26 |
+| Estimated input tokens | 52,507 | 35,149 | 28,567 |
+
+The final streaming suite also passed 70/70 with 48 local cases, 26 calls and 28,567 estimated input tokens. The estimate sums Friday’s message estimates and one token per four compact JSON tool-schema characters over all simulated calls. The five phases reduced estimated input by 18.7% and model calls by 13.3% from `8c875856`. The four newly local cases account for all 6,582 estimated tokens saved in this suite. Reductions on separate workloads must not be added to that figure. The five longer conversation fixtures retained all 22 required evidence messages and each current question.
+
+The [per-run CSV](free-model-phases.csv) records the 16 valid measurements, including two local runs. The 14 recorded provider requests reported 11,375 tokens. Every graded response passed. Phase 4 and 5 reuse the preceding phase's result for the same control. The invalid phase 2 runs are documented above and excluded from the CSV. These small live samples do not establish provider p95, overall quality or a typical latency improvement.
+
+To repeat the offline checks, run `python -m pytest -q tests/release/test_gate.py tests/release/test_history_cases.py tests/agents/test_tool_selection.py tests/agents/test_history_selection.py tests/engine/test_route_health.py tests/tools/test_calculator.py tests/engine/test_quota_forecast.py`. The live tests used disposable profiles and the [release runner’s](../../tests/release/runner.py) one-request network cap.

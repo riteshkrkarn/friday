@@ -22,12 +22,14 @@ class Limited(Exception):
 
 def reset_seconds(value):
     """Groq uses compound durations like 2m59.56s."""
-    if not value or not re.fullmatch(r"(?:\d+(?:\.\d+)?[dhms])+", value):
+    if not isinstance(value, str) or not re.fullmatch(
+        r"(?:\d+(?:\.\d+)?(?:ms|[dhms]))+", value
+    ):
         return 0
-    units = {"s": 1, "m": 60, "h": 3600, "d": 86400}
+    units = {"ms": 0.001, "s": 1, "m": 60, "h": 3600, "d": 86400}
     delay = sum(
         float(n) * units[unit]
-        for n, unit in re.findall(r"(\d+(?:\.\d+)?)([dhms])", value)
+        for n, unit in re.findall(r"(\d+(?:\.\d+)?)(ms|[dhms])", value)
     )
     return delay if math.isfinite(delay) else 0
 
@@ -61,9 +63,32 @@ class Quotas:
                 db.execute("""CREATE TABLE IF NOT EXISTS cooldowns(
                     account TEXT, model TEXT, until REAL,
                     PRIMARY KEY(account,model))""")
+                db.execute("""CREATE TABLE IF NOT EXISTS balances(
+                    account TEXT, unit TEXT, remaining INTEGER, until REAL, seq INTEGER,
+                    PRIMARY KEY(account,unit))""")
                 yield db
         finally:
             db.close()
+
+    @staticmethod
+    def _forecast_wait(db, account, now, tokens):
+        """Check fresh header balances inside the same transaction as admission."""
+        db.execute("DELETE FROM balances WHERE until <= ?", (now,))
+        wait = 0
+        for unit, remaining, until, seq in db.execute(
+            "SELECT unit,remaining,until,seq FROM balances WHERE account=?", (account,)
+        ):
+            # Newer sends may not have reported their usage yet. Their reserved
+            # input + output ceiling is replaced by actuals on completion.
+            count, used = db.execute(
+                "SELECT count(*),coalesce(sum(tokens),0) FROM reservations "
+                "WHERE account=? AND id>?",
+                (account, seq),
+            ).fetchone()
+            needed = count + 1 if unit == "requests" else used + tokens
+            if needed > remaining:
+                wait = max(wait, until - now)
+        return wait
 
     def reserve(self, provider, model, tokens, *, background=False):
         if provider not in ("groq", "nvidia"):
@@ -84,7 +109,7 @@ class Quotas:
             ).fetchone()[0]
             if until:
                 raise Limited(until - now)
-            wait = 0
+            wait = self._forecast_wait(db, account, now, tokens)
             for key, rule in (("", shared), (name, self.limits.get(name, {}))):
                 if not rule:
                     continue
@@ -129,14 +154,42 @@ class Reservation:
     def __init__(self, quotas, account, name, seq):
         self.quotas, self.account, self.name, self.seq = quotas, account, name, seq
         self.reset = 0
+        self.balances = {}
 
     def observe_headers(self, headers):
         self.retry_after = headers.get("retry-after")
         for unit in ("requests", "tokens"):
-            if headers.get("x-ratelimit-remaining-" + unit) == "0":
-                self.reset = max(
-                    self.reset, reset_seconds(headers.get("x-ratelimit-reset-" + unit))
-                )
+            value = headers.get("x-ratelimit-remaining-" + unit)
+            delay = reset_seconds(headers.get("x-ratelimit-reset-" + unit))
+            if not isinstance(value, str) or not re.fullmatch(r"[0-9]{1,18}", value):
+                continue
+            if int(value) == 0:
+                self.reset = max(self.reset, delay)
+            elif 0 < delay <= 86400:
+                self.balances[unit] = (int(value), self.quotas.clock() + delay)
+
+    def _save_balances(self, db, now):
+        if not self.balances:
+            return
+        # Overlapping older requests might still reach the provider. Hold
+        # their reserved cost until a newer observation or the reset.
+        pending, reserved = db.execute(
+            "SELECT count(*),coalesce(sum(tokens),0) FROM reservations "
+            "WHERE account=? AND id<? AND failure IS NULL",
+            (self.account, self.seq),
+        ).fetchone()
+        for unit, (remaining, until) in self.balances.items():
+            if until <= now:
+                continue
+            available = remaining - (pending if unit == "requests" else reserved)
+            # A late response must not restore capacity already consumed.
+            db.execute(
+                "INSERT INTO balances VALUES(?,?,?,?,?) "
+                "ON CONFLICT(account,unit) DO UPDATE SET "
+                "remaining=excluded.remaining,until=excluded.until,seq=excluded.seq "
+                "WHERE excluded.seq > balances.seq",
+                (self.account, unit, max(0, available), until, self.seq),
+            )
 
     def finish(self, status, usage, *, cached=0, delay=None, failed=False):
         tokens = None
@@ -156,6 +209,8 @@ class Reservation:
                 "WHERE id=?",
                 (tokens, int(transient), self.seq),
             )
+            if status is not None and 200 <= status < 300:
+                self._save_balances(db, now)
             pause = self.reset
             scope = ""
             if status == 429:

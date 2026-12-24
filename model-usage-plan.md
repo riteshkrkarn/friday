@@ -66,3 +66,7 @@ The [timing breakdown](docs/testing/chat-latency.md) and [measurements](docs/tes
 ## Local preprocessing
 
 The [cold and warm comparison](docs/testing/chat-preprocessing.md) found a 55.5% drop in median first-request preprocessing and a 36.3% drop on repeats. All [192 offline replays](docs/testing/chat-preprocessing-offline.csv) preserved the same selected messages, tool schemas and final answer. The [four live measurements](docs/testing/chat-preprocessing-live.csv) separate local savings from provider time and report actual token usage.
+
+## Local lookups, context, routing, caching and quota forecasting
+
+The [five follow-up phases](docs/testing/free-model-phases.md) and [measurements](docs/testing/free-model-phases.csv) start at `8c875856`. Across the same 70 JSON conversations, fully local cases rose from 44 to 48, simulated model calls fell from 30 to 26 and estimated input fell from 35,149 to 28,567 tokens. All 70 passed. Against `db80c5eb`, the measured reduction is 45.6% for estimated input and 16.1% for model calls. The live checks cover specific paths. Broader live reliability and provider p95 remain open.

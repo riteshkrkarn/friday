@@ -1,0 +1,17 @@
+phase,version,provider,case,start_utc,requests,prompt_tokens,completion_tokens,total_tokens,elapsed_ms,passed,checks,corrected_fixture
+1,before,nim,notes-only,2026-12-24T20:32:50.996887+00:00,1,1401,83,1484,2398.32,3,3,False
+1,after,nim,notes-only,2026-12-24T20:33:17.875489+00:00,0,0,0,0,96.27,3,3,False
+1,before,groq,notes-only,2026-12-24T20:32:46.585793+00:00,1,1157,127,1284,895.89,3,3,False
+1,after,groq,notes-only,2026-12-24T20:33:15.090297+00:00,0,0,0,0,248.03,3,3,False
+2,before,nim,compact-workshop,2026-12-24T20:39:46.445240+00:00,1,1938,114,2052,2215.11,4,4,True
+2,after,nim,compact-workshop,2026-12-24T20:40:06.622886+00:00,1,1725,128,1853,1975.78,4,4,True
+2,before,groq,compact-workshop,2026-12-24T20:37:28.135493+00:00,1,1622,180,1802,695.39,4,4,False
+2,after,groq,compact-workshop,2026-12-24T20:38:12.588293+00:00,1,1418,109,1527,761.74,4,4,False
+3,before,nim,fallback,2026-12-24T20:43:42.698756+00:00,1,57,101,158,1511.75,3,3,False
+3,after,nim,fallback,2026-12-24T20:44:05.726227+00:00,1,57,100,157,1781.975,3,3,False
+3,before,groq,fallback,2026-12-24T20:43:40.550642+00:00,1,107,78,185,564.952,3,3,False
+3,after,groq,fallback,2026-12-24T20:44:03.573777+00:00,1,107,78,185,275.318,3,3,False
+4,after,nim,fallback,2026-12-24T20:46:33.576505+00:00,1,57,101,158,1871.901,3,3,False
+4,after,groq,fallback,2026-12-24T20:46:31.375685+00:00,1,107,78,185,329.177,3,3,False
+5,after,nim,fallback,2026-12-24T20:51:01.389964+00:00,1,57,103,160,1391.691,3,3,False
+5,after,groq,fallback,2026-12-24T20:50:59.080156+00:00,1,107,78,185,439.258,3,3,False
