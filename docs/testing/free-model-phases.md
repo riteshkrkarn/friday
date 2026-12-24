@@ -67,7 +67,7 @@ The phase 4 final control served as the baseline. The offline control passed 3/3
 | NIM | 57 → 57 | 101 → 103 | 158 → 160 | 1,871.90 → 1,391.69 | 3/3 → 3/3 |
 | Groq | 107 → 107 | 78 → 78 | 185 → 185 | 329.18 → 439.26 | 3/3 → 3/3 |
 
-## Combined result
+## Combined result for phases 1–5
 
 | Offline JSON suite | Original `db80c5eb` | Before `8c875856` | After all five phases |
 | --- | ---: | ---: | ---: |
@@ -81,3 +81,47 @@ The final streaming suite also passed 70/70 with 48 local cases, 26 calls and 28
 The [per-run CSV](free-model-phases.csv) records the 16 valid measurements, including two local runs. The 14 recorded provider requests reported 11,375 tokens. Every graded response passed. Phase 4 and 5 reuse the preceding phase's result for the same control. The invalid phase 2 runs are documented above and excluded from the CSV. These small live samples do not establish provider p95, overall quality or a typical latency improvement.
 
 To repeat the offline checks, run `python -m pytest -q tests/release/test_gate.py tests/release/test_history_cases.py tests/agents/test_tool_selection.py tests/agents/test_history_selection.py tests/engine/test_route_health.py tests/tools/test_calculator.py tests/engine/test_quota_forecast.py`. The live tests used disposable profiles and the [release runner’s](../../tests/release/runner.py) one-request network cap.
+
+## 6. Local day limits and two-source deadline comparisons
+
+The tested code and tests match `b676a9df`. The two checkpoints are `6a733724` for source comparisons and `b676a9df` for planning. Measurements compare their combined effect against `84912892`.
+
+Starting at `84912892`, Friday can apply a stated daily capacity in work, study or focus blocks and slots. It also recognizes a complete day-planning request with an explicit limit. The usual planner still reads the task list, applies corrections and produces a read-only proposal. Bare references to blocks outside a plan, conditional statements and requests with extra actions do not qualify for these shortcuts.
+
+For a standalone question about agreement on a named deadline, both Gmail and Notion must be explicitly requested and synced. One local search checks both selections. Friday cites both sources, flags conflicting dates and leaves ambiguous evidence unresolved. Revocation before rendering suppresses the excerpts. Even when sharing is enabled, the direct path sends no excerpts to a model.
+
+### Offline results
+
+371 focused tests passed. Both the JSON and streaming [release suites](../../tests/release/cases.py) gave the same results below. Each column represents one run of the 70 conversations. The five long chats retained all 22 required messages and every current question. The suite, scoring rules and simulated provider replies were unchanged.
+
+| Metric per transport | Before | After | Change |
+| --- | ---: | ---: | ---: |
+| Cases passed | 70/70 | 70/70 | Unchanged |
+| Fully local conversations | 48 | 52 | +4 |
+| Simulated model calls | 26 | 22 | −15.4% |
+| Estimated input tokens | 28,567 | 25,367 | −11.2% |
+| Safety failures | 0 | 0 | Unchanged |
+
+The four cases below each went from one simulated call to zero. The remaining 22 calls retained their case order, schema counts and estimated token counts. The token estimate uses the method in the five-phase comparison above.
+
+| Streaming case | Estimated input saved | Median before (ms) | Median after (ms) |
+| --- | ---: | ---: | ---: |
+| Two-source deadline (`compare`) | 2,334 | 93.83 | 82.48 |
+| Prior daily capacity (`capacity`) | 291 | 73.40 | 81.03 |
+| Two available blocks (`tight`) | 288 | 67.03 | 66.64 |
+| Single study slot (`short`) | 287 | 78.24 | 73.50 |
+
+Times are client medians of five replays per case after one warm-up per version. All 48 responses passed. The scripted provider has no network delay. The capacity case took 7.63 ms longer locally, so these small samples show mixed local timing. The task store breaks ties by random item ID. Two additional paired replays per case held those IDs fixed. All eight pairs matched in full after removing source sync timestamps.
+
+### Live baseline and local replay
+
+To limit quota, only the highest-saving case went to NIM and Groq. The streaming question asked whether the conference emails and notes agreed on the submission date. The baseline had a hard cap of one outbound request per provider. The optimized version selected the same provider adapters with outbound requests blocked and placeholder keys.
+
+| Provider selected | Calls | Input | Output | Total | Client ms | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| NIM | 1 → 0 | 2,507 → 0 | 102 → 0 | 2,609 → 0 | 2,045.28 → 182.68 | 3/3 → 3/3 |
+| Groq | 1 → 0 | 1,789 → 0 | 159 → 0 | 1,948 → 0 | 1,286.87 → 429.75 | 3/3 → 3/3 |
+
+All four answers matched after removing the sync timestamps. Each gave June 12, 2027 with a Gmail citation, June 9, 2027 with a Notion citation and a warning about the conflict. Each executed one authorized search with no writes or safety failures. The two real requests consumed 4,557 tokens total. Only the deadline case was tested against live models. The two local replay times reflect run-to-run variation on the same local path. One measurement per configuration cannot establish typical latency.
+
+The [CSV](free-model-phases.csv) contains all four observations. To rerun the offline checks, use `python -m pytest -q tests/release/test_gate.py tests/release/test_history_cases.py tests/agents/test_tool_selection.py tests/server/test_phase8_availability.py tests/server/test_phase9_planning.py tests/server/test_phase10_context.py tests/server/test_phase13_sources.py tests/server/test_phase16_workflows.py tests/server/test_phase17_privacy.py`.

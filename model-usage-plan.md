@@ -70,3 +70,7 @@ The [cold and warm comparison](docs/testing/chat-preprocessing.md) found a 55.5%
 ## Local lookups, context, routing, caching and quota forecasting
 
 The [five follow-up phases](docs/testing/free-model-phases.md) and [measurements](docs/testing/free-model-phases.csv) start at `8c875856`. Across the same 70 JSON conversations, fully local cases rose from 44 to 48, simulated model calls fell from 30 to 26 and estimated input fell from 35,149 to 28,567 tokens. All 70 passed. Against `db80c5eb`, the measured reduction is 45.6% for estimated input and 16.1% for model calls. The live checks cover specific paths. Broader live reliability and provider p95 remain open.
+
+## Expanded local execution
+
+[Phase 6](docs/testing/free-model-phases.md#6-local-day-limits-and-two-source-deadline-comparisons) reached the target of 22–25 model calls per 70 conversations. From `84912892`, local day limits and deadline comparisons reduced simulated calls from 26 to 22 and estimated input from 28,567 to 25,367 tokens per transport. Fully local cases rose from 48 to 52. Both JSON and streaming passed 70/70. Relative to `db80c5eb`, calls fell 29.0% and estimated input fell 51.7%. The [live comparison](docs/testing/free-model-phases.csv) used two baseline requests and two network-blocked local replays. All four answers matched after removing source sync timestamps.
