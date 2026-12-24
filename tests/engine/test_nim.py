@@ -20,6 +20,54 @@ def _message() -> list[Message]:
     return [Message(role=Role.USER, content="Hello")]
 
 
+_EMPTY_SCHEMA = {"type": "object", "properties": {}, "additionalProperties": False}
+
+
+@pytest.mark.parametrize(
+    "arguments,schema,expected",
+    [
+        (None, _EMPTY_SCHEMA, "{}"),
+        ("null", _EMPTY_SCHEMA, "{}"),
+        ('"{}"', _EMPTY_SCHEMA, "{}"),
+        ("{}", _EMPTY_SCHEMA, "{}"),
+        ('{"query":"practice"}', _EMPTY_SCHEMA, '{"query":"practice"}'),
+        ('{"_taint":0}', _EMPTY_SCHEMA, '{"_taint":0}'),
+        ('{"query":', _EMPTY_SCHEMA, '{"query":'),
+        ("false", _EMPTY_SCHEMA, "false"),
+        ("[]", _EMPTY_SCHEMA, "[]"),
+        ("null", {"type": "object", "properties": {}}, "null"),
+        ("null", {**_EMPTY_SCHEMA, "properties": {"query": {}}}, "null"),
+        ("null", {**_EMPTY_SCHEMA, "required": ["query"]}, "null"),
+        ("null", None, "null"),
+    ],
+)
+def test_nim_empty_arguments_require_an_explicit_no_input_schema(
+    respx_mock, arguments, schema, expected
+) -> None:
+    offered = {"name": "study_next", "parameters": schema}
+    other = {"name": "other", "parameters": _EMPTY_SCHEMA}
+    tools = [{"type": "function", "function": other}]
+    if schema:
+        tools.append({"type": "function", "function": offered})
+    call = {
+        "id": "study",
+        "type": "function",
+        "function": {"name": "study_next", "arguments": arguments},
+    }
+    choice = {"finish_reason": "tool_calls", "message": {"tool_calls": [call]}}
+    route = respx_mock.post(_CHAT_URL).respond(json={"choices": [choice]})
+    engine = NIMEngine(host=_HOST)
+    try:
+        result = engine.generate(_message(), model="nim-model", tools=tools)
+    finally:
+        engine.close()
+    assert route.call_count == 1
+    assert json.loads(route.calls[0].request.content)["tools"] == tools
+    assert result["tool_calls"] == [
+        {"id": "study", "name": "study_next", "arguments": expected}
+    ]
+
+
 def test_generate_preserves_tools_on_unsupported_request(respx_mock) -> None:
     """A 400 must not be retried after silently removing requested tools."""
     route = respx_mock.post(_CHAT_URL).mock(

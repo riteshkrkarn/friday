@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from friday.agents.native_openhands import NativeOpenHandsAgent
 from friday.core.config import JarvisConfig
 from friday.core.types import ToolCall
+from friday.engine.nim import NIMEngine
 from friday.security.file_policy import is_sensitive_file
 from friday.server.app import create_app
 from friday.skills import isolated
@@ -136,6 +137,53 @@ def test_plugin_and_study_are_explicit_local_reads(setup, stream):
         assert "Fourier series" not in str(engine.generate.call_args_list)
     with setup()[0] as c:
         assert LEARN not in offered(c)
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_nim_study_read_keeps_the_selection_local(setup, respx_mock, stream):
+    client, engine = setup()
+    nim = NIMEngine(host="https://nim.test")
+    engine.generate.side_effect = nim.generate
+    route = respx_mock.post("https://nim.test/v1/chat/completions")
+    question = "Which practice exercise did I leave unfinished in my study sessions?"
+    try:
+        with client as c:
+            access(c, LEARN, sessions=[STUDY]).raise_for_status()
+            for i, (args, valid) in enumerate(
+                [("{}", True), (None, True), ('{"query":"practice"}', False)]
+            ):
+                call = {
+                    "type": "function",
+                    "id": "study",
+                    "function": {"name": LEARN, "arguments": args},
+                }
+                choice = {
+                    "finish_reason": "tool_calls",
+                    "message": {"tool_calls": [call]},
+                }
+                route.respond(json={"choices": [choice]})
+                response = ask(c, question, stream, request_id=f"study-{i}")
+                assert route.call_count == i + 1
+                body = route.calls[-1].request.content
+                assert b"Fourier series" not in body
+                study = next(
+                    t["function"]
+                    for t in json.loads(body)["tools"]
+                    if t["function"]["name"] == LEARN
+                )
+                assert study["parameters"]["properties"] == {}
+                assert study["parameters"]["additionalProperties"] is False
+                description = study["description"].lower()
+                assert "{}" in description
+                assert "query" not in description and "url" not in description
+                if valid:
+                    assert "Fourier series" in response.text
+                    assert "Retry the unfinished exercise" in response.text
+                else:
+                    assert "Nothing ran" in response.text
+                    assert "Fourier series" not in response.text
+    finally:
+        nim.close()
 
 
 def test_learnharness_plugin_only_exports_selection(tmp_path):

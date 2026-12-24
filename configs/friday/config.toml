@@ -15,6 +15,19 @@ top_p = 0.9
 top_k = 40
 repetition_penalty = 1.0
 
+# Conservative shared Groq budget. Adjust to your organization in the console.
+# Individual models can have additional limits under a quoted full model ID.
+[intelligence.provider_limits.groq]
+rpm = 10
+rpd = 100
+tpm = 8000
+tpd = 200000
+chat_reserve = 1
+
+# Learn temporary NIM cooldowns without guessing an account-specific allowance.
+[intelligence.provider_limits.nvidia]
+# rpm = 0
+
 # Automatic fallbacks for chat. Keep the first entry aligned with default_model.
 [[intelligence.fallbacks]]
 model = "nvidia/nemotron-3.5-super-vl-120b-a12b"
@@ -148,6 +161,7 @@ enabled = false
 
 [telemetry]
 enabled = true
+ai_usage = true # Local attempt metadata only. Independent of MetricAI export.
 db_path = "~/.openjarvis/telemetry.db"
 gpu_metrics = true
 gpu_poll_interval_ms = 50

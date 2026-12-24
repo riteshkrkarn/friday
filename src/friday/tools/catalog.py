@@ -398,8 +398,8 @@ class ToolCatalog:
             return False
 
 
-def describe(entries: list[Capability]) -> str:
-    """Use the same filtered schema for models without native function calling."""
+def describe(entries: list[Capability], *, native: bool = False) -> str:
+    """Keep authorization notes in the prompt even with native schemas."""
     blocks = []
     for entry in entries:
         spec = entry.spec
@@ -407,13 +407,17 @@ def describe(entries: list[Capability]) -> str:
         required = spec.parameters.get("required", ())
         lines = [
             f"### {spec.name}",
-            spec.description,
             "Data destination: " + ", ".join(entry.destinations),
         ]
+        if not native:
+            lines.insert(1, spec.description)
         if entry.permissions:
             lines.append("Required permissions: " + ", ".join(entry.permissions))
         if spec.requires_confirmation:
             lines.append("Requires separate confirmation before execution.")
+        if native:
+            blocks.append("\n".join(lines))
+            continue
         if fields:
             lines.append("Parameters:")
         for name, field in fields.items():

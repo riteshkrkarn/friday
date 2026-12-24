@@ -333,6 +333,7 @@ function Segmented<T extends string>({
 /** Range input with its value printed beside it in mono. */
 function Range({
   label,
+  zeroLabel,
   value,
   min,
   max,
@@ -340,6 +341,7 @@ function Range({
   onChange,
 }: {
   label: string;
+  zeroLabel?: string;
   value: number;
   min: number;
   max: number;
@@ -359,7 +361,7 @@ function Range({
         className="flex-1 min-w-0 cursor-pointer accent-[var(--action)]"
       />
       <output className="tn-mono text-[13px] w-12 text-right" style={{ color: 'var(--color-text)' }}>
-        {value}
+        {value === 0 && zeroLabel ? zeroLabel : value}
       </output>
     </div>
   );
@@ -767,7 +769,8 @@ export function SettingsPage() {
           <SettingRow label="Max tokens">
             <Range
               label="Max tokens"
-              min={256}
+              zeroLabel="Auto"
+              min={0}
               max={32768}
               step={256}
               value={settings.maxTokens}

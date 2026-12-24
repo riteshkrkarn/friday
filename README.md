@@ -99,6 +99,26 @@ The [memory evaluation](src/friday/memory/evaluate.py) uses temporary databases 
 
 ---
 
+## Monitor model usage
+
+Open **Overview → AI usage** or read `GET /v1/telemetry/ai`. Refresh to see completed attempts by model over the last 60 seconds and rolling 24 hours, including retries, fallbacks, failures and rate limits. These are Friday's observations on this device. Other applications can use the same account. The provider's quota window may differ.
+
+Token totals include reported usage only. Cached input is included in input. A tilde marks an approximate request size based on serialized chat messages and tools, including for failed requests. A dash means unknown. A completed agent run means the agent returned without a reported failure or partial result. Answer accuracy requires separate evaluation. Local-only actions produce no model records.
+
+With `[telemetry]` enabled, Friday stores seven days of model metadata beside the telemetry database in `telemetry.ai.db`, pruning older attempts on writes. The latest 20 attempts appear on Overview. The records exclude prompts, replies, tool results and API keys. Set `ai_usage = false` under `[telemetry]` to disable this local history. Resetting telemetry clears it. MetricAI export has its own opt-in and queue.
+
+### Free-tier quotas
+
+The [shipped configuration](configs/friday/config.toml) uses a conservative shared Groq budget across models. Set `rpm`, `rpd`, `tpm` and `tpd` under `[intelligence.provider_limits.groq]` to your organization's request and token limits per minute and day. Compare with [Groq's limits](https://console.groq.com/docs/rate-limits). Friday reserves one request per minute for interactive Chat with `chat_reserve = 1`. For an additional per-model cap use a quoted identifier such as `[intelligence.provider_limits."groq/openai/gpt-oss-120b"]`. Under `[intelligence.provider_limits.nvidia]`, enter your own NIM limits if known. The empty table enables cooldowns only. Missing or zero values leave that local limit unset.
+
+Friday reserves the estimated prompt plus the requested maximum completion before sending. Reported usage replaces the estimate, excluding reported Groq cache hits. A missing usage report can leave the reservation in place. The counters use rolling windows in `quotas.db`, shared by processes using the same profile. Use a nonsecret `account` label per provider if switching organizations. Never use a key as a label. Resetting telemetry leaves these limits intact. Provider responses and external usage can still produce 429s.
+
+### Output length and prompt size
+
+New web profiles use **Settings → Model Defaults → Max tokens → Auto**. Existing saved limits stay in effect. Move the slider fully left to use Auto. API clients can omit `max_tokens` for the same behavior. Friday uses the larger of the configured default and the complexity estimate. An explicit positive limit always wins. Short structured planning calls have a smaller allowance with extra room for reasoning and longer evidence. If the model reaches its limit during native Chat, Friday marks the response incomplete and stops before executing any proposed action in that response.
+
+For supported NIM and Groq models, native Chat sends tool descriptions and parameter definitions in the function schemas. The system prompt retains tool names, destinations, permissions and confirmation requirements. Unknown models and custom prompts keep the original text catalog.
+
 ## Standalone landing page
 
 The [landing page](frontend/landing/index.html) uses local artwork and a scripted Chat preview. It runs without the backend, provider keys or connected accounts.
@@ -216,6 +236,8 @@ New GitHub repositories can still provide guides. Running arbitrary scripts, she
 ### Cloud routing and recovery
 
 The [model router](src/friday/engine/multi.py) follows the ordered `[[intelligence.fallbacks]]` entries in [config.toml](configs/friday/config.toml). The default is `nvidia/nemotron-3.5-super-vl-120b-a12b`, followed by `groq/openai/gpt-oss-120b`. Eligible provider failures can switch models before output begins. A fallback can receive the same conversation and tool evidence as the original model.
+
+Native Chat shares one extra provider attempt across automatic retries and fallback switches for each message. Normal reasoning and tool steps are separate. If a fallback works, subsequent steps use that model for the rest of the message. An interrupted provider stream never restarts after emitting output. For transient errors without a usable fallback, Chat waits at most two seconds for a retry. Longer rate limits return a retry time when available. Manual retries still use the original request and conversation IDs.
 
 For example, ask Friday to compare two links and save a registration task. If one required page fails, Friday can return the available findings and pause before saving. Use **Retry request** in the same chat. Friday checks current tool permissions, reuses eligible results and retries missing reads. If an external action might already have happened, check the affected service before starting a new request.
 

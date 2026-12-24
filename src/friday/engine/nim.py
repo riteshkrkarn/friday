@@ -55,6 +55,28 @@ def _host_is_local(host: str) -> bool:
     return endpoint_is_local_network(host)
 
 
+def _tool_arguments(function: dict, tools: list) -> Any:
+    """Canonicalize absent inputs only when the offered function accepts none."""
+    raw = function.get("arguments", "{}")
+    if raw is not None and not (
+        isinstance(raw, str) and raw.strip() in {"", "null", '"{}"'}
+    ):
+        return raw
+    for tool in tools:
+        spec = tool.get("function") or {}
+        if tool.get("type") != "function" or spec.get("name") != function.get("name"):
+            continue
+        schema = spec.get("parameters") or {}
+        if (
+            schema.get("type") == "object"
+            and schema.get("properties") == {}
+            and schema.get("additionalProperties") is False
+            and not schema.get("required")
+        ):
+            return "{}"
+    return raw
+
+
 @EngineRegistry.register("nim")
 class NIMEngine(InferenceEngine):
     """NVIDIA NIM inference engine.
@@ -183,7 +205,9 @@ class NIMEngine(InferenceEngine):
                 {
                     "id": tc.get("id", ""),
                     "name": tc.get("function", {}).get("name", ""),
-                    "arguments": tc.get("function", {}).get("arguments", "{}"),
+                    "arguments": _tool_arguments(
+                        tc.get("function", {}), payload.get("tools") or []
+                    ),
                 }
                 for tc in raw_tool_calls
             ]

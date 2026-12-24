@@ -56,7 +56,7 @@ class ChatCompletionRequest(BaseModel):
     model: str
     messages: List[ChatMessage]
     temperature: float = 0.7
-    max_tokens: int = 1024
+    max_tokens: int = Field(default=1024, gt=0)
     stream: bool = False
     tools: Optional[List[Dict[str, Any]]] = None
     request_id: Optional[str] = Field(

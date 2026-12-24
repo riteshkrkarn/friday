@@ -66,6 +66,7 @@ describe('chat retry control', () => {
       const messages = useAppStore.getState().messages;
       expect(messages[messages.length - 1]?.replyPreview).toBe(reason === 'draft' ? 'r'.repeat(32) : undefined);
       expect(JSON.stringify(sent.requests[1])).not.toContain('private');
+      expect(sent.requests[1].max_tokens).toBeUndefined();
       expect(JSON.stringify(sent.requests[1])).not.toContain('r'.repeat(32));
     } finally {
       await act(async () => root.unmount());
@@ -184,6 +185,7 @@ describe('chat retry control', () => {
     expect(button).toBeDefined();
     await act(async () => button!.click());
     expect(sent.requests[0].request_id).toBe('legacy-request');
+    expect(sent.requests[0].max_tokens).toBe(1024);
     expect(sent.requests[0].conversation_id).toBeUndefined();
     await act(async () => root.unmount());
     container.remove();

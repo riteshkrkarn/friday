@@ -121,7 +121,7 @@ function loadSettings(): Settings {
     defaultModel: '',
     defaultAgent: '',
     temperature: 0.7,
-    maxTokens: 4096,
+    maxTokens: 0, // Automatic. Omit the API cap unless the user selects one.
     speechEnabled: false,
     voiceOutputEnabled: false,
     voiceAutoplay: false,

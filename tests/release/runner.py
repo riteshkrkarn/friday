@@ -201,7 +201,9 @@ def provider_session(provider, cap):
         elif provider == "groq":
             engine = CloudEngine()
         else:
-            engine = MagicMock(engine_id="mock", generate=MagicMock())
+            engine = MagicMock(
+                engine_id="mock", supports_native_tools=True, generate=MagicMock()
+            )
         try:
             yield engine, network
         finally:

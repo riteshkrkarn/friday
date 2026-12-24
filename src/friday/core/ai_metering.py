@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import atexit
+import json
 import logging
 import math
 import os
@@ -16,19 +17,50 @@ from uuid import uuid4
 
 _log = logging.getLogger(__name__)
 _guard = threading.RLock()
-_default = None
-_references = 0
+_monitors = {}
 _inherit = object()
 _sink = ContextVar("ai_sink", default=_inherit)
 _run = ContextVar("ai_run", default=None)
 _role = ContextVar("ai_role", default="friday")
 _step = ContextVar("ai_step", default=None)
 _tool = ContextVar("ai_tool", default=None)
+_kind = ContextVar("ai_attempt_kind", default="initial")
+_foreground = ContextVar("interactive_chat", default=False)
+
+
+@contextmanager
+def attempt_kind(kind):
+    """Mark recovery attempts without counting ordinary tool steps as retries."""
+    token = _kind.set(kind or _kind.get())
+    try:
+        yield
+    finally:
+        _kind.reset(token)
+
+
+async def routed_stream(iterator, index):
+    """Keep the route marker inside the provider iterator."""
+    try:
+        while True:
+            with attempt_kind("fallback" if index else None):
+                try:
+                    chunk = await anext(iterator)
+                except StopAsyncIteration:
+                    return
+            yield chunk
+    finally:
+        close = getattr(iterator, "aclose", None)
+        if close:
+            await close()
 
 
 def current():
     sink = _sink.get()
-    return _default if sink is _inherit else sink
+    if sink is not _inherit:
+        return sink
+    # An unbound worker may inherit only an unambiguous runtime.
+    with _guard:
+        return next(iter(_monitors.values()))[0] if len(_monitors) == 1 else None
 
 
 def acquire_default():
@@ -37,61 +69,83 @@ def acquire_default():
     try:
         return acquire(load_config())
     except Exception:
-        _log.warning("Unable to read optional MetricAI settings")
+        _log.warning("Unable to read AI usage settings")
         return None
 
 
 def acquire(config):
     """Share the exporter across CLI, server and worker threads in one process."""
-    global _default, _references
+    from friday.telemetry.ai_usage import UsageMonitor
+
+    telemetry = getattr(config, "telemetry", None)
+    local = (
+        getattr(telemetry, "enabled", False) is True
+        and getattr(telemetry, "ai_usage", True) is True
+    )
+    path = getattr(telemetry, "db_path", None) if local else None
     cfg = getattr(config, "metricai", None)
-    if getattr(cfg, "enabled", False) is not True:
+    export = getattr(cfg, "enabled", False) is True
+    key = os.environ.get("METRICAI_API_KEY", "").strip() if export else ""
+    intelligence = getattr(config, "intelligence", None)
+    limits = getattr(intelligence, "provider_limits", None)
+    if not isinstance(limits, dict):
+        limits = None
+    if not path and not key and not limits:
         return None
-    key = os.environ.get("METRICAI_API_KEY", "").strip()
-    if not key:
-        _log.warning("MetricAI enabled but METRICAI_API_KEY is missing")
-        return None
+    quota_path = intelligence.quota_db if limits else None
+    identity = (path, cfg.db_path if export else None, key, quota_path, repr(limits))
     with _guard:
-        if _default is None:
+        if identity in _monitors:
+            _monitors[identity][1] += 1
+            return _monitors[identity][0]
+        box = None
+        if key:
             try:
                 from friday.telemetry.metricai_export import Outbox
 
                 box = Outbox(cfg.db_path, key)
                 box.start()
-                _default = box
             except Exception:
+                box = None
                 _log.warning("MetricAI outbox unavailable")
-                return None
-        elif not _default.matches(cfg.db_path, key):
-            _log.warning("A different MetricAI project is already active")
+        if not path and not box and not limits:
             return None
-        _references += 1
-        return _default
+        monitor = UsageMonitor(path, box, "unavailable" if export and not box else "")
+        if limits:
+            from friday.engine.quotas import Quotas
+
+            monitor.quotas = Quotas(quota_path, limits)
+        _monitors[identity] = [monitor, 1]
+        return monitor
 
 
 def release(sink):
-    global _default, _references
     with _guard:
-        if sink is None or sink is not _default:
+        identity = next((k for k, (s, _) in _monitors.items() if s is sink), None)
+        if identity is None:
             return
-        _references -= 1
-        if _references:
+        _monitors[identity][1] -= 1
+        if _monitors[identity][1]:
             return
-        _default = None
+        del _monitors[identity]
     sink.close()
 
 
 @atexit.register
 def _shutdown():
-    if _default is not None:
-        _default.close()
+    with _guard:
+        for sink, _ in _monitors.values():
+            sink.close()
+        _monitors.clear()
 
 
 def _label(value, fallback="unknown"):
     if isinstance(value, str) and re.fullmatch(
         r"[a-zA-Z0-9][a-zA-Z0-9._:/+-]{0,119}", value
     ):
-        if "://" not in value and not value.startswith(("sk-", "nvapi-", "metricai_")):
+        if "://" not in value and not re.search(
+            r"(?:^|/)(?:sk-|nvapi-|metricai_|gsk_|AIza)", value, re.I
+        ):
             return value
     return fallback
 
@@ -105,6 +159,7 @@ class _Run:
         self.lock = threading.Lock()
         self.pending = 1
         self.turn = 0
+        self.outcome = None
 
     def retain(self):
         with self.lock:
@@ -119,13 +174,15 @@ class _Run:
             self.pending -= 1
             if self.pending or not self.turn:
                 return
-        self.sink.put(
-            dict(
-                event_type="session_close",
-                session_id=self.session,
-                idempotency_key=self.session,
-            )
+        event = dict(
+            event_type="session_close",
+            session_id=self.session,
+            idempotency_key=self.session,
         )
+        if getattr(self.sink, "path", None):
+            self.sink.put(event, outcome=self.outcome)
+        else:
+            self.sink.put(event)
 
 
 @contextmanager
@@ -168,7 +225,26 @@ def agent_run(fn):
     @wraps(fn)
     def wrapped(self, *args, **kwargs):
         with scope(getattr(self, "agent_id", None) or "agent"):
-            return fn(self, *args, **kwargs)
+            run = _run.get()
+            try:
+                result = fn(self, *args, **kwargs)
+            except BaseException:
+                if run:
+                    run.outcome = "failed"
+                raise
+            if run:
+                meta = getattr(result, "metadata", None) or {}
+                if isinstance(meta, dict):
+                    partial = any(
+                        meta.get(k)
+                        for k in ("incomplete", "max_turns_exceeded", "missing_source")
+                    )
+                    run.outcome = (
+                        "failed"
+                        if meta.get("error")
+                        else ("partial" if partial else "completed")
+                    )
+            return result
 
     return wrapped
 
@@ -209,15 +285,21 @@ def stream_run(fn):
 class RunContext:
     """ASGI context only. Never read request data or emit HTTP events."""
 
-    def __init__(self, app, sink):
+    def __init__(self, app, state):
         self.app = app
-        self.sink = sink
+        self.state = state
 
     async def __call__(self, request_scope, receive, send):
         if request_scope["type"] != "http":
             return await self.app(request_scope, receive, send)
-        with scope(sink=self.sink):
-            return await self.app(request_scope, receive, send)
+        foreground = _foreground.set(
+            request_scope.get("path") == "/v1/chat/completions"
+        )
+        try:
+            with scope(sink=self.state.ai_meter):
+                return await self.app(request_scope, receive, send)
+        finally:
+            _foreground.reset(foreground)
 
 
 def _get(obj, name):
@@ -252,6 +334,11 @@ class Attempt:
         self.reported = reported
         self.sink = run.sink if run else current()
         self.started = time.monotonic()
+        self.started_at = time.time()
+        self.kind = "report" if reported else _kind.get()
+        self.estimated = None
+        self.reservation = None
+        self.request_tokens = 0
         self.status = None
         self.failed = False
         self.units = {}
@@ -276,6 +363,48 @@ class Attempt:
     def __enter__(self):
         return self
 
+    def prepare(self, payload):
+        """Keep only a numeric fallback for JSON chat payloads without usage."""
+        quotas = getattr(self.sink, "quotas", None)
+        if not isinstance(payload, dict) or not (
+            getattr(self.sink, "path", None) or quotas
+        ):
+            return
+        if "messages" not in payload:
+            return
+        try:
+            prompt = {
+                k: payload[k] for k in ("system", "messages", "tools") if k in payload
+            }
+            size = len(json.dumps(prompt, ensure_ascii=False, separators=(",", ":")))
+            self.estimated = (size + 3) // 4
+        except (ValueError, TypeError, RecursionError):
+            pass
+        if quotas:
+            try:
+                cap = (
+                    payload.get("max_completion_tokens")
+                    or payload.get("max_tokens")
+                    or 0
+                )
+                self.request_tokens = (self.estimated or 0) + cap
+                self.reservation = quotas.reserve(
+                    self.provider,
+                    self.model,
+                    self.request_tokens,
+                    background=not _foreground.get(),
+                )
+            except BaseException:
+                # Admission was denied. No outbound request occurred.
+                self.run.done()
+                self.sink = None
+                raise
+
+    def response(self, response):
+        self.status = _number(response, "status_code")
+        if self.reservation:
+            self.reservation.observe_headers(response.headers)
+
     def __exit__(self, kind, exc, tb):
         self.finish(exc)
 
@@ -287,6 +416,19 @@ class Attempt:
             if status is None and exc is not None:
                 status = _number(_get(exc, "response"), "status_code")
             ok = not (exc is not None or self.failed or (status and status >= 300))
+            if self.reservation:
+                from friday.engine.recovery import retry_after
+
+                try:
+                    self.reservation.finish(
+                        status,
+                        self.units,
+                        cached=self.extra.get("cache_read_tokens", 0),
+                        delay=retry_after(exc) if exc else None,
+                        failed=not ok,
+                    )
+                except Exception:
+                    _log.warning("Quota usage unknown, keeping the reservation")
             elapsed = int(1000 * (time.monotonic() - self.started))
             event = dict(
                 session_id=self.run.session,
@@ -319,7 +461,15 @@ class Attempt:
             if self.step:
                 self.extra["step_id"], self.extra["parent_step_id"] = self.step
             event["extra"] = self.extra
-            self.sink.put(event)
+            if getattr(self.sink, "path", None):
+                self.sink.put(
+                    event,
+                    kind=self.kind,
+                    estimated=self.estimated,
+                    started=self.started_at,
+                )
+            else:
+                self.sink.put(event)
         except Exception:
             _log.warning("Unable to record AI usage")
         finally:
@@ -451,8 +601,9 @@ def post(provider, model, send, /, *args, **kwargs):
     if current() is None:
         return send(*args, **kwargs)
     with Attempt(provider, model) as attempt:
+        attempt.prepare(kwargs.get("json"))
         response = send(*args, **kwargs)
-        attempt.status = _number(response, "status_code")
+        attempt.response(response)
         try:
             attempt.observe(response.json())
         except Exception:
@@ -463,8 +614,9 @@ def post(provider, model, send, /, *args, **kwargs):
 @asynccontextmanager
 async def http_stream(provider, model, client, /, *args, **kwargs):
     with Attempt(provider, model, stream=True) as attempt:
+        attempt.prepare(kwargs.get("json"))
         async with client.stream(*args, **kwargs) as response:
-            attempt.status = _number(response, "status_code")
+            attempt.response(response)
             yield response, attempt
 
 
@@ -501,6 +653,8 @@ def _request(request):
         active.attempt = Attempt(
             old.provider, old.model, stream=old.stream, run=old.run
         )
+        active.attempt.kind = "retry"
+        active.attempt.estimated = old.estimated
         active.attempt.role, active.attempt.step, active.attempt.tool = (
             old.role,
             old.step,
@@ -508,13 +662,26 @@ def _request(request):
         )
         old.failed = True
         old.finish()
+        if old.reservation:
+            try:
+                active.attempt.request_tokens = old.request_tokens
+                active.attempt.reservation = old.reservation.quotas.reserve(
+                    old.provider,
+                    old.model,
+                    old.request_tokens,
+                    background=not _foreground.get(),
+                )
+            except BaseException:
+                active.attempt.run.done()
+                active.attempt.sink = None
+                raise
     active.attempt.requests += 1
 
 
 def _response(response):
     active = _active.get()
     if active is not None:
-        active.attempt.status = response.status_code
+        active.attempt.response(response)
 
 
 class _SDKCall:
@@ -580,6 +747,7 @@ def message_stream(messages, /, **kwargs):
             yield stream, Attempt("anthropic", kwargs.get("model"), stream=True)
         return
     call = _SDKCall("anthropic", kwargs.get("model"), messages.stream, True)
+    call.attempt.prepare(kwargs)
     with ExitStack() as stack:
         with call.sending():
             stream = stack.enter_context(messages.stream(**kwargs))
@@ -596,6 +764,7 @@ def invoke(provider, function, /, *args, _stream=False, _images=False, **kwargs)
         kwargs.setdefault("stream_options", {"include_usage": True})
     model = "search" if provider == "tavily" else kwargs.get("model")
     call = _SDKCall(provider, model, function, streaming)
+    call.attempt.prepare(kwargs)
     with call.sending():
         result = function(*args, **kwargs)
     if streaming:

@@ -454,7 +454,7 @@ export function InputArea() {
       } else {
       for await (const sseEvent of streamChat(
         { model: requestModel, messages: apiMessages, stream: true,
-          temperature: pending!.temperature, max_tokens: pending!.maxTokens, request_id: pending!.requestId,
+          temperature: pending!.temperature, max_tokens: pending!.maxTokens || undefined, request_id: pending!.requestId,
           conversation_id: pending!.conversationScoped ? pending!.conversationId : undefined },
         controller.signal,
       )) {

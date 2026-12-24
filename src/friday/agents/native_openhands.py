@@ -24,18 +24,20 @@ from friday.agents.prompt_loader import (
     load_few_shot_exemplars,
     load_system_prompt_override,
 )
+from friday.core import ai_metering as meter
 from friday.core.events import EventBus
 from friday.core.registry import AgentRegistry
 from friday.core.types import Message, Role, ToolCall, ToolResult
 from friday.engine._base import estimate_prompt_tokens
 from friday.engine._stubs import InferenceEngine
+from friday.engine.recovery import recovery_scope, retry_delay
 from friday.tools._stubs import BaseTool, ToolSpec
 from friday.tools.catalog import describe
 
 OPENHANDS_SYSTEM_PROMPT = (  # noqa: E501
     "You are an AI assistant with access to tools. "
     "Choose tools by the outcome the user wants, even if they never name a tool. "
-    "Match the request to the descriptions and inputs below. Use the most specific "
+    "Match the request to the tool descriptions and inputs. Use the most specific "
     "tool that can verify the answer with the least access. Prefer local tools "
     "for private information. Never use public search to look up private records. "
     "Use exact arithmetic for numeric results. Include the user's constraints "
@@ -67,6 +69,14 @@ OPENHANDS_SYSTEM_PROMPT = (  # noqa: E501
     "- Do NOT include <think> tags or internal reasoning "
     "in your response. Respond directly."
 )
+
+_NATIVE_TOOL_MODELS = frozenset({
+    "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "groq/openai/gpt-oss-120b",
+    "groq/openai/gpt-oss-20b",
+    "groq/qwen/qwen3.8-27b",
+})
 
 _INFORMATION_REQUEST = re.compile(
     r"^\s*(?:please\s+)?(?:what|who|where|when|why|how|summari[sz]e|describe|explain|compare|list|show)\b",
@@ -221,6 +231,8 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             prompt_builder=prompt_builder,
         )
         self._run_lock = threading.RLock()
+        # The server may subsequently wrap this engine with guardrails.
+        self._native_tools = getattr(engine, "supports_native_tools", None)
         self._executor.catalog.agent_tools = lambda: self._tools
         self._history_positions: dict[int, int] = {}
 
@@ -263,6 +275,22 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         """Truncate messages if estimated token count exceeds limit."""
         estimated_tokens = estimate_prompt_tokens(messages)
         if estimated_tokens <= max_prompt_tokens:
+            return messages
+        # Replace only exact repeats of long read results. The complete latest
+        # observation remains in the conversation with its own tool-call ID.
+        seen = set()
+        for index in range(len(messages) - 1, -1, -1):
+            message = messages[index]
+            if (message.role != Role.TOOL or len(message.text) <= 512
+                    or message.name not in ("web_search", "file_read")):
+                continue
+            key = (message.name, message.text)
+            if key in seen:
+                messages[index] = replace(
+                    message, content="[Identical result repeated later in this conversation]"
+                )
+            seen.add(key)
+        if seen and estimate_prompt_tokens(messages) <= max_prompt_tokens:
             return messages
         # Reduce older tool output first, while retaining tool-call pairing and
         # all user and system messages. A marker tells the model the source is
@@ -393,23 +421,14 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 break
         return messages
 
+    @recovery_scope()
     def _generate_with_transient_retry(self, messages: list[Message], **kwargs: Any) -> dict:
         """Retry one explicitly transient provider response without repeating tools."""
         try:
             return self._generate(messages, **kwargs)
         except Exception as exc:
-            response = getattr(exc, "response", None)
-            status = getattr(exc, "status_code", None) or getattr(response, "status_code", None)
-            if status not in (429, 503):
-                raise
-            headers = getattr(response, "headers", None) or {}
-            retry_after = headers.get("retry-after")
-            try:
-                delay = max(0.25, float(retry_after)) if retry_after is not None else 0.25
-            except (ValueError, TypeError):
-                raise exc
-            # Do not stall an interactive request for a long provider quota window.
-            if not 0 <= delay <= 2:
+            delay = retry_delay(exc)
+            if delay is None:
                 raise
             cancel_event = getattr(self._executor, "_cancel_event", None)
             if cancel_event is not None:
@@ -417,7 +436,8 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                     raise
             else:
                 time.sleep(delay)
-            return self._generate(messages, **kwargs)
+            with meter.attempt_kind("retry"):
+                return self._generate(messages, **kwargs)
 
     @staticmethod
     def _strip_tool_call_text(text: str) -> str:
@@ -545,6 +565,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
 
         return None
 
+    @recovery_scope()
     def run(
         self,
         input: str,
@@ -702,10 +723,13 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 self._emit_turn_end(turns=1)
                 return AgentResult(content=content, tool_results=[result], turns=1)
 
-        tool_descriptions = describe(entries)
-        prompt_template = (
-            load_system_prompt_override("native_openhands") or OPENHANDS_SYSTEM_PROMPT
+        override = load_system_prompt_override("native_openhands")
+        native = not override and (
+            self._native_tools if isinstance(self._native_tools, bool)
+            else self._model in _NATIVE_TOOL_MODELS
         )
+        tool_descriptions = describe(entries, native=native)
+        prompt_template = override or OPENHANDS_SYSTEM_PROMPT
         system_prompt = prompt_template.format(
             tool_descriptions=tool_descriptions,
         )
@@ -1068,24 +1092,31 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 self._emit_turn_end(turns=turns, error=True)
                 raise RuntimeError("Request stopped before the next agent step")
             turns += 1
-            # Truncate before every generate call -- tool results may have
-            # expanded the context beyond what the model supports.
-            messages = self._truncate_if_needed(messages, protected_user_text=input)
-
             gen_kwargs: dict[str, Any] = {}
             # An earlier result cannot introduce a new tool. Refresh removals,
             # policy and request-level read restrictions before every selection.
             current = [entry for entry in catalog.for_request(input)
                        if available.get(entry.spec.name) is entry.tool]
             offered = {entry.spec.name: entry for entry in current}
-            descriptions = describe(current)
+            descriptions = describe(current, native=native)
             if descriptions != tool_descriptions and messages[0].role == Role.SYSTEM:
                 messages[0] = replace(messages[0], content=messages[0].text.replace(
                     tool_descriptions, descriptions, 1,
                 ))
                 tool_descriptions = descriptions
-            if current:
-                gen_kwargs["tools"] = [entry.function() for entry in current]
+            functions = [entry.function() for entry in current]
+            if functions:
+                gen_kwargs["tools"] = functions
+
+            # Budget the serialized schema as well as messages. Leave space for
+            # evidence even when an unusually large catalog exceeds the target.
+            budget = 3000
+            if native and functions:
+                schema = _json.dumps(functions, ensure_ascii=False, separators=(",", ":"))
+                budget = min(budget, max(2048, 4096 - (len(schema) + 3) // 4))
+            messages = self._truncate_if_needed(
+                messages, max_prompt_tokens=budget, protected_user_text=input
+            )
 
             try:
                 result = self._generate_with_transient_retry(messages, **gen_kwargs)
@@ -1101,6 +1132,17 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 total_usage[k] += usage.get(k, 0)
 
             content = result.get("content") or ""
+            if result.get("finish_reason") == "length":
+                # A partial native or text action can look valid. Do not parse
+                # or execute it, or automatically spend another request.
+                self._emit_turn_end(turns=turns, error=True)
+                return AgentResult(
+                    content="The model reached its output limit before finishing. "
+                            "Increase Max tokens or ask for a shorter answer.",
+                    tool_results=all_tool_results,
+                    turns=turns,
+                    metadata={**total_usage, "incomplete": True, "output_truncated": True},
+                )
             # Strip think tags so they don't interfere with parsing
             content, json_data = self._prepare_text_response(content)
             last_content = content

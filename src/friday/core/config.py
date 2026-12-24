@@ -625,6 +625,8 @@ class IntelligenceConfig:
     model_code: str = ""
     fallback_model: str = ""
     fallbacks: list[IntelligenceFallbackConfig] = field(default_factory=list)
+    provider_limits: dict[str, dict] = field(default_factory=dict)
+    quota_db: str = field(default_factory=lambda: str(get_config_dir() / "quotas.db"))
     model_path: str = ""  # Local weights (HF repo, GGUF file, etc.)
     checkpoint_path: str = ""  # Checkpoint/adapter path
     quantization: str = "none"  # none, fp8, int8, int4, gguf_q4, gguf_q8
@@ -1223,6 +1225,7 @@ class TelemetryConfig:
     """Telemetry persistence settings."""
 
     enabled: bool = True
+    ai_usage: bool = True
     db_path: str = field(default_factory=lambda: str(get_config_dir() / "telemetry.db"))
     gpu_metrics: bool = False
     gpu_poll_interval_ms: int = 50

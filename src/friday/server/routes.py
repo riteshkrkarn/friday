@@ -25,6 +25,7 @@ from fastapi.responses import StreamingResponse
 from friday.core.paths import get_config_dir
 from friday.core.types import Message, Role, ToolCall
 from friday.engine.multi import fallback_router as _fallback_router
+from friday.engine.recovery import retry_after, status_for
 from friday.server.model_capabilities import is_embed_only_model
 from friday.server.models import (
     ChatCompletionChunk,
@@ -82,8 +83,25 @@ _AGENT_CONTEXT_LIMIT_MESSAGE = (
 )
 
 
+def _rate_limit_response(exc, detail):
+    delay = retry_after(exc)
+    headers = None
+    if delay is not None and math.isfinite(delay):
+        headers = {"Retry-After": str(max(1, math.ceil(delay)))}
+    return HTTPException(status_code=429, detail=detail, headers=headers)
+
+
 def _agent_error_message(exc: Exception) -> str:
     """Explain recognized context limits without exposing provider error details."""
+    if status_for(exc) == 429:
+        delay = retry_after(exc)
+        if delay is None and hasattr(exc, "retry_seconds"):
+            return "This request exceeds the configured token budget. Reduce the output limit or shorten the input."
+        if delay is not None and math.isfinite(delay):
+            return f"Model rate limit reached. Try again in {max(1, math.ceil(delay))} seconds."
+        return "Model rate limit reached. Wait before retrying this request."
+    if status_for(exc) in (401, 403):
+        return "The model provider denied access. Check the API key and model permissions."
     if getattr(exc, "is_context_length_error", False) is True:
         return _AGENT_CONTEXT_LIMIT_MESSAGE
     status = getattr(exc, "status_code", None) or getattr(
@@ -463,8 +481,10 @@ def _verified_agent_content(result, input_text: str = "", *, intent=None, unreso
         if excerpts:
             message += "\n\nCompleted web lookups (unverified source content):\n\n" + excerpts
         return message + _current_action_summary(result.tool_results)
-    if (getattr(result, "metadata", None) or {}).get("max_turns_exceeded"):
-        message = "I reached the step limit before completing the request."
+    metadata = getattr(result, "metadata", None) or {}
+    if metadata.get("max_turns_exceeded") or metadata.get("output_truncated"):
+        message = (result.content if metadata.get("output_truncated")
+                   else "I reached the step limit before completing the request.")
         if failures:
             message += " One or more tool calls also failed or had an uncertain outcome."
         receipts = _successful_item_receipts([
@@ -475,7 +495,9 @@ def _verified_agent_content(result, input_text: str = "", *, intent=None, unreso
         excerpts = _research_excerpts(result.tool_results)
         if excerpts:
             message += "\n\nExcerpts from completed web lookups (unverified source content):\n\n" + excerpts
-        return message + "\n\nCheck completed actions before continuing."
+        if result.tool_results or not metadata.get("output_truncated"):
+            message += "\n\nCheck completed actions before continuing."
+        return message
     if not failures:
         if intent and not intent.question:
             return _report_item_outcome(intent, result.tool_results)
@@ -1128,15 +1150,21 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                 tier=cr.tier,
                 suggested_max_tokens=suggested,
             )
-            # Bump max_tokens when complexity suggests more than what
-            # the client requested — never reduce below the request value.
-            if suggested > request_body.max_tokens:
-                request_body.max_tokens = suggested
         except Exception:
             logging.getLogger("friday.server").debug(
                 "Complexity analysis failed",
                 exc_info=True,
             )
+
+    # An explicit client limit is a ceiling, even for a reasoning model.
+    # Auto mode uses the same policy for the web client and API callers.
+    if "max_tokens" not in request_body.model_fields_set:
+        base = getattr(getattr(config, "intelligence", None), "max_tokens", None)
+        if type(base) is not int or base < 1:
+            base = request_body.max_tokens
+        request_body.max_tokens = max(
+            base, complexity_info.suggested_max_tokens if complexity_info else 0
+        )
 
     if not use_server_agent and not request_body.tools and not caller_supplied_system:
         unavailable = _unavailable_direct_action(query_text_for_complexity)
@@ -1274,18 +1302,25 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
             excerpts = _research_excerpts(completed_research)
             if excerpts:
                 detail += "\n\nExcerpts from completed web lookups (unverified source content):\n\n" + excerpts
+            if not deadline.expired() and status_for(exc) == 429:
+                raise _rate_limit_response(exc, detail) from exc
             raise HTTPException(status_code=504 if deadline.expired() else 500, detail=detail) from exc
     else:
         bus = getattr(request.app.state, "bus", None)
-        response = await asyncio.to_thread(
-            _handle_direct,
-            engine,
-            model,
-            request_body,
-            bus=bus,
-            complexity_info=complexity_info,
-            app_config=config,
-        )
+        try:
+            response = await asyncio.to_thread(
+                _handle_direct,
+                engine,
+                model,
+                request_body,
+                bus=bus,
+                complexity_info=complexity_info,
+                app_config=config,
+            )
+        except Exception as exc:
+            if status_for(exc) == 429:
+                raise _rate_limit_response(exc, _agent_error_message(exc)) from exc
+            raise
 
     # Hand the completed exchange to the background memory service.
     _remember_exchange(
@@ -1857,7 +1892,9 @@ def _handle_agent(
                 and review.limit and review.kind != "portfolio"
             )
     reason = None
-    if result.metadata.get("max_turns_exceeded"):
+    if result.metadata.get("output_truncated"):
+        reason = "output_limit"
+    elif result.metadata.get("max_turns_exceeded"):
         reason = "step_limit"
     elif result.metadata.get("incomplete"):
         reason = "partial_delegation" if delegated else "partial_report"
@@ -1884,7 +1921,7 @@ def _handle_agent(
                     ),
                     audio=audio_meta,
                 ),
-                finish_reason="stop",
+                finish_reason="length" if reason == "output_limit" else "stop",
             )
         ],
         usage=usage,
@@ -2150,7 +2187,7 @@ async def _handle_agent_stream(
             id=chunk_id,
             model=response.model,
             choices=[
-                StreamChoice(delta=DeltaMessage(), finish_reason="stop"),
+                StreamChoice(delta=DeltaMessage(), finish_reason=response.choices[0].finish_reason),
             ],
         )
         finish_data = _json.loads(finish_chunk.model_dump_json())
@@ -2272,7 +2309,7 @@ async def _handle_stream_tools(
                 choices=[
                     StreamChoice(
                         delta=DeltaMessage(
-                            content=f"\n\nError during generation: {exc}",
+                            content="\n\n" + _agent_error_message(exc),
                         ),
                         finish_reason="stop",
                     )
@@ -2456,7 +2493,7 @@ async def _handle_stream(
                 choices=[
                     StreamChoice(
                         delta=DeltaMessage(
-                            content=f"\n\nError during generation: {exc}",
+                            content="\n\n" + _agent_error_message(exc),
                         ),
                         finish_reason="stop",
                     )
@@ -2815,7 +2852,7 @@ async def savings(request: Request):
 
 
 @router.post("/v1/telemetry/reset")
-async def reset_telemetry():
+async def reset_telemetry(request: Request):
     """Clear all stored telemetry records.
 
     Useful after updating token-counting methodology — clears
@@ -2826,16 +2863,18 @@ async def reset_telemetry():
     from friday.core.config import DEFAULT_CONFIG_DIR
     from friday.telemetry.aggregator import TelemetryAggregator
 
+    monitor = getattr(request.app.state, "ai_meter", None)
+    cleared = monitor.clear_local() if monitor else 0
     db_path = DEFAULT_CONFIG_DIR / "telemetry.db"
     if not db_path.exists():
-        return {"status": "ok", "records_cleared": 0}
+        return {"status": "ok", "records_cleared": cleared}
 
     agg = TelemetryAggregator(db_path)
     try:
         count = agg.clear()
     finally:
         agg.close()
-    return {"status": "ok", "records_cleared": count}
+    return {"status": "ok", "records_cleared": count + cleared}
 
 
 @router.get("/v1/info")

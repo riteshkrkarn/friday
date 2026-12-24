@@ -95,6 +95,129 @@ def test_fallback_is_two_attempts_one_run(router, respx_mock):
         assert text not in json.dumps(events)
 
 
+def test_local_agent_fallback_and_restart(tmp_path, router, respx_mock, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from friday.agents.native_openhands import NativeOpenHandsAgent
+    from friday.core.config import JarvisConfig
+    from friday.server.app import create_app
+
+    config = JarvisConfig()
+    config.telemetry.db_path = str(tmp_path / "stats.db")
+    config.capture.enabled = config.reminders.enabled = config.traces.enabled = False
+    config.agent.context_from_memory = False
+    monkeypatch.setenv("METRICAI_API_KEY", "never-export")
+    nim = respx_mock.post(NIM).respond(429, json={"error": "private error"})
+    answer = dict(
+        ANSWER, usage=dict(USAGE, prompt_tokens_details={"cached_tokens": 40})
+    )
+    groq = respx_mock.post(GROQ).respond(200, json=answer)
+    agent = NativeOpenHandsAgent(router, "nim")
+    app = create_app(router, "nim", agent=agent, config=config)
+    with TestClient(app) as client:
+        response = client.post(
+            "/v1/chat/completions",
+            json={
+                "model": "nim",
+                "messages": [{"role": "user", "content": "sensitive user message"}],
+            },
+        )
+        assert "private answer" in response.text
+        assert nim.call_count == groq.call_count == 1
+        status = client.get("/v1/telemetry/ai").json()
+        assert status["local"] and not status["exporting"]
+        assert status["agent_runs"] == {"completed": 1}
+        success, failure = status["calls"]
+        assert success["session_id"] == failure["session_id"]
+        assert success["kind"] == "fallback" and failure["kind"] == "initial"
+        assert success["input_tokens"] == 120 and success["output_tokens"] == 30
+        assert failure["input_tokens"] is None and failure["estimated_input_tokens"] > 0
+        counts = {row["provider"]: row for row in status["last_24h"]}
+        assert counts["nvidia"]["limited"] == counts["nvidia"]["missing_usage"] == 1
+        assert counts["groq"]["fallbacks"] == counts["groq"]["last_minute"] == 1
+        assert counts["groq"]["cached_tokens"] == 40
+        for text in ("sensitive", "private", "never-export", "Bearer", "https://"):
+            assert text not in json.dumps(status)
+            assert text.encode() not in (tmp_path / "stats.ai.db").read_bytes()
+    with TestClient(app) as client:
+        assert client.get("/v1/telemetry/ai").json()["calls"] == status["calls"]
+        assert client.post("/v1/telemetry/reset").json()["records_cleared"] >= 2
+        assert not client.get("/v1/telemetry/ai").json()["calls"]
+
+
+@pytest.mark.asyncio
+async def test_local_stream_and_worker(tmp_path, monkeypatch, respx_mock):
+    from friday.core.config import JarvisConfig
+    from friday.server.cloud_router import stream_cloud
+
+    config = JarvisConfig()
+    config.telemetry.db_path = str(tmp_path / "local.db")
+    config.metricai.enabled = True
+    monkeypatch.delenv("METRICAI_API_KEY", raising=False)
+    monkeypatch.setenv("GROQ_API_KEY", "fake")
+    frames = [
+        {"choices": [{"delta": {"content": "exact answer"}}]},
+        {"choices": [], "usage": USAGE},
+    ]
+    route = respx_mock.post(GROQ).respond(
+        200,
+        text="".join("data: " + json.dumps(x) + "\n\n" for x in frames)
+        + "data: [DONE]\n\n",
+    )
+    monitor = meter.acquire(config)
+    try:
+        tokens = [
+            s async for s in stream_cloud("groq/openai/gpt-oss-120b", MESSAGES, 0, 512)
+        ]
+        assert tokens == ["exact answer"] and route.call_count == 1
+
+        def worker():
+            with meter.scope("worker"), meter.attempt_kind("retry"):
+                meter.invoke("groq", lambda **kw: {}, model="gsk_secret")
+
+        thread = threading.Thread(target=worker)
+        thread.start()
+        thread.join()
+        status = monitor.status()
+        assert not status["exporting"] and status["error"] == "unavailable"
+        unknown, stream = status["calls"]
+        assert unknown["kind"] == "retry" and unknown["model"] == "unknown"
+        assert (
+            unknown["input_tokens"] is None and "estimated_input_tokens" not in unknown
+        )
+        assert stream["stream"] and stream["input_tokens"] == 120
+        assert stream["first_token_latency_ms"] >= 0
+        assert "exact answer" not in json.dumps(status)
+    finally:
+        meter.release(monitor)
+
+
+def test_local_opt_out_and_storage_error(tmp_path):
+    from friday.core.config import JarvisConfig
+
+    config = JarvisConfig()
+    config.telemetry.ai_usage = False
+    assert meter.acquire(config) is None
+    config.telemetry.ai_usage = True
+    config.telemetry.enabled = False
+    assert meter.acquire(config) is None
+    config.telemetry.enabled = True
+    blocked = tmp_path / "file"
+    blocked.touch()
+    config.telemetry.db_path = str(blocked / "telemetry.db")
+    monitor = meter.acquire(config)
+    try:
+        with meter.scope(sink=monitor):
+            assert meter.invoke("groq", lambda: ANSWER) is ANSWER
+            with pytest.raises(ValueError, match="original error"):
+                meter.invoke(
+                    "groq", lambda: (_ for _ in ()).throw(ValueError("original error"))
+                )
+        assert monitor.status()["local_dropped"] == 2
+    finally:
+        meter.release(monitor)
+
+
 def test_sdk_retries_are_real_attempts(events):
     import openai
 
@@ -277,6 +400,7 @@ def test_app_sends_ai_only(tmp_path, monkeypatch, stream):
     config = JarvisConfig()
     config.metricai.enabled = True
     config.metricai.db_path = str(tmp_path / "events.db")
+    config.telemetry.db_path = str(tmp_path / "telemetry.db")
     config.metricai.pricing = {"groq:gpt": "unpriced"}
     config.agent.context_from_memory = False
     config.capture.enabled = config.reminders.enabled = False

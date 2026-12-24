@@ -241,7 +241,8 @@ def _wrap_create(orig: Callable[..., Any]) -> Callable[..., Any]:
             local_last_exc: Optional[BaseException] = None
             for attempt in range(3):
                 try:
-                    return meter.hybrid_create("local", orig, self, *args, **kwargs)
+                    with meter.attempt_kind("retry" if attempt else None):
+                        return meter.hybrid_create("local", orig, self, *args, **kwargs)
                 except BaseException as exc:  # noqa: BLE001
                     try:
                         import openai
@@ -266,7 +267,7 @@ def _wrap_create(orig: Callable[..., Any]) -> Callable[..., Any]:
         last_exc: Optional[BaseException] = None
         for attempt in range(_MAX_RETRIES + 1):
             try:
-                with _SEM:
+                with _SEM, meter.attempt_kind("retry" if attempt else None):
                     return meter.hybrid_create("openai", orig, self, *args, **kwargs)
             except BaseException as exc:  # noqa: BLE001
                 if not _is_retryable(exc):

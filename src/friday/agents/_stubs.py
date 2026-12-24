@@ -320,12 +320,24 @@ class BaseAgent(ABC):
         gen_kwargs.update(extra_kwargs)
         from friday.engine.cancellation import generate_cancellable
 
+        max_tokens = self._max_tokens
+        if gen_kwargs.get("response_format") == {"type": "json_object"} and messages:
+            # Short interpreter replies may quote the user's exact evidence.
+            # Leave extra room for lengthy input and internal reasoning.
+            from friday.learning.routing.complexity import is_thinking_model
+
+            thinking = is_thinking_model(self._model) or self._model.startswith(
+                ("groq/openai/gpt-oss-", "groq/qwen/qwen3")
+            )
+            allowance = max(1024, len(messages[-1].text) // 2 + 256)
+            max_tokens = min(max_tokens, allowance * (2 if thinking else 1))
+
         result = generate_cancellable(
             self._engine,
             messages,
             model=self._model,
             temperature=self._temperature,
-            max_tokens=self._max_tokens,
+            max_tokens=max_tokens,
             **gen_kwargs,
         )
 

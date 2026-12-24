@@ -52,13 +52,26 @@ class ParcelLookup(BaseTool):
         return ToolResult(tool_name=self.spec.name, content="Sample depot")
 
 
-def app_with(*tools, policy=None):
+def app_with(*tools, policy=None, supports_native_tools=None):
     cfg = JarvisConfig()
     cfg.capture.enabled = cfg.reminders.enabled = cfg.agent.context_from_memory = False
-    engine = MagicMock(engine_id="mock")
+    engine = MagicMock(engine_id="mock", supports_native_tools=supports_native_tools)
     agent = NativeOpenHandsAgent(engine, "mock", tools=list(tools))
     app = create_app(engine, "mock", agent=agent, config=cfg, capability_policy=policy)
     return app, engine, agent._executor
+
+
+def test_native_schema_is_not_repeated_behind_server_guardrails():
+    lookup = ParcelLookup()
+    app, engine, _ = app_with(lookup, supports_native_tools=True)
+    engine.generate.return_value = {"content": "Please provide the tracking number."}
+    with TestClient(app) as client:
+        ask(client, "Where is my delivery?", request_id=None)
+    call = engine.generate.call_args
+    assert call.kwargs["tools"][0]["function"]["description"] == lookup.spec.description
+    prompt = call.args[0][0].text
+    assert lookup.spec.description not in prompt
+    assert "network:fetch" in prompt and "delivery_service" in prompt
 
 
 def propose(name="dispatch_board", **params):

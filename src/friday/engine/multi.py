@@ -8,36 +8,17 @@ from collections.abc import AsyncIterator, Sequence
 from contextvars import ContextVar
 from typing import Any, Dict, List
 
-import httpx
-
 from friday.core import ai_metering as meter
 from friday.core.types import Message
 from friday.engine._base import (
     EngineConnectionError,
-    EngineContextLengthError,
     InferenceEngine,
 )
 from friday.engine._stubs import StreamChunk
 from friday.engine.cancellation import raise_if_inference_cancelled
+from friday.engine.recovery import can_switch, recovery, recovery_scope
 
 logger = logging.getLogger(__name__)
-
-
-def _can_retry(exc: Exception) -> bool:
-    """Retry only provider availability failures, never prompt/guardrail errors."""
-    if isinstance(exc, EngineContextLengthError) or getattr(
-        exc, "is_context_length_error", False
-    ):
-        return False
-    status = getattr(exc, "status_code", None) or getattr(
-        getattr(exc, "response", None), "status_code", None
-    )
-    if isinstance(status, int):
-        return status in (404, 408, 429) or 500 <= status < 600
-    return isinstance(
-        exc,
-        (EngineConnectionError, httpx.TransportError, ConnectionError, TimeoutError),
-    ) or type(exc).__name__ in ("APIConnectionError", "APITimeoutError")
 
 
 def fallback_router(engine: Any):
@@ -184,6 +165,7 @@ class MultiEngine(InferenceEngine):
         )
 
     @meter.scope()
+    @recovery_scope()
     def generate(
         self,
         messages: Sequence[Message],
@@ -194,25 +176,29 @@ class MultiEngine(InferenceEngine):
         **kwargs: Any,
     ) -> Dict[str, Any]:
         raise_if_inference_cancelled()
-        routes = self._routes(model)
+        budget = recovery()
+        routes = self._routes(budget.selected.get(model, model))
         for index, (candidate, engine) in enumerate(routes):
             raise_if_inference_cancelled()
             self._active_model.set(candidate)
             try:
-                result = engine.generate(
-                    messages,
-                    model=candidate,
-                    temperature=temperature,
-                    max_tokens=max_tokens,
-                    **kwargs,
-                )
+                with meter.attempt_kind("fallback" if index else None):
+                    result = engine.generate(
+                        messages,
+                        model=candidate,
+                        temperature=temperature,
+                        max_tokens=max_tokens,
+                        **kwargs,
+                    )
                 raise_if_inference_cancelled()
                 if self.uses_fallbacks(model):
                     result["model"] = candidate
+                    if candidate != model:
+                        budget.selected[model] = candidate
                 return result
             except Exception as exc:
                 raise_if_inference_cancelled()
-                if index == len(routes) - 1 or not _can_retry(exc):
+                if not can_switch(exc, routes, index, budget):
                     raise
                 logger.warning(
                     "Model %s failed; trying configured fallback %s",
@@ -238,13 +224,14 @@ class MultiEngine(InferenceEngine):
             self._active_model.set(candidate)
             emitted = False
             try:
-                async for token in engine.stream(
+                stream = engine.stream(
                     messages,
                     model=candidate,
                     temperature=temperature,
                     max_tokens=max_tokens,
                     **kwargs,
-                ):
+                )
+                async for token in meter.routed_stream(stream, index):
                     raise_if_inference_cancelled()
                     emitted = True
                     yield token
@@ -252,7 +239,7 @@ class MultiEngine(InferenceEngine):
                 return
             except Exception as exc:
                 raise_if_inference_cancelled()
-                if emitted or index == len(routes) - 1 or not _can_retry(exc):
+                if emitted or not can_switch(exc, routes, index, recovery()):
                     raise
                 logger.warning(
                     "Model %s failed; trying configured fallback %s",
@@ -276,9 +263,8 @@ class MultiEngine(InferenceEngine):
             self._active_model.set(candidate)
             emitted = False
             try:
-                async for chunk in engine.stream_full(
-                    messages, model=candidate, **kwargs
-                ):
+                stream = engine.stream_full(messages, model=candidate, **kwargs)
+                async for chunk in meter.routed_stream(stream, index):
                     raise_if_inference_cancelled()
                     emitted = True
                     yield chunk
@@ -286,7 +272,7 @@ class MultiEngine(InferenceEngine):
                 return
             except Exception as exc:
                 raise_if_inference_cancelled()
-                if emitted or index == len(routes) - 1 or not _can_retry(exc):
+                if emitted or not can_switch(exc, routes, index, recovery()):
                     raise
                 logger.warning(
                     "Model %s failed; trying configured fallback %s",

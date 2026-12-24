@@ -23,8 +23,10 @@ def test_transient_error_retries_the_same_step_once(monkeypatch, status):
     agent._generate = MagicMock(side_effect=[provider_error(status), {"content": "ok"}])
     wait = MagicMock()
     monkeypatch.setattr("friday.agents.native_openhands.time.sleep", wait)
-    messages = [Message(role=Role.USER, content="Original objective"),
-                Message(role=Role.TOOL, content="Completed result", tool_call_id="one")]
+    messages = [
+        Message(role=Role.USER, content="Original objective"),
+        Message(role=Role.TOOL, content="Completed result", tool_call_id="one"),
+    ]
     assert agent._generate_with_transient_retry(messages)["content"] == "ok"
     assert agent._generate.call_count == 2
     assert agent._generate.call_args_list[0].args[0] is messages
@@ -32,8 +34,10 @@ def test_transient_error_retries_the_same_step_once(monkeypatch, status):
     wait.assert_called_once_with(0.25)
 
 
-@pytest.mark.parametrize("error", [provider_error(400), provider_error(429, "30"),
-                                    provider_error(503, "tomorrow")])
+@pytest.mark.parametrize(
+    "error",
+    [provider_error(400), provider_error(429, "30"), provider_error(503, "tomorrow")],
+)
 def test_nontransient_and_long_retry_windows_do_not_retry(monkeypatch, error):
     agent = NativeOpenHandsAgent(MagicMock(), "test-model")
     agent._generate = MagicMock(side_effect=error)
@@ -62,3 +66,59 @@ def test_second_failure_is_not_retried_again(monkeypatch):
     with pytest.raises(httpx.HTTPStatusError):
         agent._generate_with_transient_retry([])
     assert agent._generate.call_count == 2
+
+
+@pytest.mark.parametrize("status", [429, 503])
+def test_six_routes_share_one_recovery_per_message(monkeypatch, status):
+    from friday.engine.multi import MultiEngine
+
+    engines = []
+    routes = []
+    for i in range(6):
+        key = f"provider-{i}"
+        engine = MagicMock()
+        engine.list_models.return_value = [key]
+        engine.generate.side_effect = provider_error(status, "1")
+        engines.append((key, engine))
+        routes.append((key, key))
+    agent = NativeOpenHandsAgent(MultiEngine(engines, fallbacks=routes), "provider-0")
+    wait = MagicMock()
+    monkeypatch.setattr("friday.agents.native_openhands.time.sleep", wait)
+    for _ in range(2):
+        with pytest.raises(httpx.HTTPStatusError):
+            agent.run("Explain the sky")
+    assert [engine.generate.call_count for _, engine in engines] == [2, 2, 0, 0, 0, 0]
+    wait.assert_not_called()
+
+
+def test_successful_fallback_is_kept_for_remaining_steps():
+    from friday.engine.multi import MultiEngine
+    from friday.engine.recovery import recovery_scope
+
+    primary = MagicMock()
+    primary.list_models.return_value = ["first"]
+    primary.generate.side_effect = provider_error(429, "30")
+    other = MagicMock()
+    other.list_models.return_value = ["second"]
+    other.generate.side_effect = [{"content": "work"}, provider_error(503)]
+    router = MultiEngine(
+        [("p", primary), ("s", other)], fallbacks=[("first", "p"), ("second", "s")]
+    )
+    agent = NativeOpenHandsAgent(router, "first")
+    with recovery_scope():
+        assert agent._generate_with_transient_retry([])["content"] == "work"
+        with pytest.raises(httpx.HTTPStatusError):
+            agent._generate_with_transient_retry([])
+    assert primary.generate.call_count == 1
+    assert other.generate.call_count == 2
+
+
+def test_deadline_hint_and_quota_message(monkeypatch):
+    from friday.engine.recovery import retry_after
+    from friday.server.routes import _agent_error_message
+
+    monkeypatch.setattr("friday.engine.recovery.time.time", lambda: 0)
+    error = provider_error(429, "Thu, 01 Jan 1970 00:00:42 GMT")
+    assert retry_after(error) == 42
+    assert "42 seconds" in _agent_error_message(error)
+    assert "provider error" not in _agent_error_message(error)

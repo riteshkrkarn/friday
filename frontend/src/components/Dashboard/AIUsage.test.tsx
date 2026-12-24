@@ -38,3 +38,24 @@ it('shows attempts, missing units and delivery status only when enabled', async 
   expect(container.textContent).toContain('No AI calls recorded');
   await act(async () => root.unmount());
 });
+
+it('shows local counts and clearly separates estimates from provider totals', async () => {
+  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+  const container = document.createElement('div');
+  const root = createRoot(container);
+  vi.mocked(apiFetch).mockResolvedValueOnce(Response.json({
+    enabled: true, local: true, exporting: false, agent_runs: { completed: 1 },
+    last_24h: [{ provider: 'groq', model: 'gpt', attempts: 2, last_minute: 2,
+      retries: 1, fallbacks: 0, failures: 1, limited: 1, input_tokens: 50,
+      output_tokens: 10, cached_tokens: 3, missing_usage: 1 }],
+    calls: [{ provider: 'groq', model: 'gpt', kind: 'retry', estimated_input_tokens: 40,
+      extra: { provider_status: 429 }, success: false }],
+  }));
+  await act(async () => root.render(<AIUsage />));
+  expect(container.textContent).toContain('1 completed');
+  expect(container.textContent).toContain('50 / 10');
+  expect(container.textContent).toContain('~40 in / — out');
+  expect(container.textContent).toContain('MetricAI export is off');
+  expect(container.textContent).not.toContain('queued');
+  await act(async () => root.unmount());
+});

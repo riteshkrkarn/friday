@@ -583,15 +583,19 @@ def create_app(
         usage_config = config if config is not None else load_config()
     except Exception:
         usage_config = None
-    usage_sink = meter.acquire(usage_config)
-    app.state.ai_meter = usage_sink
-    app.add_middleware(meter.RunContext, sink=usage_sink)
+    app.state.ai_meter = None
+    app.add_middleware(meter.RunContext, state=app.state)
+
+    @app.on_event("startup")
+    def start_ai_meter():
+        app.state.ai_meter = meter.acquire(usage_config)
 
     @app.get("/v1/telemetry/ai")
     def ai_usage():
+        usage_sink = app.state.ai_meter
         if usage_sink is not None:
             status = usage_sink.status()
-            pricing = usage_config.metricai.pricing
+            pricing = getattr(getattr(usage_config, "metricai", None), "pricing", {})
             for call in status["calls"]:
                 key = f"{call['provider']}:{call['model']}"
                 value = pricing.get(key) if isinstance(pricing, dict) else None
@@ -604,7 +608,8 @@ def create_app(
 
     @app.on_event("shutdown")
     def stop_ai_meter():
-        meter.release(usage_sink)
+        meter.release(app.state.ai_meter)
+        app.state.ai_meter = None
 
     # Wire up external analytics if enabled (PostHog) — never block startup.
     # Note: we do NOT fire app_opened here. The frontend owns that event

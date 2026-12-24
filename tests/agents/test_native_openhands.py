@@ -93,6 +93,41 @@ def _engine_response(content, **extra):
     return base
 
 
+def test_native_prompt_has_one_schema_and_retains_permissions():
+    engines = []
+    for model in ("unknown", "groq/openai/gpt-oss-120b"):
+        engine = MagicMock()
+        engine.generate.return_value = _engine_response("four")
+        agent = NativeOpenHandsAgent(engine, model, tools=[_CalculatorStub()])
+        assert agent.run("How much is two plus two?").content == "four"
+        engines.append(engine.generate.call_args)
+    text, native = engines
+    assert text.kwargs["tools"] == native.kwargs["tools"]
+    assert text.kwargs["tools"][0]["function"]["description"] == "Math calculator."
+    assert "Math calculator." in text.args[0][0].text
+    assert "Math calculator." not in native.args[0][0].text
+    assert "Data destination:" in native.args[0][0].text
+    assert "calculator" in native.args[0][0].text
+
+
+def test_repeated_evidence_keeps_pairing_citation_correction_and_receipt():
+    agent = NativeOpenHandsAgent(MagicMock(), "unknown")
+    evidence = "https://example.test/ " + "evidence " * 100
+    messages = [
+        Message(role=Role.USER, content="Never edit anything"),
+        Message(role=Role.TOOL, name="web_search", tool_call_id="one", content=evidence),
+        Message(role=Role.TOOL, name="web_search", tool_call_id="two", content=evidence),
+        Message(role=Role.TOOL, name="item_store", tool_call_id="three", content="saved id 4"),
+        Message(role=Role.USER, content="Actually, only show the citation"),
+    ]
+    result = agent._truncate_if_needed(messages, max_prompt_tokens=400)
+    assert [m.tool_call_id for m in result[1:4]] == ["one", "two", "three"]
+    assert "Identical result" in result[1].text
+    assert result[2].text == evidence and result[3].text == "saved id 4"
+    assert result[0].text == "Never edit anything"
+    assert result[-1].text == "Actually, only show the citation"
+
+
 # ---------------------------------------------------------------------------
 # Registration tests
 # ---------------------------------------------------------------------------

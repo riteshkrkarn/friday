@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Tuple
 import httpx
 
 from friday.core import ai_metering as meter
+from friday.engine.recovery import recovery
 from friday.core.registry import EngineRegistry
 from friday.core.types import Message
 from friday.engine._base import (
@@ -279,11 +280,13 @@ def _chat_completion_with_temperature_retry(
     try:
         return meter.invoke(provider, client.chat.completions.create, **create_kwargs)
     except Exception as exc:
-        if "temperature" in create_kwargs and _is_unsupported_temperature_error(exc):
+        if ("temperature" in create_kwargs and _is_unsupported_temperature_error(exc)
+                and recovery().claim()):
             create_kwargs.pop("temperature", None)
-            return meter.invoke(
-                provider, client.chat.completions.create, **create_kwargs
-            )
+            with meter.attempt_kind("retry"):
+                return meter.invoke(
+                    provider, client.chat.completions.create, **create_kwargs
+                )
         raise
 
 

@@ -173,13 +173,17 @@ class IntegrationTool(BaseTool):
             GITHUB: ["api.github.com", "offline_container", "chat_model"],
             YOUTUBE: ["www.youtube.com", "offline_container", "chat_model"],
         }
+        # Study sessions are selected locally. Avoid suggesting query or URL
+        # fields to models when the only valid call is an empty object.
+        inputs = (
+            " No parameters. Call with {}."
+            if key == LEARN
+            else " Call with {} only. Friday supplies the selected input. "
+            "Never add a query, URL or other argument."
+        )
         return ToolSpec(
             name=key,
-            description=(
-                APPS[key][2]
-                + " Call with {} only. Friday supplies the selected input. "
-                "Never add a query, URL or other argument."
-            ),
+            description=APPS[key][2] + inputs,
             category="skill",
             parameters={
                 "type": "object",
