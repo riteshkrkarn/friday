@@ -5,11 +5,17 @@ from __future__ import annotations
 import ast
 import math
 import operator
+import re
+from functools import lru_cache
 from typing import Any
 
 from friday.core.registry import ToolRegistry
 from friday.core.types import ToolResult
 from friday.tools._stubs import BaseTool, ToolSpec
+
+# Only bounded, literal arithmetic. Exclude comments, names, powers, division
+# and functions so that cache entries are finite and independent of settings.
+_CACHEABLE = re.compile(r"-?[0-9]{1,12}(?: *[+*-] *[0-9]{1,12}){1,8}")
 
 # Allowed binary operators
 _BINOPS = {
@@ -117,6 +123,11 @@ class CalculatorTool(BaseTool):
 
     tool_id = "calculator"
 
+    def __init__(self):
+        # Cache only numbers on this tool instance. The executor still checks
+        # grants, cancellation and quotas, and each call gets a new ToolResult.
+        self._evaluate_integer = lru_cache(maxsize=64)(safe_eval)
+
     @property
     def spec(self) -> ToolSpec:
         return ToolSpec(
@@ -151,7 +162,14 @@ class CalculatorTool(BaseTool):
                 success=False,
             )
         try:
-            result = safe_eval(expression)
+            if (
+                isinstance(expression, str)
+                and len(expression) <= 64
+                and _CACHEABLE.fullmatch(expression)
+            ):
+                result = self._evaluate_integer(expression)
+            else:
+                result = safe_eval(expression)
             return ToolResult(
                 tool_name="calculator",
                 content=str(result),

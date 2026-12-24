@@ -242,6 +242,18 @@ def test_no_local_date_read_for_mixed_or_vague_requests(chat, question):
     engine.generate.assert_called_once()
 
 
+def test_warm_calculation_is_unavailable_after_revocation(chat):
+    agent, engine, _, context = chat
+    for _ in range(2):
+        assert "24" in agent.run("What is 15 + 9?", context).content
+    engine.generate.assert_not_called()
+    agent._executor.catalog.set_enabled("calculator", False)
+    engine.generate.return_value = {"content": "Unavailable"}
+    result = agent.run("What is 15 + 9?", context)
+    assert not result.tool_results and result.content == "Unavailable"
+    engine.generate.assert_called_once()
+
+
 def test_local_deadline_does_not_send_even_shareable_excerpts(chat):
     agent, engine, _, context = chat
     index("notion", cloud=True)

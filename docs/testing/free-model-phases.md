@@ -40,3 +40,16 @@ For phases 3–5 the live control uses an immediate simulated primary outage fol
 | --- | ---: | ---: | ---: | ---: | --- |
 | NIM | 57 → 57 | 101 → 100 | 158 → 157 | 1,511.75 → 1,781.98 | 3/3 → 3/3 |
 | Groq | 107 → 107 | 78 → 78 | 185 → 185 | 564.95 → 275.32 | 3/3 → 3/3 |
+
+## 4. Bounded calculation cache
+
+Starting at `d8657fdb`, the calculator can reuse a number for an identical short integer expression with addition, subtraction or multiplication. Each instance retains at most 64 expressions and numeric results in memory. No Chat answers, source searches, writes, failed calculations or external tool responses enter this cache. The executor still checks access and limits, and creates a fresh result each time.
+
+137 tests passed, including eviction, separate tool instances, mutable result isolation and revoked grants. An offline microbenchmark warmed one calculator with `13 * 9 + 2` and timed nine batches of 1,000 repeated calls to `execute` per version. The median batch mean fell from 149.679 to 1.878 microseconds per call. Every result was 119.0. Both versions used zero tokens. This saves about 0.15 ms per repeat on this machine.
+
+The phase 3 final control provides the baseline for the unchanged provider path. The offline control took 0.187 → 0.251 ms and passed 3/3. Two additional live requests verified that ordinary model responses still bypass the calculation cache.
+
+| Live backup | Input | Output | Total | Router ms | Quality |
+| --- | ---: | ---: | ---: | ---: | --- |
+| NIM | 57 → 57 | 100 → 101 | 157 → 158 | 1,781.98 → 1,871.90 | 3/3 → 3/3 |
+| Groq | 107 → 107 | 78 → 78 | 185 → 185 | 275.32 → 329.18 | 3/3 → 3/3 |

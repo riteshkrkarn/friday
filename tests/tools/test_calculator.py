@@ -9,6 +9,41 @@ import pytest
 from friday.tools.calculator import CalculatorTool, safe_eval
 
 
+def test_cache_reuses_only_the_number_and_is_scoped_to_the_tool(monkeypatch):
+    from unittest.mock import Mock
+
+    evaluate = Mock(wraps=safe_eval)
+    monkeypatch.setattr("friday.tools.calculator.safe_eval", evaluate)
+    tool = CalculatorTool()
+    first = tool.execute(expression="13 * 9 + 2")
+    first.content = "edited"
+    second = tool.execute(expression="13 * 9 + 2")
+    assert second is not first and second.content == "119.0"
+    evaluate.assert_called_once()
+    CalculatorTool().execute(expression="13 * 9 + 2")
+    assert evaluate.call_count == 2
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["1/0", "3.14 + 1", "2**3", "1 # private", "abs(-4)", "bad", "1+" + " " * 64 + "2"],
+)
+def test_uncached_expressions_do_not_populate_cache(value):
+    tool = CalculatorTool()
+    for _ in range(2):
+        tool.execute(expression=value)
+    assert tool._evaluate_integer.cache_info().currsize == 0
+
+
+def test_bounded_integer_cache_evicts_old_entries():
+    tool = CalculatorTool()
+    for i in range(65):
+        assert tool.execute(expression=f"{i}+1").success
+    assert tool._evaluate_integer.cache_info().currsize == 64
+    tool.execute(expression="0+1")
+    assert tool._evaluate_integer.cache_info().misses == 66
+
+
 class TestSafeEval:
     def test_addition(self):
         assert safe_eval("2 + 3") == 5
