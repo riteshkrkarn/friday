@@ -1,4 +1,4 @@
-"""Workers AI GPT-OSS, with admission control independent of optional telemetry."""
+"""Workers AI text chat, with admission control independent of optional telemetry."""
 
 from __future__ import annotations
 
@@ -23,15 +23,30 @@ from friday.engine._base import (
 )
 from friday.engine._stubs import StreamChunk
 from friday.engine.cancellation import raise_if_inference_cancelled
+from friday.engine.cloudflare_models import CHAT_MODELS, DEFAULT_MODEL
 from friday.engine.quotas import Limited, Quotas
 
 logger = logging.getLogger(__name__)
-MODEL_ID = "openai/gpt-oss-120b"
-MODEL = "cloudflare/" + MODEL_ID
+MODEL = DEFAULT_MODEL
+MODEL_ID = MODEL.removeprefix("cloudflare/")
 WIRE_MODEL = "@cf/" + MODEL_ID
+_WIRE_MODELS = {name: "@cf/" + name.removeprefix("cloudflare/") for name in CHAT_MODELS}
+_RATES = {wire: CHAT_MODELS[name] for name, wire in _WIRE_MODELS.items()}
 DAILY_LIMIT = 8_000
 _MICRO = 1_000_000
 _DAY = 86_400
+
+
+def reservation_cost(payload: dict) -> int:
+    """Cost in micro-Neurons, including chat framing and all possible output."""
+    spec = _RATES.get(payload.get("model"))
+    if spec is None:
+        raise ValueError("Unknown Workers AI chat model")
+    if type(payload.get("max_tokens")) is not int or payload["max_tokens"] <= 0:
+        raise ValueError("Cloudflare requires a positive output limit")
+    size = len(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+    size += 512 + 32 * len(payload["messages"]) + 128 * len(payload.get("tools", []))
+    return size * spec.input_rate + payload["max_tokens"] * spec.output_rate
 
 
 class NeuronBudget:
@@ -45,14 +60,7 @@ class NeuronBudget:
         self.limit = limit * _MICRO
 
     def reserve(self, payload):
-        # UTF-8 bytes bound text tokens, including serialized tool definitions.
-        # Pad for the hidden chat template and tool-call framing. GPT-OSS rates:
-        # https://developers.cloudflare.com/workers-ai/platform/pricing/
-        size = len(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
-        size += (
-            512 + 32 * len(payload["messages"]) + 128 * len(payload.get("tools", []))
-        )
-        maximum = size * 31_818 + payload["max_tokens"] * 68_182
+        maximum = reservation_cost(payload)
         raise_if_inference_cancelled()
         if maximum > self.limit:
             raise Limited(None)
@@ -95,7 +103,7 @@ class NeuronBudget:
 
 @EngineRegistry.register("cloudflare")
 class CloudflareEngine(InferenceEngine):
-    """Only the configured text model is allowed through this metered endpoint."""
+    """Expose allowlisted models only when credentials and a budget exist."""
 
     engine_id = "cloudflare"
     is_cloud = True
@@ -120,40 +128,52 @@ class CloudflareEngine(InferenceEngine):
         return self._budget is not None
 
     def can_serve(self, model):
-        return model == MODEL and self.health()
+        return model in CHAT_MODELS and self.health()
 
     def list_models(self):
-        return [MODEL] if self.health() else []
+        return list(CHAT_MODELS) if self.health() else []
 
-    def _prepare(self, messages, model, temperature, max_tokens, stream, options):
-        if not self.can_serve(model):
-            raise EngineConnectionError("Cloudflare Workers AI is unavailable")
-        if type(max_tokens) is not int or max_tokens <= 0:
-            raise ValueError("Cloudflare requires a positive output limit")
+    @staticmethod
+    def build_payload(messages, model, temperature, max_tokens, stream, options):
+        """Build the same text request for offline budgeting and live inference."""
+        spec = CHAT_MODELS[model]
         rows = messages_to_dicts(messages)
         for row in rows:
             if row.get("images") or not isinstance(row.get("content") or "", str):
-                raise ValueError("Cloudflare GPT-OSS accepts text only")
+                raise ValueError("Friday's Workers AI adapter accepts text only")
             if row["content"] is None:
                 row["content"] = ""
         # Allowlist inference options. Never forward SDK headers, an alternate
         # model, multiple completions or another token limit around the budget.
         payload = dict(
-            model=WIRE_MODEL,
+            model=_WIRE_MODELS[model],
             messages=rows,
             temperature=temperature,
             max_tokens=max_tokens,
             stream=stream,
         )
-        for key in ("reasoning_effort", "top_p", "stop", "response_format", "seed"):
+        for key in ("top_p", "stop", "response_format", "seed"):
             if options.get(key) is not None:
                 payload[key] = options[key]
-        if options.get("tools") and options.get("tool_choice") != "none":
+        if options.get("reasoning_effort") in spec.efforts:
+            payload["reasoning_effort"] = options["reasoning_effort"]
+        choice = options.get("tool_choice")
+        if not spec.tools and choice not in (None, "auto", "none"):
+            raise ValueError("This Workers AI model cannot require native tool calls")
+        if spec.tools and options.get("tools") and choice != "none":
             payload["tools"] = options["tools"]
-            if options.get("tool_choice") is not None:
-                payload["tool_choice"] = options["tool_choice"]
+            if choice is not None:
+                payload["tool_choice"] = choice
         if stream:
             payload["stream_options"] = {"include_usage": True}
+        return payload
+
+    def _prepare(self, messages, model, temperature, max_tokens, stream, options):
+        if not self.can_serve(model):
+            raise EngineConnectionError("Cloudflare Workers AI is unavailable")
+        payload = self.build_payload(
+            messages, model, temperature, max_tokens, stream, options
+        )
         try:
             reservation = self._budget.reserve(payload)
         except (sqlite3.Error, OSError):
@@ -185,7 +205,11 @@ class CloudflareEngine(InferenceEngine):
         with httpx.Client(**self._client_options()) as client:
             raise_if_inference_cancelled()
             response = meter.post(
-                "cloudflare", MODEL_ID, client.post, self._url, json=payload
+                "cloudflare",
+                model.removeprefix("cloudflare/"),
+                client.post,
+                self._url,
+                json=payload,
             )
             self._check(response)
             data = response.json()
@@ -198,7 +222,7 @@ class CloudflareEngine(InferenceEngine):
         result = dict(
             content=msg.get("content") or "",
             usage=usage,
-            model=MODEL,
+            model=model,
             finish_reason=choice.get("finish_reason") or "stop",
             cost_usd=0.0,
         )
@@ -233,7 +257,12 @@ class CloudflareEngine(InferenceEngine):
         async with httpx.AsyncClient(**self._client_options()) as client:
             raise_if_inference_cancelled()
             async with meter.http_stream(
-                "cloudflare", MODEL_ID, client, "POST", self._url, json=payload
+                "cloudflare",
+                model.removeprefix("cloudflare/"),
+                client,
+                "POST",
+                self._url,
+                json=payload,
             ) as (response, attempt):
                 self._check(response)
                 async for line in response.aiter_lines():

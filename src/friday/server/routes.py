@@ -2443,7 +2443,11 @@ async def _handle_stream(
                     from friday.engine.multi import MultiEngine
 
                     _inner = getattr(engine, "_inner", engine)
-                    if isinstance(_inner, MultiEngine) and not use_fallback_router:
+                    if (
+                        isinstance(_inner, MultiEngine)
+                        and not use_fallback_router
+                        and telemetry_engine != "cloudflare"
+                    ):
                         _routed = _inner._engine_for(model)
                         if _routed is not None and getattr(_routed, "is_cloud", False):
                             _use_local_fallback = True

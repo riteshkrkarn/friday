@@ -36,6 +36,7 @@ from friday.core.registry import AgentRegistry
 from friday.core.types import Message, Role, ToolCall, ToolResult
 from friday.engine._base import estimate_prompt_tokens
 from friday.engine._stubs import InferenceEngine
+from friday.engine.cloudflare_models import NATIVE_TOOL_MODELS as CLOUDFLARE_TOOL_MODELS
 from friday.engine.recovery import recovery_scope, retry_delay
 from friday.tools._stubs import BaseTool, ToolSpec
 from friday.tools.catalog import describe
@@ -80,7 +81,7 @@ _NATIVE_TOOL_MODELS = frozenset({
     "nvidia/nemotron-3.5-super-vl-120b-a12b",
     "nvidia/nemotron-3.5-lightning-30b-a3b",
     "groq/openai/gpt-oss-120b",
-    "cloudflare/openai/gpt-oss-120b",
+    *CLOUDFLARE_TOOL_MODELS,
     "groq/openai/gpt-oss-20b",
     "groq/qwen/qwen3.8-27b",
 })

@@ -157,6 +157,10 @@ class MultiEngine(InferenceEngine):
                     if owner is engine and self._model_key_map.get(model) == key
                 ]
             for model_id in model_ids:
+                # Keep Workers AI requests on the adapter that enforces the
+                # shared Neuron budget, even if a proxy repeats a manual ID.
+                if model_id.startswith("cloudflare/") and key != "cloudflare":
+                    continue
                 # A general proxy can also advertise the profile's default
                 # model. Do not let discovery order replace its named owner.
                 if key_map.get(model_id) == configured.get(model_id, ""):

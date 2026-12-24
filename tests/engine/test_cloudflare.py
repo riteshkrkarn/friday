@@ -15,7 +15,18 @@ from friday.core.types import Message, Role
 from friday.engine._base import EngineConnectionError
 from friday.engine._discovery import _make_engine
 from friday.engine._stubs import InferenceEngine, StreamChunk
-from friday.engine.cloudflare import MODEL, WIRE_MODEL, CloudflareEngine, NeuronBudget
+from friday.engine.cloudflare import (
+    MODEL,
+    WIRE_MODEL,
+    CloudflareEngine,
+    NeuronBudget,
+    reservation_cost,
+)
+from friday.engine.cloudflare_models import (
+    CHAT_MODELS,
+    MANUAL_MODELS,
+    NATIVE_TOOL_MODELS,
+)
 from friday.engine.multi import MultiEngine
 from friday.engine.quotas import Limited
 from friday.engine.recovery import recovery_scope
@@ -70,7 +81,7 @@ def test_optional_config_and_credentials(cfg, monkeypatch):
     assert ai.background_model == MODEL
     assert ai.fallbacks[1].rate_limit_of == "groq"
     engine = _make_engine("cloudflare", cfg)
-    assert engine.list_models() == [MODEL] and not engine.can_serve(GROQ)
+    assert engine.list_models() == list(CHAT_MODELS) and not engine.can_serve(GROQ)
     assert engine._budget.limit == 8_000_000_000
     monkeypatch.delenv("CLOUDFLAREAI_API_KEY")
     assert not _make_engine("cloudflare", cfg).health()
@@ -93,7 +104,7 @@ def test_concurrent_reserve_restart_and_utc_midnight(tmp_path):
     def budget():
         return NeuronBudget(path, ACCOUNT, limit=100, clock=lambda: now[0])
 
-    body = {"messages": [], "max_tokens": 1024}
+    body = {"model": WIRE_MODEL, "messages": [], "max_tokens": 1024}
 
     def request(_):
         try:
@@ -133,7 +144,7 @@ def test_concurrent_reserve_restart_and_utc_midnight(tmp_path):
 )
 def test_unknown_usage_keeps_hold(tmp_path, usage):
     budget = NeuronBudget(tmp_path / "test.db", ACCOUNT, limit=100)
-    body = {"messages": [], "max_tokens": 1024}
+    body = {"model": WIRE_MODEL, "messages": [], "max_tokens": 1024}
     hold = budget.reserve(body)
     budget.settle(hold, usage)
     with pytest.raises(Limited):
@@ -410,3 +421,117 @@ def test_cloudflare_rejection_and_no_usage_are_conservative(cfg, respx_mock):
     assert err.value.status_code == 429
     assert ACCOUNT not in str(err.value)
     assert spent(cfg.intelligence.quota_db) > 0
+
+
+@pytest.mark.parametrize("model", CHAT_MODELS)
+def test_manual_model_request_and_native_capabilities(cfg, respx_mock, model):
+    from friday.agents.native_openhands import _NATIVE_TOOL_MODELS
+
+    engine = _make_engine("cloudflare", cfg)
+    wire = model.replace("cloudflare/", "@cf/", 1)
+    route = respx_mock.post(URL).respond(200, json={**RESPONSE, "model": wire})
+    tools = [{"type": "function", "function": {"name": "lookup"}}]
+    result = engine.generate(
+        MSG, model=model, tools=tools, tool_choice="auto", reasoning_effort="high"
+    )
+    assert result["model"] == model
+    body = json.loads(route.calls[0].request.content)
+    assert body["model"] == wire
+    assert ("tools" in body) == ("tool_choice" in body) == (model in NATIVE_TOOL_MODELS)
+    assert (model in _NATIVE_TOOL_MODELS) == (model in NATIVE_TOOL_MODELS)
+    assert ("reasoning_effort" in body) == model.startswith(
+        "cloudflare/openai/gpt-oss-"
+    )
+    assert spent(cfg.intelligence.quota_db) == USAGE["neurons"]
+
+
+def test_shared_allowance_and_model_specific_reservations(cfg, respx_mock):
+    cheap = "cloudflare/ibm-granite/granite-4.0-h-micro"
+    expensive = "cloudflare/meta/llama-3.3-70b-instruct-fp8-fast"
+    cfg.intelligence.provider_limits["cloudflare"]["neurons_per_day"] = 100
+    cf = _make_engine("cloudflare", cfg)
+    # Without usage the first request retains ~12 Neurons, so the GPT-OSS
+    # request (~93) is rejected even though it fits an empty budget.
+    route = respx_mock.post(URL).respond(200, json={**RESPONSE, "usage": {}})
+    cf.generate(MSG, model=cheap)
+    payload = json.loads(route.calls[0].request.content)
+    size = len(json.dumps(payload).encode()) + 512 + 32
+    assert reservation_cost(payload) == size * 1542 + 1024 * 10158
+    with pytest.raises(Limited):
+        _make_engine("cloudflare", cfg).generate(MSG, model=MODEL)
+    with pytest.raises(Limited):
+        cf.generate(MSG, model=expensive)
+    assert route.call_count == 1
+
+
+def test_ineligible_requests_never_reserve_or_send(cfg, respx_mock):
+    engine = _make_engine("cloudflare", cfg)
+    for model in ("cloudflare/zai-org/glm-5.3", "cloudflare/unknown", WIRE_MODEL):
+        with pytest.raises(EngineConnectionError):
+            engine.generate(MSG, model=model)
+    with pytest.raises(ValueError, match="Unknown"):
+        reservation_cost({"model": "@cf/unknown"})
+    with pytest.raises(ValueError, match="native tool"):
+        engine.generate(
+            MSG,
+            model="cloudflare/qwen/qwen2.5-coder-32b-instruct",
+            tools=[{}],
+            tool_choice="required",
+        )
+    assert not respx_mock.calls
+    assert not Path(cfg.intelligence.quota_db).exists()
+
+
+def test_manual_models_never_enter_automatic_routes(cfg):
+    from friday.agents.executor import _available_tick_models
+
+    cf = _make_engine("cloudflare", cfg)
+    alt = "cloudflare/openai/gpt-oss-20b"
+    multi = MultiEngine(
+        [("cloud", TestEngine(GROQ)), ("cloudflare", cf), ("litellm", TestEngine(alt))],
+        fallbacks=[(entry.model, entry.engine) for entry in cfg.intelligence.fallbacks],
+        background_model=MODEL,
+    )
+    assert len(CHAT_MODELS) == 14 and len(NATIVE_TOOL_MODELS) == 10
+    assert not MANUAL_MODELS.intersection(_available_tick_models(multi, GROQ))
+    assert _available_tick_models(multi, alt)[0] == alt
+    assert not any(multi.uses_fallbacks(model) for model in MANUAL_MODELS)
+    assert multi._routes(alt, background=True) == [(alt, cf)]
+
+
+def test_explicit_cloudflare_stream_and_picker(cfg, respx_mock):
+    from fastapi.testclient import TestClient
+
+    from friday.server.app import create_app
+
+    cf = _make_engine("cloudflare", cfg)
+    multi = MultiEngine([("cloudflare", cf)], fallbacks=[(MODEL, "cloudflare")])
+    alt = "cloudflare/zai-org/glm-4.7-flash"
+    stream = sse(
+        {
+            "choices": [
+                {"delta": {"content": "correct provider"}, "finish_reason": "stop"}
+            ]
+        },
+        {"choices": [], "usage": USAGE},
+    )
+    route = respx_mock.post(URL).respond(200, text=stream)
+    with TestClient(create_app(multi, MODEL)) as client:
+        models = client.get("/v1/models").json()["data"]
+        assert {m["id"] for m in models if m["owned_by"] == "cloudflare"} == set(
+            CHAT_MODELS
+        )
+        response = client.post(
+            "/v1/chat/completions",
+            json={
+                "model": alt,
+                "stream": True,
+                "messages": [{"role": "user", "content": "Synthetic prompt"}],
+            },
+        )
+    assert "correct provider" in response.text
+    assert (
+        json.loads(route.calls[0].request.content)["model"]
+        == "@cf/zai-org/glm-4.7-flash"
+    )
+    assert spent(cfg.intelligence.quota_db) == USAGE["neurons"]

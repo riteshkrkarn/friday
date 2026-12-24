@@ -19,6 +19,7 @@ from friday.agents.errors import (
 from friday.agents.tool_resolver import resolve_agent_tools
 from friday.core import ai_metering as meter
 from friday.core.events import EventBus, EventType
+from friday.engine.cloudflare_models import MANUAL_MODELS as MANUAL_CLOUDFLARE_MODELS
 
 if TYPE_CHECKING:
     from friday.agents.manager import AgentManager
@@ -54,7 +55,7 @@ def _resolve_tick_model(config: dict[str, Any], system: Any) -> str:
 
 
 def _available_tick_models(engine: Any, resolved_model: str) -> list[str]:
-    """Return every model the active engine can actually route to.
+    """Return available models eligible for automatic tick routing.
 
     Keep the resolved default first when the engine confirms it is available,
     preserving the existing fallback behavior. Some remote engines cannot list
@@ -72,6 +73,8 @@ def _available_tick_models(engine: Any, resolved_model: str) -> list[str]:
     available: list[str] = []
     for candidate in candidates:
         normalized = candidate.strip() if isinstance(candidate, str) else ""
+        if normalized in MANUAL_CLOUDFLARE_MODELS and normalized != resolved_model:
+            continue
         if normalized and normalized not in available:
             available.append(normalized)
 
