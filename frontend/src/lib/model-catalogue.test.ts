@@ -5,6 +5,9 @@ describe('modelDisplayName', () => {
   it('uses the catalogue name without the provider path or description', () => {
     expect(modelDisplayName('groq/openai/gpt-oss-120b')).toBe('GPT-OSS 120B');
     expect(modelDisplayName('cloudflare/openai/gpt-oss-120b')).toBe('GPT-OSS 120B (Cloudflare)');
+    expect(modelDisplayName('cloudflare/openai/gpt-oss-20b')).toBe('GPT-OSS 20B (Cloudflare)');
+    expect(modelDisplayName('cloudflare/zai-org/glm-4.7-flash')).toBe('GLM-4.7 Flash (Cloudflare)');
+    expect(modelDisplayName('cloudflare/qwen/qwen3.8-27b')).toBe('Qwen3.8 27B (Cloudflare)');
     expect(modelDisplayName('qwen3.5:4b')).toBe('Qwen 3.5 4B');
   });
 

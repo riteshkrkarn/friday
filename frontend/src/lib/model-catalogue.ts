@@ -99,7 +99,25 @@ const modelNames = new Map(
     .map(model => [model.id, model.desc.split(':')[0]] as const),
 );
 // Workers AI uses an account ID and token configured together on the server.
-modelNames.set('cloudflare/openai/gpt-oss-120b', 'GPT-OSS 120B (Cloudflare)');
+const workersAI = {
+  'openai/gpt-oss-120b': 'GPT-OSS 120B',
+  'openai/gpt-oss-20b': 'GPT-OSS 20B',
+  'meta/llama-3.3-70b-instruct-fp8-fast': 'Llama 3.3 70B FP8 Fast',
+  'meta/llama-4-scout-17b-16e-instruct': 'Llama 4 Scout 17B',
+  'meta/llama-3.2-11b-vision-instruct': 'Llama 3.2 11B Vision',
+  'zai-org/glm-4.7-flash': 'GLM-4.7 Flash',
+  'ibm-granite/granite-4.0-h-micro': 'Granite 4.0 H Micro',
+  'qwen/qwen3.8-27b': 'Qwen3.8 27B',
+  'qwen/qwen2.5-coder-32b-instruct': 'Qwen2.5 Coder 32B',
+  'google/gemma-4-26b-a4b-it': 'Gemma 4 26B A4B',
+  'aisingapore/gemma-sea-lion-v4-27b-it': 'Gemma SEA-LION v4 27B',
+  'mistralai/mistral-small-3.1-24b-instruct': 'Mistral Small 3.1 24B',
+  'daily-co/phonellm-mini-alpha-2': 'PhoneLLM Mini Alpha 2',
+  'mistral/mistral-7b-instruct-v0.2-lora': 'Mistral 7B Instruct v0.2 LoRA',
+};
+for (const [id, name] of Object.entries(workersAI)) {
+  modelNames.set(`cloudflare/${id}`, `${name} (Cloudflare)`);
+}
 
 /** Display only. Keep provider-qualified IDs for selection and routing. */
 export function modelDisplayName(id: string): string {
