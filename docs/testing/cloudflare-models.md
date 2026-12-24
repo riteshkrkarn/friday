@@ -29,6 +29,25 @@ Friday uses `cloudflare/owner/model`. Workers AI receives `@cf/owner/model`. The
 
 Every model shares Friday's 8,000-Neuron UTC-day limit for the configured account and profile. Other profiles and external clients can also consume the Workers Free allowance. A large output limit can make a request ineligible even when a shorter one would fit.
 
+## Compare all candidates
+
+Run the preview from the repository root with Friday's Python environment. It lists two requests per model and their estimated Neuron reservations without reading credentials or sending requests.
+
+```powershell
+.venv\Scripts\python.exe -m scripts.benchmark_cloudflare
+```
+
+For a live comparison, use the same `FRIDAY_HOME` and `FRIDAY_CONFIG` as your server. For the [standard setup](../../README.md) the command is
+
+```powershell
+$env:FRIDAY_CONFIG = Join-Path (Get-Location) 'configs\friday\config.toml'
+.venv\Scripts\python.exe -m scripts.benchmark_cloudflare --run
+```
+
+This uses up to two concurrent requests, temperature zero and a 768-token output limit. Every model receives identical fictional conversation histories about a corrected hackathon shortlist and a job deadline in India. The harness supplies no callable tools, personal data or account integrations. It makes one attempt per case through the budgeted Cloudflare adapter. Other providers cannot answer on a model's behalf.
+
+The JSON report records exact structured-answer matches, completion times, reported usage, errors and truncation. A `budget_skipped` row means the reservation did not fit. The preview total of approximately 3,635 Neurons adds the initial reservations for all 28 requests. Actual usage can be much lower after settlement. Missing usage keeps the full hold. The two cases screen for basic instruction following. They cannot establish native tool reliability or justify automatic routing on their own.
+
 ## Other catalog entries
 
 The remaining text-generation entries are outside this comparison. Keep them out of the chat adapter until their access and task requirements are met.
