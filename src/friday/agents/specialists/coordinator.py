@@ -8,12 +8,7 @@ from datetime import timedelta
 
 from friday.agents._stubs import AgentResult
 
-from .planning import PlanningAgent, PortfolioAgent, WorkloadAgent
-from .research import ResearchAgent
-from .review import review_view
 from .routing import Objective
-from .sources import Evidence, SourceError, grant
-from .verification import proposal_lines, research_lines, review_lines, reviewed
 
 
 class DelegatedResult(AgentResult):
@@ -67,6 +62,14 @@ def coordinate(
 
 
 def _run(plan, executor, generate, connected_work=()):
+    # Chat also imports DelegatedResult for ordinary replies. Load the
+    # specialist implementations only when an objective needs execution.
+    from .planning import PlanningAgent, PortfolioAgent, WorkloadAgent
+    from .research import ResearchAgent
+    from .review import review_view
+    from .sources import Evidence, SourceError, grant
+    from .verification import proposal_lines, research_lines, review_lines, reviewed
+
     def cancelled():
         return executor._cancel_event is not None and executor._cancel_event.is_set()
 

@@ -62,3 +62,7 @@ The [long-chat comparison](docs/testing/long-chat.md) and [per-run measurements]
 ## Chat latency tracking
 
 The [timing breakdown](docs/testing/chat-latency.md) and [measurements](docs/testing/chat-latency.csv) separate preprocessing, provider requests, tool execution, validation and other elapsed time. On the station follow-up, both providers passed all four quality checks. The provider request accounted for 92.14% of NIM server time and 84.11% of Groq server time. The dashboard now shows recent Chat timings alongside AI usage. A larger sample is still needed for p95 comparisons.
+
+## Local preprocessing
+
+The [cold and warm comparison](docs/testing/chat-preprocessing.md) found a 55.5% drop in median first-request preprocessing and a 36.3% drop on repeats. All [192 offline replays](docs/testing/chat-preprocessing-offline.csv) preserved the same selected messages, tool schemas and final answer. The [four live measurements](docs/testing/chat-preprocessing-live.csv) separate local savings from provider time and report actual token usage.

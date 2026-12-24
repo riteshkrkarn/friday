@@ -67,6 +67,25 @@ def names(call):
     return {item["function"]["name"] for item in call.kwargs["tools"]}
 
 
+def test_prompt_override_is_read_once_per_run_and_refreshed(chat, monkeypatch):
+    agent, engine, _, context = chat
+    context.metadata["allow_source_selection"] = True
+    load = MagicMock(side_effect=[None, "New instructions {tool_descriptions}", None])
+    monkeypatch.setattr(
+        "friday.agents.native_openhands.load_system_prompt_override", load
+    )
+    engine.generate.return_value = {"content": "OK"}
+    agent.run("Tell me about Brighton.", context)
+    assert load.call_count == 1
+    assert "New instructions" not in engine.generate.call_args.args[0][0].text
+    agent.run("What is 15 + 9?", context)
+    assert load.call_count == 2
+    assert "New instructions" in engine.generate.call_args.args[0][0].text
+    assert "24" in agent.run("What is 15 + 9?", context).content
+    assert load.call_count == 3
+    assert engine.generate.call_count == 2
+
+
 def test_offer_does_not_expand_on_later_turns_or_leak_between_requests(chat):
     agent, engine, parcel, context = chat
     engine.generate.side_effect = [

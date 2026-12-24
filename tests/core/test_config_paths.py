@@ -110,6 +110,19 @@ class TestDerivedDirs:
 class TestSourceTreeRejection:
     """A home pointing inside the repo must fail loudly (REVIEW.md)."""
 
+    def test_cache_only_a_confirmed_source_root(self, tmp_path, monkeypatch):
+        _clear_env(monkeypatch)
+        root = tmp_path / "checkout"
+        discoveries = iter((None, root))
+        monkeypatch.setattr(paths, "_source_root", None)
+        monkeypatch.setattr(paths, "_find_source_root", lambda: next(discoveries))
+        monkeypatch.setenv("FRIDAY_HOME", str(tmp_path / "profile"))
+        for _ in range(3):
+            assert paths.get_config_dir() == (tmp_path / "profile").resolve()
+        monkeypatch.setenv("FRIDAY_HOME", str(root / "profile"))
+        with pytest.raises(paths.ConfigurationError, match="inside the source tree"):
+            paths.get_config_dir()
+
     def test_rejects_path_inside_source_tree(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:

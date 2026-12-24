@@ -37,6 +37,7 @@ from friday._environment import setting as friday_setting
 
 _DEFAULT_DIR_NAME = ".openjarvis"
 _XDG_SUBDIR_NAME = "openjarvis"
+_source_root: Path | None = None
 
 
 class ConfigurationError(RuntimeError):
@@ -65,16 +66,20 @@ def _find_source_root() -> Path | None:
 
 def _reject_source_tree(path: Path) -> Path:
     """Raise if ``path`` resolves inside the Friday source tree."""
-    source_root = _find_source_root()
-    if source_root is not None:
+    # Only remember a confirmed checkout. Retry failed reads and always
+    # resolve the current home (including symlinks) before checking it.
+    global _source_root
+    if _source_root is None:
+        _source_root = _find_source_root()
+    if _source_root is not None:
         try:
-            path.relative_to(source_root)
+            path.relative_to(_source_root)
         except ValueError:
             pass  # Good — not inside the source tree.
         else:
             raise ConfigurationError(
                 f"Friday home ({path}) is inside the source tree "
-                f"({source_root}). Friday refuses to write runtime state "
+                f"({_source_root}). Friday refuses to write runtime state "
                 "inside its own repo. Set FRIDAY_HOME (or XDG_DATA_HOME) "
                 "to a directory outside the repo (default: ~/.openjarvis)."
             )

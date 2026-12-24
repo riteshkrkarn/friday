@@ -620,11 +620,13 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         catalog = self._executor.catalog
         entries = catalog.for_request(input)
         available = {entry.spec.name: entry.tool for entry in entries}
+        # Use one consistent prompt for routing and generation in this run.
+        override = load_system_prompt_override("native_openhands")
         if (type(self) is NativeOpenHandsAgent and context
                 and context.metadata.get("workflow")
                 and context.metadata.get("allow_source_selection")
                 and self._can_direct_lookup()
-                and not load_system_prompt_override("native_openhands")):
+                and not override):
             from friday.agents.specialists.budget import specialist_budget
             from friday.agents.specialists.connected import run_workflow
 
@@ -641,7 +643,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         due_lookup = DUE.fullmatch(input)
         if (context and context.metadata.get("direct_lookup_allowed")
                 and self._can_direct_lookup()
-                and not load_system_prompt_override("native_openhands") and due_lookup):
+                and not override and due_lookup):
             from friday.prompt.time_context import resolve_timezone
             from friday.tools.item_tools import ItemStoreTool
 
@@ -689,7 +691,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         lookup = LIST.fullmatch(input)
         if (context and context.metadata.get("direct_lookup_allowed")
                 and self._can_direct_lookup()
-                and not load_system_prompt_override("native_openhands")
+                and not override
                 and lookup and not (lookup.group("prefix") and lookup.group("suffix"))):
             from friday.tools.item_tools import ItemStoreTool
 
@@ -730,7 +732,6 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 self._emit_turn_end(turns=1)
                 return AgentResult(content=content, tool_results=[result], turns=1)
 
-        override = load_system_prompt_override("native_openhands")
         native = not override and (
             self._native_tools if isinstance(self._native_tools, bool)
             else self._model in _NATIVE_TOOL_MODELS
@@ -791,11 +792,10 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             and context
             and context.metadata.get("allow_source_selection")
             and self._can_direct_lookup()
-            and not load_system_prompt_override("native_openhands")
+            and not override
         ):
             from friday.agents.specialists.budget import specialist_budget
             from friday.agents.specialists.coordinator import coordinate
-            from friday.agents.specialists.interpretation import resolve
             from friday.agents.specialists.routing import route
             from friday.prompt.time_context import resolve_timezone
 
@@ -813,6 +813,8 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             ) as select:
                 saved = context.metadata.get("planning_limits", ())
                 if prepared and has_items:
+                    from friday.agents.specialists.interpretation import resolve
+
                     interpret = context.metadata.get("planning_interpreter")
                     objective, usage = resolve(
                         prepared, saved=saved, generate=select if interpret else None,
@@ -829,9 +831,9 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 self._emit_turn_end(turns=outcome.turns)
                 return outcome
 
-        from friday.tools.item_intent import item_intent
-
         if has_items:
+            from friday.tools.item_intent import item_intent
+
             history = context.conversation.messages if context else []
             if prepared:
                 history = list(prepared.state.active)
@@ -908,7 +910,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 content="Which four links should I check first? I haven't taken any action.", turns=0,
             )
         if (context and context.metadata.get("allow_source_selection")
-                and self._can_direct_lookup() and not load_system_prompt_override("native_openhands")):
+                and self._can_direct_lookup() and not override):
             add_comparison_evidence(input, executor, messages, all_tool_results)
         # Resolve a narrow, explicit reference to an omitted detail without
         # depending on a model to decide whether it should search history.
@@ -1074,7 +1076,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         if (context and context.metadata.get("allow_source_selection")
                 and has_items
                 and self._can_direct_lookup()
-                and not load_system_prompt_override("native_openhands")):
+                and not override):
             from friday.agents.daily import reports_for, run_reports
             from friday.agents.daily_capture import CAPTURE, run_capture
 
@@ -1312,7 +1314,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 fallback = comparison_fallback(input)
                 if (not fallback and context and context.metadata.get("direct_lookup_allowed")
                         and not any(m.role == Role.USER for m in context.conversation.messages)
-                        and self._can_direct_lookup() and not load_system_prompt_override("native_openhands")):
+                        and self._can_direct_lookup() and not override):
                     fallback = lookup_fallback(input)
                     if (
                         not fallback and selected_tool

@@ -894,7 +894,6 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                 ],
             )
     from friday.agents.context_sources import needs_memory
-    from friday.agents.specialists.followups import prepare
     from friday.server.capabilities import capability_snapshot
 
     config = getattr(request.app.state, "config", None)
@@ -913,6 +912,7 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
     reviews = getattr(request.app.state, "reply_reviews", None)
     if ((planner is not None or (reviews and snapshot)) and request_body.messages
             and request_body.messages[-1].role == "user"):
+        from friday.agents.specialists.followups import prepare
         from friday.prompt.time_context import resolve_timezone
 
         _, zone = resolve_timezone(
