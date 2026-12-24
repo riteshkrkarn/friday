@@ -172,11 +172,12 @@ class TestStreamingResilience:
         )
         assert resp.status_code == 200
 
-        # Should contain partial content + error message + [DONE]
+        # Unrecognized errors must preserve partial output and avoid disclosing
+        # the raw provider exception, which can include private request details.
         text = resp.text
-        assert "partial" in text
-        assert "model not found" in text
-        assert "[DONE]" in text
+        assert "model not found" not in text
+        error_at = text.index("The request failed.")
+        assert text.index("partial") < error_at < text.index("[DONE]")
 
     def test_stream_tokens_arrive(self):
         """Verify tokens stream through correctly (not batched)."""
@@ -253,6 +254,13 @@ class TestStreamingResilience:
 
 
 class TestModelsEndpointExtended:
+    @pytest.fixture(autouse=True)
+    def local_models_only(self, monkeypatch):
+        """Keep developer credentials out of these local-engine fixtures."""
+        monkeypatch.setattr("friday.server.cloud_router._load_keys", lambda: {})
+        for key in ("NIM_API_KEY", "NVIDIA_API_KEY"):
+            monkeypatch.delenv(key, raising=False)
+
     def test_models_list_multiple(self):
         engine = _make_engine(
             models=["qwen3.5:4b", "qwen3.5:9b", "qwen3:0.6b"],
