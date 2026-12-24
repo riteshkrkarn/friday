@@ -750,6 +750,10 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             if direct:
                 self._executor._session_user_text = input
                 offered = {direct.name: selected_tool}
+                if direct.name == "connected_search":
+                    return self._connected_answer(
+                        input, [direct], offered, 1, {}, [], summarize=False,
+                    )
                 if direct.name == "calculator":
                     result = self._executor.execute(direct, offered=offered)
                     content = "I couldn't complete that calculation."

@@ -83,17 +83,20 @@ def test_study_results_stay_out_of_automatic_records(request, stream):
 
 @pytest.mark.parametrize("stream", [False, True])
 @pytest.mark.parametrize(
-    "question,date,other",
+    "question,date,other,calls",
     [
         (
             "What's the submission date in my conference email?",
             "2027-06-12",
             "2027-06-09",
+            0,
         ),
-        ("Which deadline is in our conference notes?", "2027-06-09", "2027-06-12"),
+        ("Which deadline is in our conference notes?", "2027-06-09", "2027-06-12", 1),
     ],
 )
-def test_skipped_lookup_requires_evidence(request, stream, question, date, other):
+def test_direct_and_skipped_lookup_require_evidence(
+    request, stream, question, date, other, calls
+):
     app, engine = request.getfixturevalue("app_pair")
     active()
     index("gmail")
@@ -103,7 +106,7 @@ def test_skipped_lookup_requires_evidence(request, stream, question, date, other
         result = ask(client, question, stream)
         assert date in result.text and other not in result.text
         assert "unverified answer" not in result.text
-        assert engine.generate.call_count == 1
+        assert engine.generate.call_count == calls
 
 
 @pytest.mark.parametrize(

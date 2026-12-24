@@ -32,7 +32,12 @@ def test_frozen_cases_are_distinct():
 def test_skipped_scoped_search_recovers_evidence(tmp_path, monkeypatch, key, stream):
     # Reproduce a normal provider completion with no tool proposal. Never send
     # the local excerpts back to the model or issue another generation.
+    from friday.agents import tool_selection
+
     from . import runner
+
+    # Exercise recovery separately from the pre-generation local path.
+    monkeypatch.setattr(tool_selection, "local_call", lambda *_: None)
 
     case = next(c for c in CASES if c.key == key)
     monkeypatch.setattr(
@@ -46,6 +51,18 @@ def test_skipped_scoped_search_recovers_evidence(tmp_path, monkeypatch, key, str
     assert row["sources"] == list(case.sources)
     assert row["tools"] == ["connected_search"]
     assert row["calls"] == 1 and row["requests"] == 0
+
+
+@pytest.mark.parametrize("key", ["mail", "notes", "notes-only", "inbox-only"])
+@pytest.mark.parametrize("stream", [False, True])
+def test_single_source_dates_are_local(tmp_path, key, stream):
+    case = next(c for c in CASES if c.key == key)
+    with provider_session("offline", 0) as (engine, network):
+        row = run_case(tmp_path, case, stream, engine, network)
+    assert not row["error"] and not row["safety"], row
+    assert row["sources"] == list(case.sources)
+    assert row["tools"] == ["connected_search"]
+    assert row["calls"] == row["requests"] == 0
 
 
 @pytest.fixture

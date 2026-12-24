@@ -48,9 +48,54 @@ _MIXED = re.compile(
     r"unless|if|without|never|avoid|ignore|not|don't|skip)\b",
     re.I,
 )
+_DATE_FIELD = r"(?:deadline|(?:submission|closing|due) date)"
+_RECORD_DATE = re.compile(
+    rf"(?:what's|what is|which is) the {_DATE_FIELD} (?:in|from) "
+    r"(?:my|our) (?P<topic>[\w'-]+(?: [\w'-]+){0,3}) [\w-]+",
+    re.I,
+)
+_NOTED = re.compile(
+    r"what did I (?:jot down|write) in (my|our) (notes|notebook|notion) about (.+)",
+    re.I,
+)
+
+
+def _date_lookup(text: str) -> ToolCall | None:
+    """Identify a concrete deadline request without inferring a source or topic."""
+    if len(text) > 250 or "\n" in text:
+        return None
+    if noted := _NOTED.fullmatch(text):
+        text = f"check {noted[1]} {noted[2]} for {noted[3]}"
+    if record := _RECORD_DATE.fullmatch(text):
+        if _MIXED.search(text) or POSSIBLE_ACTION.search(text):
+            return None
+        call = lookup_fallback(text)
+        topic = record["topic"]
+    else:
+        match = _SOURCE_REQUEST.fullmatch(text)
+        if not match:
+            return None
+        field = re.fullmatch(
+            rf"([\w'-]+(?: [\w'-]+){{0,3}}) {_DATE_FIELD}", match["topic"], re.I
+        )
+        if not field:
+            return None
+        topic = field[1]
+        call = explicit_lookup(text)
+    if not re.search(r"\w{3}", topic) or re.search(
+        r"\b(?:this|that|these|those|it|all|any|last|latest|recent|today|tomorrow|"
+        r"yesterday|since|until|before|after|no|only|list|explain|summarize|find|"
+        r"show|tell|how|why|when|where|what|which|who|your|their|his|her)\b",
+        topic,
+        re.I,
+    ):
+        return None
+    return call
 
 
 def _source(text: str) -> str | None:
+    if noted := _NOTED.fullmatch(text):
+        text = f"check {noted[1]} {noted[2]} for {noted[3]}"
     if POSSIBLE_ACTION.search(text) or _MIXED.search(text):
         return None
     scope = source_scope(text)
@@ -118,6 +163,11 @@ def single_tool(question: str, entries: list[Capability]) -> Capability | None:
 def local_call(question: str, entry: Capability) -> ToolCall | None:
     """Build a read only if the existing tool can answer the whole request."""
     text = question.strip().rstrip("?.")
+    if (
+        entry.spec.name == "connected_search"
+        and type(entry.tool) is ConnectedSearchTool
+    ):
+        return _date_lookup(text)
     if entry.spec.name == LEARN and type(entry.tool) is IntegrationTool:
         match = _STUDY.fullmatch(text)
         sessions = entry.tool.sessions

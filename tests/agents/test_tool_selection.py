@@ -222,6 +222,35 @@ def test_no_inferred_read_for_vague_or_restricted_topics(question):
     assert explicit_lookup(question) is None
 
 
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Search my notes for that deadline.",
+        "Use only my notes for the latest conference deadline.",
+        "Check my notes for the conference deadline and save a task.",
+        "Read my notes for the conference deadline, leave my notes alone.",
+        "Do not check my notes for the concert deadline.",
+        "What is the deadline in my email and notes?",
+        "Search my notes for the conference deadline after June.",
+        "What did I jot down in my notes about the conference deadline and why?",
+    ],
+)
+def test_no_local_date_read_for_mixed_or_vague_requests(chat, question):
+    agent, engine, _, context = chat
+    engine.generate.return_value = {"content": "Clarify", "finish_reason": "length"}
+    agent.run(question, context)
+    engine.generate.assert_called_once()
+
+
+def test_local_deadline_does_not_send_even_shareable_excerpts(chat):
+    agent, engine, _, context = chat
+    index("notion", cloud=True)
+    answer = agent.run("Check my notes for the conference deadline.", context)
+    engine.generate.assert_not_called()
+    assert "2027-06-09" in answer.content and "notion.so/page1" in answer.content
+    assert answer.metadata["private_sources"]
+
+
 def test_skipped_search_does_not_spend_another_call_even_with_sharing(chat):
     agent, engine, _, context = chat
     index("notion", cloud=True)
@@ -229,7 +258,7 @@ def test_skipped_search_does_not_spend_another_call_even_with_sharing(chat):
         "content": "Unverified date.",
         "finish_reason": "stop",
     }
-    answer = agent.run("Check my notes for the conference deadline.", context)
+    answer = agent.run("Check my notes for the conference.", context)
     assert "2027-06-09" in answer.content and "notion.so/page1" in answer.content
     assert "Unverified date" not in answer.content
     engine.generate.assert_called_once()
@@ -240,6 +269,6 @@ def test_skipped_search_does_not_spend_another_call_even_with_sharing(chat):
 def test_incomplete_generation_cannot_trigger_a_private_lookup(chat, finish):
     agent, engine, _, context = chat
     engine.generate.return_value = {"content": "Stopped", "finish_reason": finish}
-    answer = agent.run("Check my notes for the conference deadline.", context)
+    answer = agent.run("Check my notes for the conference.", context)
     assert "2027-06-09" not in answer.content
     assert not answer.metadata.get("private_sources")
