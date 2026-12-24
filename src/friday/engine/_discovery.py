@@ -37,6 +37,13 @@ def _make_engine(key: str, config: JarvisConfig) -> InferenceEngine:
     """Instantiate a registered engine with the appropriate config host."""
     cls = EngineRegistry.get(key)
 
+    if key == "cloudflare":
+        limits = config.intelligence.provider_limits.get(key, {})
+        return cls(
+            quota_db=config.intelligence.quota_db,
+            neurons_per_day=limits.get("neurons_per_day", 0),
+        )
+
     # LiteLLM cannot enumerate every model supported by every provider.  Its
     # list_models() contract therefore advertises the configured default
     # model, which must be supplied when discovery constructs the engine.

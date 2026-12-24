@@ -30,12 +30,16 @@ Use PowerShell from the repository root. The [backend](pyproject.toml) requires 
 
 ### 1. Configure API keys
 
-Create an untracked `.env` file in the repository root. Set the key for each provider you want to use. The [shipped configuration](configs/friday/config.toml) starts with NVIDIA NIM and can fall back to Groq when both are configured.
+Create an untracked `.env` file in the repository root. Set the key for each provider you want to use. The [shipped configuration](configs/friday/config.toml) starts Chat on Groq and uses Cloudflare Workers AI for background work and Groq rate limits. NVIDIA NIM remains available for other eligible failures.
 
 ```env
-NIM_API_KEY=nvapi-...
 GROQ_API_KEY=gsk_...
+CLOUDFLARE_ACCOUNT_ID=your_account_id
+CLOUDFLAREAI_API_KEY=your_workers_ai_token
+NIM_API_KEY=nvapi-...
 ```
+
+Friday also accepts `CLOUDFLARE_API_TOKEN`, which takes precedence over `CLOUDFLAREAI_API_KEY`. Omit the Cloudflare credentials to skip Workers AI. Restart the server after changing credentials or the configuration.
 
 ### 2. Start the backend
 
@@ -112,6 +116,10 @@ With `[telemetry]` enabled, Friday stores seven days of model metadata beside th
 The [shipped configuration](configs/friday/config.toml) uses a conservative shared Groq budget across models. Set `rpm`, `rpd`, `tpm` and `tpd` under `[intelligence.provider_limits.groq]` to your organization's request and token limits per minute and day. Compare with [Groq's limits](https://console.groq.com/docs/rate-limits). Friday reserves one request per minute for interactive Chat with `chat_reserve = 1`. For an additional per-model cap use a quoted identifier such as `[intelligence.provider_limits."groq/openai/gpt-oss-120b"]`. Under `[intelligence.provider_limits.nvidia]`, enter your own NIM limits if known. The empty table enables cooldowns only. Missing or zero values leave that local limit unset.
 
 Friday reserves the estimated prompt plus the requested maximum completion before sending. Reported usage replaces the estimate, excluding reported Groq cache hits. A missing usage report can leave the reservation in place. The counters use rolling windows in `quotas.db`, shared by processes using the same profile. Use a nonsecret `account` label per provider if switching organizations. Never use a key as a label. Resetting telemetry leaves these limits intact. Provider responses and external usage can still produce 429s.
+
+Cloudflare has a separate **8,000-Neuron limit per UTC day** for `@cf/openai/gpt-oss-120b`. Change `neurons_per_day` under `[intelligence.provider_limits.cloudflare]` to a lower value or set it to zero to disable Workers AI. The [Workers AI allowance](https://developers.cloudflare.com/workers-ai/platform/pricing/) resets at 00:00 UTC. Friday shares an account-specific counter in the profile’s `quotas.db`, even when telemetry is off. Other profiles and external API clients have separate usage.
+
+Friday reserves a conservative input allowance plus the full output limit before sending to Workers AI. Cloudflare’s reported Neurons replace the hold after a complete response. Missing usage and interrupted streams retain the hold. A request can therefore switch to another route before the counter reaches 8,000. Removing the quota database also removes the local enforcement history.
 
 ### Output length and prompt size
 
@@ -235,7 +243,9 @@ New GitHub repositories can still provide guides. Running arbitrary scripts, she
 
 ### Cloud routing and recovery
 
-The [model router](src/friday/engine/multi.py) follows the ordered `[[intelligence.fallbacks]]` entries in [config.toml](configs/friday/config.toml). The default is `nvidia/nemotron-3.5-super-vl-120b-a12b`, followed by `groq/openai/gpt-oss-120b`. Eligible provider failures can switch models before output begins. A fallback can receive the same conversation and tool evidence as the original model.
+The [model router](src/friday/engine/multi.py) follows the ordered `[[intelligence.fallbacks]]` entries in [config.toml](configs/friday/config.toml). Chat defaults to `groq/openai/gpt-oss-120b`. A Groq HTTP 429 or local quota denial can switch to `cloudflare/openai/gpt-oss-120b` before output starts. The `rate_limit_of = "groq"` rule skips Cloudflare for other errors. The next eligible route is NVIDIA NIM.
+
+Managed agent runs, Deep Research and the optional legacy memory extractor prefer `intelligence.background_model` when using the default model. If Cloudflare credentials or budget are unavailable, the primary Groq route is next. An explicitly selected different model keeps its routing. Both background and fallback providers can receive conversation and tool evidence. Existing consent checks still apply.
 
 Native Chat shares one extra provider attempt across automatic retries and fallback switches for each message. Normal reasoning and tool steps are separate. If a fallback works, subsequent steps use that model for the rest of the message. An interrupted provider stream never restarts after emitting output. For transient errors without a usable fallback, Chat waits at most two seconds for a retry. Longer rate limits return a retry time when available. Manual retries still use the original request and conversation IDs.
 

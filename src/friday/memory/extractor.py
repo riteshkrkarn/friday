@@ -15,6 +15,7 @@ import logging
 import re
 from typing import Any, List, Optional
 
+from friday.core import ai_metering as meter
 from friday.core.types import Message, Role
 
 logger = logging.getLogger(__name__)
@@ -52,6 +53,7 @@ class FactExtractor:
         self._max_fact_chars = max_fact_chars
         self._system_prompt = system_prompt or _DEFAULT_SYSTEM_PROMPT
 
+    @meter.background()
     def extract(self, user_text: str, assistant_text: str = "") -> List[str]:
         """Return durable facts from the exchange. Never raises."""
         user_text = (user_text or "").strip()

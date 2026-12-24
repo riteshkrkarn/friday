@@ -28,6 +28,21 @@ _step = ContextVar("ai_step", default=None)
 _tool = ContextVar("ai_tool", default=None)
 _kind = ContextVar("ai_attempt_kind", default="initial")
 _foreground = ContextVar("interactive_chat", default=False)
+_background = ContextVar("background_inference", default=False)
+
+
+@contextmanager
+def background():
+    """Mark explicit background work, including its nested inference calls."""
+    token = _background.set(True)
+    try:
+        yield
+    finally:
+        _background.reset(token)
+
+
+def is_background() -> bool:
+    return _background.get()
 
 
 @contextmanager

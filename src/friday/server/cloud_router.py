@@ -95,6 +95,9 @@ def get_provider(model: str) -> str | None:
         return "atlascloud"
     if any(model.startswith(p) for p in _GROQ_PREFIXES):
         return "groq"
+    if model.startswith(("cloudflare/", "@cf/")):
+        # Only the budgeted Workers AI engine may dispatch these identifiers.
+        return "cloudflare"
     if any(model.startswith(org) for org in _LOCAL_HF_ORGS):
         return None  # local model, never route to cloud
     if "/" in model:  # openrouter format: "meta-llama/llama-3-8b"
@@ -222,7 +225,9 @@ async def _stream_openai(
                     attempt.observe(chunk)
                     choice = chunk.get("choices", [{}])[0]
                     delta_dict = choice.get("delta", {})
-                    delta = delta_dict.get("content") or delta_dict.get("reasoning_content") or ""
+                    delta = delta_dict.get("content") or ""
+                    if not delta and api_key_name != "GROQ_API_KEY":
+                        delta = delta_dict.get("reasoning_content") or ""
                     if delta:
                         yield delta
                 except Exception:

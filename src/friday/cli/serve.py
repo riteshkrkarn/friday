@@ -313,12 +313,6 @@ def serve(
 
     engine_name, engine = resolved
 
-    # Apply security guardrails
-    from friday.security import setup_security
-
-    sec = setup_security(config, engine, bus)
-    engine = sec.engine
-
     # If cloud API keys are set, prepare a cloud engine. We build the
     # MultiEngine after local discovery so healthy local fallbacks such as
     # Ollama stay visible even when the configured preferred engine is MLX.
@@ -404,10 +398,26 @@ def serve(
                     (primary_model, engine_name),
                     (fallback_model, fallback_engine),
                 ]
-        engine = MultiEngine(multi_entries, fallbacks=fallback_models)
+        engine = MultiEngine(
+            multi_entries,
+            fallbacks=fallback_models,
+            background_model=config.intelligence.background_model,
+            rate_limit_only={
+                entry.model: entry.rate_limit_of
+                for entry in config.intelligence.fallbacks
+                if entry.rate_limit_of
+            },
+        )
         engine_name = "multi"
         all_models[engine_name] = engine.list_models()
         merge_discovered_models(engine_name, all_models[engine_name])
+
+    # Apply the same input and output policy to every route, including
+    # background inference and any provider selected after a rate limit.
+    from friday.security import setup_security
+
+    sec = setup_security(config, engine, bus)
+    engine = sec.engine
 
     # Resolve model
     configured_model = (

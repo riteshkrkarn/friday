@@ -80,6 +80,7 @@ _NATIVE_TOOL_MODELS = frozenset({
     "nvidia/nemotron-3.5-super-vl-120b-a12b",
     "nvidia/nemotron-3.5-lightning-30b-a3b",
     "groq/openai/gpt-oss-120b",
+    "cloudflare/openai/gpt-oss-120b",
     "groq/openai/gpt-oss-20b",
     "groq/qwen/qwen3.8-27b",
 })

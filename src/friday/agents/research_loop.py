@@ -621,6 +621,7 @@ class ResearchAgent:
             return []
 
     @meter.scope("research")
+    @meter.background()
     def run(self, query: str) -> ResearchResult:
         """Run the loop end-to-end and return the synthesis plus a trace."""
         sources_list = self._resolve_available_sources()

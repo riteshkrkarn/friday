@@ -208,6 +208,7 @@ class AgentExecutor:
         return agent.run(input_text)
 
     @meter.scope("managed")
+    @meter.background()
     def execute_tick(self, agent_id: str, *, lock_already_held: bool = False) -> None:
         """Run one tick for the given agent.
 

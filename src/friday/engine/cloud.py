@@ -811,6 +811,11 @@ class CloudEngine(InferenceEngine):
                 actual_model = actual_model[len(p) :]
                 break
 
+        # Research and managed agents also support local Ollama engines.
+        kwargs.pop("num_ctx", None)
+        kwargs.pop("num_gpu", None)
+        if kwargs.get("tools") is None:
+            kwargs.pop("tools", None)
         create_kwargs: Dict[str, Any] = {
             "model": actual_model,
             "messages": messages_to_dicts(messages),
@@ -836,7 +841,7 @@ class CloudEngine(InferenceEngine):
         prompt_tokens = usage.prompt_tokens if usage else 0
         completion_tokens = usage.completion_tokens if usage else 0
         msg = choice.message
-        content = getattr(msg, "content", "") or getattr(msg, "reasoning_content", "") or ""
+        content = getattr(msg, "content", "") or ""
         result = {
             "content": content,
             "usage": {

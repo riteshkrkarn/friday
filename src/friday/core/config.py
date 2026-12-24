@@ -611,6 +611,8 @@ class IntelligenceFallbackConfig:
     model: str = ""
     engine: str = ""
     provider: str = ""
+    # Only offer this automatic fallback on a 429 from the named provider.
+    rate_limit_of: str = ""
 
 
 @dataclass(slots=True)
@@ -618,6 +620,7 @@ class IntelligenceConfig:
     """The model — identity, paths, quantization, and generation defaults."""
 
     default_model: str = ""
+    background_model: str = ""
     # Optional per-CLI preset (used when ``-m`` omitted or ``-m smart``).
     model_chat: str = ""
     model_short: str = ""

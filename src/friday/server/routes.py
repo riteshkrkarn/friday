@@ -1471,7 +1471,7 @@ def _uses_direct_cloud_router(engine: Any, model: str) -> bool:
     if not is_cloud_model(model):
         return False
     engine_key = _engine_key_for_model(engine, model)
-    if engine_key == "litellm":
+    if engine_key in ("litellm", "cloudflare"):
         return False
     if engine_key == "nim":
         # Bare org/model IDs belong to the configured NIM backend. Explicit
@@ -2584,7 +2584,7 @@ async def list_models(request: Request) -> ModelListResponse:
         m
         for m in all_ids
         if not is_cloud_model(m)
-        or _engine_key_for_model(engine, m) in ("litellm", "nim")
+        or _engine_key_for_model(engine, m) in ("litellm", "nim", "cloudflare")
         or _local_engine_advertises(engine, m, known_models=known_models)
     ]
     if not model_ids:
@@ -2639,7 +2639,7 @@ async def list_models(request: Request) -> ModelListResponse:
                 id=mid,
                 owned_by=(
                     _engine_key_for_model(engine, mid)
-                    if _engine_key_for_model(engine, mid) in ("litellm", "nim")
+                    if _engine_key_for_model(engine, mid) in ("litellm", "nim", "cloudflare")
                     else "friday"
                 ),
             )

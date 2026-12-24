@@ -16,7 +16,8 @@ def test_shipped_limits():
     cfg = load_config(Path("configs/friday/config.toml"))
     assert cfg.intelligence.provider_limits["groq"]["rpm"] == 10
     assert "nvidia" in cfg.intelligence.provider_limits
-    assert len(cfg.intelligence.fallbacks) == 6
+    assert cfg.intelligence.provider_limits["cloudflare"]["neurons_per_day"] == 8000
+    assert len(cfg.intelligence.fallbacks) == 7
 
 
 def test_last_slot_shared_by_workers_and_models(tmp_path):
