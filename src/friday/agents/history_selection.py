@@ -9,6 +9,7 @@ from dataclasses import replace
 from friday.agents.context_sources import POSSIBLE_ACTION
 from friday.agents.working_context import ITEM_ID, WorkingContext
 from friday.core.types import Message, Role
+from friday.engine._base import estimate_prompt_tokens
 
 _FOCUSED = re.compile(
     r"^\s*(?:please\s+)?(?:what|which|where|who|when|how|why|explain|describe)\b",
@@ -181,7 +182,7 @@ def select_history(messages: list[Message], positions: dict[int, int]) -> list[M
     This runs after session policy has seen the full conversation.
     """
     if (
-        len(positions) < 16
+        len(positions) < 12
         or len(messages) != len(positions) + 2
         or len(positions) % 2
         or messages[0].role != Role.SYSTEM
@@ -251,7 +252,12 @@ def select_history(messages: list[Message], positions: dict[int, int]) -> list[M
         "Numbers refer to the original conversation. Use conversation_history "
         "for missing evidence. This request is read-only. Do not change data."
     )
-    if sum(len(prior[n - 1].text) for n in omitted) < len(notice) + 1024:
+    # A few long exchanges can cost more than many short ones. Count role
+    # overhead and the recovery notice, and keep small savings in context.
+    # Aim to remove at least 10% of the history, bounded to 96–256 tokens.
+    threshold = max(96, min(256, estimate_prompt_tokens(prior) // 10))
+    saved = estimate_prompt_tokens([prior[n - 1] for n in omitted])
+    if saved - (len(notice) + 3) // 4 < threshold:
         return messages
     system = replace(
         messages[0],

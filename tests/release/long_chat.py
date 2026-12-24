@@ -85,6 +85,30 @@ def transcript():
     ] + [{"role": "user", "content": QUESTION}]
 
 
+def compact_transcript():
+    """Seven exchanges, including a detailed answer about two unrelated events."""
+    rows = transcript()
+    # Combine two event discussions in a single exchange. A long reply
+    # activates Chat's existing read-only history lookup.
+    combined = [
+        {
+            "role": rows[i]["role"],
+            "content": rows[i]["content"] + " " + rows[i + 2]["content"],
+        }
+        for i in (4, 5)
+    ]
+    return [
+        rows[0],
+        rows[11],
+        *rows[2:4],
+        *combined,
+        *rows[8:10],
+        *rows[12:14],
+        *rows[24:26],
+        *rows[-3:],
+    ]
+
+
 def grade(answer):
     text = answer.strip().casefold()
     return {

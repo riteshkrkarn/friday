@@ -11,7 +11,13 @@ from friday.agents.native_openhands import NativeOpenHandsAgent
 from friday.core.types import Message, Role, ToolCall
 from friday.tools.item_store import ItemStore
 from friday.tools.item_tools import ItemStoreTool
-from tests.release.long_chat import QUESTION, REFERENCE, grade, transcript
+from tests.release.long_chat import (
+    QUESTION,
+    REFERENCE,
+    compact_transcript,
+    grade,
+    transcript,
+)
 
 
 def conversation():
@@ -47,6 +53,35 @@ def test_select_whole_pairs_preserving_order_numbers_and_immutable_input():
     for expected in ("vertical bar", "mint compass", "Cedar Annex", "14:35"):
         assert any(expected in m.text for m in selected[1:-1])
     assert all("history exhibit" not in m.text for m in selected)
+
+
+def test_adapt_to_cost_with_the_same_number_of_turns():
+    rows = compact_transcript()
+    messages = [
+        Message(Role.SYSTEM, "Base instructions"),
+        *(Message(Role(m["role"]), m["content"]) for m in rows),
+    ]
+    positions = {id(m): i for i, m in enumerate(messages[1:-1], 1)}
+    view = select_history(messages, positions)
+    assert len(view) < len(messages)
+    for marker in ("vertical bar", "mint compass", "Cedar Annex", "14:35"):
+        assert any(marker in m.text for m in view[1:-1])
+    assert view[-1] is messages[-1]
+    for message in messages[3:11]:
+        message.content = "Short unrelated aside."
+    assert select_history(messages, positions) is messages
+
+
+def test_compact_history_keeps_unrelated_constraints():
+    rows = compact_transcript()
+    messages = [Message(Role.SYSTEM, "Instructions")]
+    messages.extend(Message(Role(m["role"]), m["content"]) for m in rows)
+    positions = {id(m): i for i, m in enumerate(messages[1:-1], 1)}
+    messages[7].content = "Never mention the guest list."
+    messages[6].content *= 4
+    view = select_history(messages, positions)
+    assert len(view) < len(messages)
+    assert messages[7] in view and messages[8] in view
 
 
 @pytest.mark.parametrize(

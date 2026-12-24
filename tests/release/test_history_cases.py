@@ -22,6 +22,17 @@ GROQ_REPLY = (
 )
 
 
+@pytest.mark.parametrize("stream", [False, True])
+def test_medium_history_with_a_long_reply(tmp_path, monkeypatch, stream):
+    runner.isolated_profile(tmp_path, monkeypatch)
+    messages = long_chat.compact_transcript()
+    monkeypatch.setattr(long_chat, "transcript", lambda: messages)
+    result = long_chat.run(tmp_path, "offline", stream)
+    assert result["sent_messages"] < len(messages) + 1
+    assert result["current_intact"] and result["evidence_in_prompt"]
+    assert all(result["quality"].values()) and result["requests"] == 0
+
+
 @pytest.mark.parametrize("case", CASES)
 @pytest.mark.parametrize("stream", [False, True])
 def test_interleaved_history(tmp_path, monkeypatch, case, stream):
