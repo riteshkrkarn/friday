@@ -23,6 +23,12 @@ describe('line classification', () => {
     expect(lineForModel('groq/openai/gpt-oss-20b')).toBe('cloud');
   });
 
+  it('identifies Cloudflare from the engine, owner or model route', () => {
+    expect(lineForEngine('cloudflare')).toBe('cloud');
+    expect(lineForModel('openai/gpt-oss-120b', 'cloudflare')).toBe('cloud');
+    expect(lineForModel('cloudflare/openai/gpt-oss-120b')).toBe('cloud');
+  });
+
   it('treats an Ollama model owned by openjarvis as local', () => {
     expect(lineForModel('qwen3.5:2b', 'openjarvis')).toBe('local');
   });

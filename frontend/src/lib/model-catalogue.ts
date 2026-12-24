@@ -98,6 +98,8 @@ const modelNames = new Map(
   [...CATALOGUE_MODELS, ...CLOUD_PROVIDERS.flatMap(provider => provider.models)]
     .map(model => [model.id, model.desc.split(':')[0]] as const),
 );
+// Workers AI uses an account ID and token configured together on the server.
+modelNames.set('cloudflare/openai/gpt-oss-120b', 'GPT-OSS 120B (Cloudflare)');
 
 /** Display only. Keep provider-qualified IDs for selection and routing. */
 export function modelDisplayName(id: string): string {
