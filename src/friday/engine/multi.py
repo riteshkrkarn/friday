@@ -17,6 +17,7 @@ from friday.engine._base import (
 from friday.engine._stubs import StreamChunk
 from friday.engine.cancellation import raise_if_inference_cancelled
 from friday.engine.recovery import can_switch, recovery, recovery_scope
+from friday.engine.route_health import RouteHealth
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +63,7 @@ class MultiEngine(InferenceEngine):
         )
         self._model_map: Dict[str, InferenceEngine] = {}
         self._model_key_map: Dict[str, str] = {}
+        self._health = RouteHealth(self._fallbacks)
         self._refresh_map()
 
     def uses_fallbacks(self, model: str) -> bool:
@@ -178,9 +180,12 @@ class MultiEngine(InferenceEngine):
         raise_if_inference_cancelled()
         budget = recovery()
         routes = self._routes(budget.selected.get(model, model))
+        kind = "tools" if kwargs.get("tools") else "text"
+        self._health.prioritize(routes, kind)
         for index, (candidate, engine) in enumerate(routes):
             raise_if_inference_cancelled()
             self._active_model.set(candidate)
+            started = self._health.clock()
             try:
                 with meter.attempt_kind("fallback" if index else None):
                     result = engine.generate(
@@ -191,6 +196,9 @@ class MultiEngine(InferenceEngine):
                         **kwargs,
                     )
                 raise_if_inference_cancelled()
+                if result.get("finish_reason") in (None, "stop", "tool_calls"):
+                    elapsed = self._health.clock() - started
+                    self._health.success(candidate, kind, elapsed)
                 if self.uses_fallbacks(model):
                     result["model"] = candidate
                     if candidate != model:
@@ -198,6 +206,7 @@ class MultiEngine(InferenceEngine):
                 return result
             except Exception as exc:
                 raise_if_inference_cancelled()
+                self._health.failure(candidate, exc)
                 if not can_switch(exc, routes, index, budget):
                     raise
                 logger.warning(
@@ -219,10 +228,13 @@ class MultiEngine(InferenceEngine):
     ) -> AsyncIterator[str]:
         raise_if_inference_cancelled()
         routes = self._routes(model)
+        kind = "stream_tools" if kwargs.get("tools") else "stream"
+        self._health.prioritize(routes, kind)
         for index, (candidate, engine) in enumerate(routes):
             raise_if_inference_cancelled()
             self._active_model.set(candidate)
             emitted = False
+            started = self._health.clock()
             try:
                 stream = engine.stream(
                     messages,
@@ -233,12 +245,17 @@ class MultiEngine(InferenceEngine):
                 )
                 async for token in meter.routed_stream(stream, index):
                     raise_if_inference_cancelled()
+                    if not emitted:
+                        first = self._health.clock() - started
                     emitted = True
                     yield token
                 raise_if_inference_cancelled()
+                if emitted:
+                    self._health.success(candidate, kind, first)
                 return
             except Exception as exc:
                 raise_if_inference_cancelled()
+                self._health.failure(candidate, exc)
                 if emitted or not can_switch(exc, routes, index, recovery()):
                     raise
                 logger.warning(
@@ -258,20 +275,28 @@ class MultiEngine(InferenceEngine):
         """Delegate stream_full() to the engine that owns the model."""
         raise_if_inference_cancelled()
         routes = self._routes(model)
+        kind = "stream_tools" if kwargs.get("tools") else "stream"
+        self._health.prioritize(routes, kind)
         for index, (candidate, engine) in enumerate(routes):
             raise_if_inference_cancelled()
             self._active_model.set(candidate)
             emitted = False
+            started = self._health.clock()
             try:
                 stream = engine.stream_full(messages, model=candidate, **kwargs)
                 async for chunk in meter.routed_stream(stream, index):
                     raise_if_inference_cancelled()
+                    if not emitted:
+                        first = self._health.clock() - started
                     emitted = True
                     yield chunk
                 raise_if_inference_cancelled()
+                if emitted:
+                    self._health.success(candidate, kind, first)
                 return
             except Exception as exc:
                 raise_if_inference_cancelled()
+                self._health.failure(candidate, exc)
                 if emitted or not can_switch(exc, routes, index, recovery()):
                     raise
                 logger.warning(

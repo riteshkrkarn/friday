@@ -27,3 +27,16 @@ Starting at `6140ae73`, Friday considers six or more complete exchanges when rea
 | Groq | 1,622 → 1,418 | 180 → 109 | 1,802 → 1,527 | 695.39 → 761.74 | 4/4 → 4/4 |
 
 All valid live answers preserved Cedar Annex, mint compass, 14:35 and the required ordering and format. Combined input fell 11.7% and total usage fell 12.3%. Each measured request used a 512-token ceiling. During the first paired run the benchmark reused an already shortened fixture for the second provider. The initial NIM baseline has no usable record and its usage is unknown. The invalid after run failed locally with zero sends. Both NIM rows above use the corrected fixture verified twice offline. Groq was not repeated.
+
+## 3. Provider routing
+
+Starting at `e32420e9`, only the fallback order can change. The requested primary remains first, and the existing retry allowance and provider restrictions still apply. Each router keeps up to seven successful timings per configured model and request type in memory. Text and tool requests are separate, as are streaming first-output times and non-streaming durations. A backup needs at least three recent successes within five minutes and a median more than 20% faster to move ahead of a healthy alternative. Recent transient failures and quota signals lower a backup’s priority. The existing quota checks still control admission.
+
+66 offline tests passed. In the [controlled routing test](../../tests/engine/test_route_health.py) a failed primary switched to the 300 ms option after learning from ordinary calls, instead of the first configured 1,000 ms option. Those durations are simulated. The one-backup offline control took 0.219 → 0.187 ms and made no external requests.
+
+For phases 3–5 the live control uses an immediate simulated primary outage followed by the sole approved live backup. This verifies failover without sending probe requests to rank providers. The same short question replaces Maple Hall at 12:30 with Cedar Annex at 14:35 and requires a vertical bar. The three checks cover corrected venue, corrected time and exact field order. The 256-token limit and serialized messages are identical. Times cover the router call including the simulated failure. Live variation cannot measure the benefit of ranking multiple backups.
+
+| Live backup | Input | Output | Total | Router ms | Quality |
+| --- | ---: | ---: | ---: | ---: | --- |
+| NIM | 57 → 57 | 101 → 100 | 158 → 157 | 1,511.75 → 1,781.98 | 3/3 → 3/3 |
+| Groq | 107 → 107 | 78 → 78 | 185 → 185 | 564.95 → 275.32 | 3/3 → 3/3 |
