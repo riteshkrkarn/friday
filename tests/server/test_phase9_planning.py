@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from friday.agents.specialists import budget
+from friday.agents.specialists.availability import Limit, statements
 from friday.agents.specialists.interpretation import planning_candidate
 from friday.core.config import JarvisConfig, load_config
 from friday.tools.item_store import ItemStore
@@ -88,6 +89,69 @@ def test_baseline(chat, text, expected, local):
     assert engine.generate.call_count == (0 if local else 1)
     if not local:
         assert response["usage"]["prompt_tokens"] == 42
+
+
+@pytest.mark.parametrize(
+    "prior,question,count",
+    [
+        ([], "Could you organise my day with at most two focus slots?", 2),
+        ([], "Structure my day. I only have room for a study block.", 1),
+        ([], "Plan my day with just zero work blocks.", 0),
+        (["My capacity tomorrow is one work block."], "Plan my day", 3),
+        (["My capacity today is 2 work blocks."], "Plan my day", 2),
+        (["Organise my day with only two study slots."], "Plan my day", 2),
+        (
+            [
+                "My day is packed today.",
+                "Correction, my capacity today is a work slot.",
+            ],
+            "Plan my day",
+            1,
+        ),
+        (
+            ["My capacity today is one study block.", "I can do two sessions today."],
+            "Plan my day",
+            2,
+        ),
+    ],
+)
+def test_local_day_limits_and_corrections(chat, prior, question, count):
+    client, engine = chat
+    past = [turn for text in prior for turn in history(text)]
+    before = client.get("/v1/items").json()
+    response = ask(client, question, history=past).json()
+    content = response["choices"][0]["message"]["content"]
+    assert "Suggested plan" in content
+    assert content.count(f"- {date.today()} ·") == count
+    assert client.get("/v1/items").json() == before
+    engine.generate.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "My capacity today is a study slot?",
+        "If class ends early and my capacity today is two study blocks.",
+        "Sam said “My capacity today is a work block.”",
+        "My capacity today isn't two work blocks.",
+        "My capacity today is 14 work blocks.",
+        "My capacity today is one or two work blocks.",
+        "My capacity today is two hours.",
+        "How should I plan my day with only two time zones?",
+        "Can you structure my day? I have space for one block after lunch.",
+        "Structure my day. I have space for two blocks?",
+        "Plan my day with only one slot and send my schedule.",
+        "I have space for two blocks.",
+    ],
+)
+def test_no_partial_block_limits(text):
+    assert not list(statements(text))
+
+
+def test_named_capacity_keeps_its_day():
+    assert list(statements("My capacity tomorrow is two work blocks.")) == [
+        Limit("tomorrow", 2)
+    ]
 
 
 @pytest.mark.parametrize("stream", [False, True])

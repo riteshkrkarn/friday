@@ -9,11 +9,10 @@ from urllib.parse import urlsplit
 
 from friday.core.types import Role
 
-from .availability import constrain, split_request
+from .availability import MAX_SESSIONS, constrain, split_request
 from .language import interpret
 
 MAX_LINKS = 3
-MAX_SESSIONS = 7
 
 
 @dataclass(frozen=True)

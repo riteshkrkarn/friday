@@ -8,6 +8,8 @@ from datetime import datetime, timedelta
 
 from .language import NUMBER, number
 
+MAX_SESSIONS = 7
+
 
 @dataclass(frozen=True)
 class Limit:
@@ -50,11 +52,47 @@ _WINDOW = re.compile(
     r"i (?:prefer (?:to )?|usually |can only )(?:work|study|working|studying) "
     r"(?:in the (evening|morning|afternoon)s?|(after (?:work|class)))"
 )
+_BOUNDED_DAY = re.compile(
+    r"(?:(?:can|could|would) you (?:please )?|how (?:can|should) i |please )?"
+    r"(?:plan|structure|organi[sz]e) my day"
+    r"(?: with (?:only|just|at most) |"
+    r"(?P<statement>[?.!,] i (?:only )?have) (?:space|room|time) for "
+    r"(?:only |just |at most )?)"
+    rf"(?P<count>{NUMBER}|a(?: single)?) (?:work |study |focus )?"
+    r"(?P<unit>blocks?|slots?|sessions?)[.?!]?"
+)
+_CAPACITY = re.compile(
+    r"my capacity (today|tomorrow) is (?:only |just |at most )?"
+    rf"(?P<count>{NUMBER}|a(?: single)?) (?:work|study|focus) "
+    r"(?P<unit>blocks?|slots?|sessions?)"
+)
 
 
-def parse_limit(sentence: str) -> Limit | None:
+def _counted_limit(match: re.Match, period: str) -> Limit | None:
+    raw = match["count"]
+    count = 1 if raw in ("a", "a single") else number(raw)
+    plural = match["unit"].endswith("s")
+    if count > MAX_SESSIONS or plural != (count != 1):
+        return None
+    return Limit(period, count)
+
+
+def _bounded_day(text: str) -> Limit | None:
+    # Bare blocks or slots are meaningful only within a complete planning request.
+    if len(text) > 500:
+        return None
+    line = " ".join(text.lower().split())
+    match = _BOUNDED_DAY.fullmatch(line)
+    if not match or (match["statement"] and line.endswith("?")):
+        return None
+    return _counted_limit(match, "today")
+
+
+def parse_limit(sentence: str, *, whole_turn: bool = True) -> Limit | None:
     line = " ".join(sentence.lower().replace("’", "'").split()).rstrip(".!")
     line = re.sub(r"^(?:actually|correction|update)[,:]? ", "", line)
+    if whole_turn and (capacity := _CAPACITY.fullmatch(line)):
+        return _counted_limit(capacity, capacity[1])
     line = re.sub(r"\ba (?:single )?(?=(?:work |study )?session\b)", "one ", line)
     if match := _COUNT.fullmatch(line):
         count, period = number(match[1]), match[2] or "today"
@@ -88,6 +126,8 @@ def parse_limit(sentence: str) -> Limit | None:
 def split_request(text: str):
     """Accept a plan and an availability clause in either order."""
     if ":" not in text and len(text) <= 500:
+        if limit := _bounded_day(text):
+            return "plan my day", limit
         clauses = re.split(r"(?:[.!;]|,? but|,? and|,) +", text, flags=re.I)
         if len(clauses) == 2:
             for index in (0, 1):
@@ -98,13 +138,18 @@ def split_request(text: str):
 
 def statements(text):
     # Keep an inline limit on subsequent revisions of the same plan.
-    if re.match(r"(?:please )?plan (?:my |the )?(?:day|week), ", text, re.I):
+    if limit := _bounded_day(text):
+        yield limit
+        return
+    if re.match(r"(?:please )?plan (?:my |the )?(?:day|week)[,.!] ", text, re.I):
         _, inline = split_request(text)
         if inline:
             yield inline
-    for line in re.split(r"[.!;\n]+|,? (?:but|and) ", text, flags=re.I):
+            return
+    lines = re.split(r"[.!;\n]+|,? (?:but|and) ", text.strip().rstrip(".!"), flags=re.I)
+    for line in lines:
         # Never derive capacity from a question, quotation or hypothetical.
-        if limit := parse_limit(line):
+        if limit := parse_limit(line, whole_turn=len(lines) == 1):
             yield limit
 
 
