@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import json
 import math
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 
+from friday.core import ai_metering as meter
 from friday.core.registry import ModelRegistry
 from friday.engine._base import estimate_prompt_tokens, messages_to_dicts
+from friday.engine.quotas import Quotas
 
 
 def count(model, messages, tools=()):
@@ -37,11 +41,12 @@ class PromptBudget:
     target: int
     hard: int | None
     schema: int
+    window: int | None
 
 
 def plan(model, output, tools=(), *, remaining=None, window=None):
     """Reserve output and schema once, separately from rolling throughput."""
-    if window is None:
+    if not window:
         try:
             window = ModelRegistry.get(model).context_length or None
         except (KeyError, AttributeError):
@@ -57,4 +62,57 @@ def plan(model, output, tools=(), *, remaining=None, window=None):
         target = min(3000, max(2048, 4096 - schema))
     if hard is not None:
         target = min(target, max(0, hard - min(512, hard // 8)))
-    return PromptBudget(target, hard, schema)
+    return PromptBudget(target, hard, schema, window)
+
+
+# Bind only around native Chat, never forward Python callbacks to adapters.
+# Both streaming and JSON native Chat run this same tool loop.
+_planner = ContextVar("native_chat_planner", default=None)
+
+
+@contextmanager
+def route_planner(callback):
+    token = _planner.set(callback)
+    try:
+        yield
+    finally:
+        _planner.reset(token)
+
+
+def route_view(messages, model, engine, output, options):
+    planner = _planner.get()
+    if planner is None:
+        return messages
+    return planner(messages, model, engine, output, options)
+
+
+def candidate_plan(model, engine, output, options):
+    """Read current per-model, shared and provider-reported headroom."""
+    from friday.engine.cloudflare import CloudflareEngine, reservation_cost
+    from friday.engine.cloudflare_models import CHAT_MODELS
+
+    tools = options.get("tools", ())
+    quotas = getattr(meter.current(), "quotas", None)
+    provider = model.partition("/")[0]
+    if getattr(engine, "engine_id", None) == "nim":
+        provider = "nvidia"
+    remaining = window = None
+    if isinstance(quotas, Quotas):
+        shared, specific = quotas.rules(provider, model)
+        window = specific.get("context_window") or shared.get("context_window")
+        if provider in ("groq", "nvidia") and (shared or specific):
+            remaining = quotas.token_headroom(provider, model)
+    if isinstance(engine, CloudflareEngine) and engine._budget and model in CHAT_MODELS:
+        # Estimate the portion left for message bytes after output, framing
+        # and tool schemas. The exact padded cost is reserved by the adapter.
+        empty = engine.build_payload([], model, 0.7, output, False, options)
+        spare = engine._budget.remaining() - reservation_cost(empty)
+        rate = CHAT_MODELS[model].input_rate
+        budget = plan(model, output, tools, window=window)
+        return PromptBudget(
+            min(budget.target, max(0, spare // (4 * rate))),
+            budget.hard,
+            budget.schema,
+            budget.window,
+        )
+    return plan(model, output, tools, remaining=remaining, window=window)

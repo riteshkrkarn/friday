@@ -37,7 +37,9 @@ from friday.core.events import EventBus
 from friday.core.registry import AgentRegistry
 from friday.core.types import Message, Role, ToolCall, ToolResult
 from friday.engine._base import estimate_prompt_tokens
-from friday.engine.context_budget import count, plan as plan_prompt
+from friday.engine.context_budget import (
+    candidate_plan, count, plan as plan_prompt, route_planner,
+)
 from friday.engine._stubs import InferenceEngine
 from friday.engine.cloudflare_models import NATIVE_TOOL_MODELS as CLOUDFLARE_TOOL_MODELS
 from friday.engine.recovery import recovery_scope, retry_delay
@@ -318,8 +320,8 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         except Exception:
             return text, False
 
-    def _prompt_view(self, messages, request, model, tools):
-        budget = plan_prompt(model, self._max_tokens, tools)
+    def _prompt_view(self, messages, request, model, tools, budget=None):
+        budget = budget or plan_prompt(model, self._max_tokens, tools)
         view = list(messages)
         has_reader = any(t.get("function", {}).get("name") == "source_excerpt"
                          for t in tools)
@@ -529,6 +531,30 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                     )
                 break
         return messages
+
+    def _generate_planned(self, messages, request, options):
+        from friday.engine._base import EngineContextLengthError
+        from friday.engine.multi import fallback_router
+        from friday.engine.quotas import Limited
+
+        def fit(rows, model, engine, output, kwargs):
+            budget = candidate_plan(model, engine, output, kwargs)
+            tools = kwargs.get("tools", ())
+            view = self._prompt_view(rows, request, model, tools, budget)
+            # If essential context alone cannot fit, stop before inference.
+            # Local quota refusals follow the existing fallback policy.
+            total = count(model, view, tools)
+            if budget.hard is not None and total > budget.hard + budget.schema:
+                if budget.window and total + output > budget.window:
+                    raise EngineContextLengthError("Protected context exceeds window")
+                raise Limited(None)
+            return view
+
+        if fallback_router(self._engine) is not None:
+            with route_planner(fit):
+                return self._generate_with_transient_retry(messages, **options)
+        view = fit(messages, self._model, self._engine, self._max_tokens, options)
+        return self._generate_with_transient_retry(view, **options)
 
     @recovery_scope()
     def _generate_with_transient_retry(self, messages: list[Message], **kwargs: Any) -> dict:
@@ -1317,8 +1343,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 gen_kwargs["tools"] = functions
 
             try:
-                view = self._prompt_view(messages, input, self._model, functions)
-                result = self._generate_with_transient_retry(view, **gen_kwargs)
+                result = self._generate_planned(messages, input, gen_kwargs)
             except Exception:
                 # Propagate so the eval runner records a real error rather
                 # than a fake "input too long" string that silently scores 0.

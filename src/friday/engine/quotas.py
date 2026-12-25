@@ -49,7 +49,14 @@ class Quotas:
         for rule in limits.values():
             if not isinstance(rule, dict) or any(
                 type(rule.get(key, 0)) is not int or rule.get(key, 0) < 0
-                for key in ("rpm", "rpd", "tpm", "tpd", "chat_reserve")
+                for key in (
+                    "rpm",
+                    "rpd",
+                    "tpm",
+                    "tpd",
+                    "chat_reserve",
+                    "context_window",
+                )
             ):
                 raise ValueError("Provider limits must be nonnegative integers")
         self.groq_per_model = limits.get("groq", {}).get("per_model", False)
@@ -110,6 +117,29 @@ class Quotas:
                 yield "requests", max(0, remaining - count), until
             else:
                 yield "tokens", max(0, remaining - used), until
+
+    def token_headroom(self, provider, name):
+        """Advisory input + output allowance. reserve() still decides atomically."""
+        account = self.account(provider)
+        shared, model = self.rules(provider, name)
+        scope = name if provider == "groq" and self.groq_per_model else ""
+        with self.transaction() as db:
+            now = self.clock()
+            sizes = [
+                n
+                for unit, n, _ in self.forecasts(db, account, scope, now)
+                if unit == "tokens"
+            ]
+            for key, rule in (("", shared), (name, model)):
+                for field, seconds in (("tpm", 60), ("tpd", 86400)):
+                    if limit := rule.get(field):
+                        used = db.execute(
+                            "SELECT coalesce(sum(tokens),0) FROM reservations "
+                            "WHERE account=? AND (?='' OR model=?) AND at>?",
+                            (account, key, key, now - seconds),
+                        ).fetchone()[0]
+                        sizes.append(max(0, limit - used))
+        return min(sizes, default=None)
 
     def reserve(self, provider, model, tokens, *, background=False):
         if provider not in ("groq", "nvidia"):

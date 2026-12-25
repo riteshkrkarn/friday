@@ -16,6 +16,7 @@ from friday.engine._base import (
 )
 from friday.engine._stubs import StreamChunk
 from friday.engine.cancellation import raise_if_inference_cancelled
+from friday.engine.context_budget import route_view
 from friday.engine.quotas import Limited
 from friday.engine.recovery import can_switch, recovery, recovery_scope, status_for
 from friday.engine.route_health import RouteHealth
@@ -279,8 +280,11 @@ class MultiEngine(InferenceEngine):
             started = self._health.clock()
             try:
                 with meter.attempt_kind("fallback" if index else None):
+                    # Refit from the same policy-checked inputs on each
+                    # candidate. No tool replay or reuse of a smaller view.
+                    view = route_view(messages, candidate, engine, max_tokens, kwargs)
                     result = engine.generate(
-                        messages,
+                        view,
                         model=candidate,
                         temperature=temperature,
                         max_tokens=max_tokens,

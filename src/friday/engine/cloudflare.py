@@ -63,6 +63,20 @@ class NeuronBudget:
     def account_key(account):
         return hashlib.sha256(account.encode()).hexdigest()
 
+    def remaining(self):
+        """Estimate spendable micro-Neurons without creating a hold."""
+        with self.db.transaction() as db:
+            if not db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' "
+                "AND name='cloudflare_neurons'"
+            ).fetchone():
+                return self.limit
+            row = db.execute(
+                "SELECT used FROM cloudflare_neurons WHERE account=? AND day=?",
+                (self.account, int(self.db.clock() // _DAY)),
+            ).fetchone()
+            return max(0, self.limit - (row[0] if row else 0))
+
     def reserve(self, payload):
         maximum = reservation_cost(payload)
         model = "cloudflare/" + payload["model"].removeprefix("@cf/")
