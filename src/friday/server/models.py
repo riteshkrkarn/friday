@@ -29,6 +29,8 @@ class ChatMessage(BaseModel):
 class ChatCompletionRequest(BaseModel):
     # Only the server can mark its own generated description as transient.
     _retry_system_content: Optional[str] = PrivateAttr(default=None)
+    # An alternative to Friday's own system message for standalone requests.
+    _compact_capabilities: Optional[str] = PrivateAttr(default=None)
     # Derived locally from shared memory, never accepted from a client.
     _planning_limits: tuple = PrivateAttr(default=())
     _planning_interpreter: bool = PrivateAttr(default=False)

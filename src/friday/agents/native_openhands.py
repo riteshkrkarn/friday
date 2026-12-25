@@ -913,9 +913,26 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 # The same bound instance limits every refreshed offer below.
                 entries = [selected_tool]
                 available = {selected_tool.spec.name: selected_tool.tool}
-            elif native and standalone_naming(input):
-                entries = []
-                available = {}
+            elif native:
+                naming = standalone_naming(input)
+                if naming:
+                    entries = []
+                    available = {}
+                # Only substitute the server's own single capabilities message.
+                # The original request and its retry fingerprint remain intact.
+                compact = context.metadata.get("compact_capabilities")
+                prior = context.conversation.messages
+                if (
+                    naming and compact
+                    and len(prior) == 1 and prior[0].role == Role.SYSTEM
+                ):
+                    context = replace(
+                        context,
+                        conversation=replace(
+                            context.conversation,
+                            messages=[replace(prior[0], content=compact)],
+                        ),
+                    )
         tool_descriptions = describe(entries, native=native)
         prompt_template = override or OPENHANDS_SYSTEM_PROMPT
         system_prompt = prompt_template.format(

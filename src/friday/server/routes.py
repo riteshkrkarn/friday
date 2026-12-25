@@ -1145,6 +1145,19 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                 capability_text = f"{identity[0].text}\n\n{capability_text}"
         direct_lookup_allowed = (use_server_agent and len(request_body.messages) == 1
                                  and request_body.messages[0].role == "user")
+        if (
+            direct_lookup_allowed
+            and not personal_note
+            and not candidate
+            and not request_body.messages[0].name
+            and not request_body.messages[0].tool_calls
+            and not request_body.messages[0].tool_call_id
+            and snapshot.get("agent") == "native_openhands"
+        ):
+            # Keep the full message for retries and all other consumers.
+            request_body._compact_capabilities = capability_instructions(
+                snapshot, include_directory=False
+            )
         request_body.messages.insert(0, ChatMessage(role="system", content=capability_text))
 
     # Run complexity analysis on the last user message
@@ -1689,6 +1702,8 @@ def _handle_agent(
     ctx.metadata["allow_source_selection"] = allow_source_selection
     ctx.metadata["allow_verification"] = req._allow_verification
     ctx.metadata["direct_lookup_allowed"] = direct_lookup_allowed
+    if req._compact_capabilities is not None:
+        ctx.metadata["compact_capabilities"] = req._compact_capabilities
     ctx.metadata["configured_timezone"] = configured_timezone
     if len(req.messages) > 1:
         prior = _to_messages(req.messages[:-1])
