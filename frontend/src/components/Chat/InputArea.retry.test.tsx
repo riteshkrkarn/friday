@@ -27,6 +27,7 @@ vi.mock('../../lib/sse', () => ({
   async *streamResearch() { /* not used */ },
 }));
 vi.mock('../../lib/api', () => ({
+  apiFetch: vi.fn(),
   fetchSavings: vi.fn(async () => ({})),
   getBase: () => '',
   authHeaders: () => ({}),
@@ -36,6 +37,7 @@ vi.mock('../../hooks/useSpeech', () => ({
     startRecording: vi.fn(), stopRecording: vi.fn() }),
 }));
 
+import { apiFetch } from '../../lib/api';
 import { useAppStore } from '../../lib/store';
 import { savePendingChatRetry } from '../../lib/chat-retry';
 import { InputArea } from './InputArea';
@@ -46,6 +48,62 @@ afterEach(() => {
   sent.requests.length = 0;
   sent.reason = 'timeout';
   vi.restoreAllMocks();
+});
+
+describe('Antigravity delegation', () => {
+  it.each(['button', 'blocked', 'stop'])('isolates a standalone request and its outcome (%s)', async mode => {
+    (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const api = vi.mocked(apiFetch);
+    api.mockReset();
+    if (mode === 'stop') {
+      api.mockImplementationOnce((_url, init) => new Promise((_resolve, reject) => {
+        init!.signal!.addEventListener('abort', () => reject(new DOMException('Stopped', 'AbortError')));
+      }));
+    } else {
+      api.mockResolvedValueOnce(mode === 'blocked'
+        ? Response.json({ detail: 'Only public questions.' }, { status: 400 })
+        : Response.json({ answer: 'Public answer' }));
+    }
+    useAppStore.setState({ selectedModel: 'groq', modelLoading: false, deepResearch: false });
+    const id = useAppStore.getState().createConversation('groq');
+    useAppStore.getState().addMessage(id, { id: '1', role: 'user', content: 'Private history', timestamp: 1 });
+    const compose = async (detail: string) => act(async () => {
+      window.dispatchEvent(new CustomEvent('friday:compose', { detail }));
+    });
+    const send = () => act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Send message"]')!.click());
+    try {
+      await act(async () => root.render(<InputArea />));
+      const question = mode === 'blocked' ? 'Find my email' : 'Find public hackathons';
+      await compose((mode === 'button' ? '' : mode === 'blocked' ? '/antigravity ' : '/agy ') + question);
+      const button = container.querySelector<HTMLButtonElement>('[title*="Google Antigravity"]')!;
+      if (mode === 'button') await act(async () => button.click());
+      expect(button.getAttribute('aria-pressed')).toBe('true');
+      await send();
+      expect(api).toHaveBeenCalledTimes(1);
+      expect(api.mock.calls[0][0]).toBe('/api/antigravity/research');
+      expect(JSON.parse(String(api.mock.calls[0][1]?.body))).toEqual({ question });
+      if (mode === 'stop') {
+        await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Stop generating"]')!.click());
+        expect(api.mock.calls[0][1]?.signal?.aborted).toBe(true);
+      }
+      expect(sent.requests).toHaveLength(0);
+      const messages = useAppStore.getState().messages;
+      const answer = messages[messages.length - 1];
+      expect(answer.content).toContain(mode === 'button' ? 'Public answer' : mode === 'stop' ? 'Research stopped' : 'Only public');
+      expect(answer.telemetry?.engine).toBe('antigravity');
+      expect(container.textContent).not.toContain('Retry request');
+      await compose('Normal follow-up');
+      await send();
+      expect(sent.requests[0].messages.map((m: any) => m.content)).toEqual(['Private history', 'Normal follow-up']);
+      expect(api).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
 });
 
 describe('chat retry control', () => {

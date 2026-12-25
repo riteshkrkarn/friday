@@ -4,6 +4,7 @@ import { Send, Square } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAppStore, generateId } from '../../lib/store';
 import { streamChat, streamResearch } from '../../lib/sse';
+import { antigravityCommand, askAntigravity } from '../../lib/antigravity';
 import { interruptedChatMessage } from '../../lib/chat-interruption';
 import {
   clearPendingChatRetry, readPendingChatRetry, savePendingChatRetry,
@@ -111,7 +112,8 @@ export function InputArea() {
   const modelLoading = useAppStore((s) => s.modelLoading);
   const deepResearch = useAppStore((s) => s.deepResearch);
   const setDeepResearch = useAppStore((s) => s.setDeepResearch);
-  const corpusSync = useResearchCorpusSync(deepResearch);
+  const delegating = antigravityCommand.test(input.trimStart());
+  const corpusSync = useResearchCorpusSync(deepResearch && !delegating);
   const isCurrentChatStreaming = streamState.isStreaming && streamState.conversationId === activeId;
 
   const {
@@ -216,7 +218,13 @@ export function InputArea() {
   const sendMessage = useCallback(async (retry?: PendingChatRetry) => {
     const content = retry?.content ?? input.trim();
     const requestModel = retry?.model ?? selectedModel;
-    const isResearch = !retry && deepResearch;
+    const isAntigravity = antigravityCommand.test(content);
+    const isResearch = !retry && deepResearch && !isAntigravity;
+    const question = isAntigravity ? content.replace(antigravityCommand, '').trim() : '';
+    if (isAntigravity && !question) {
+      toast.error('Add a public question after /agy.');
+      return;
+    }
     if (retry && retry.conversationId !== activeId) return;
     if (retry && typeof retry.expiresAt === 'number' && retry.expiresAt <= Date.now()) {
       clearPendingChatRetry(retry.conversationId);
@@ -225,7 +233,7 @@ export function InputArea() {
       return;
     }
     if (!content || streamState.isStreaming) return;
-    if (!requestModel) {
+    if (!requestModel && !isAntigravity) {
       toast.error('Choose a model first');
       return;
     }
@@ -240,6 +248,7 @@ export function InputArea() {
     const userMsg: ChatMessage = {
       id: generateId(),
       role: 'user',
+      isAntigravity: isAntigravity || undefined,
       content,
       timestamp: Date.now(),
     };
@@ -247,7 +256,8 @@ export function InputArea() {
 
     // Build API messages before adding assistant placeholder
     const currentMessages = useAppStore.getState().messages;
-    const apiMessages = retry?.messages ?? currentMessages.map((m) => ({
+    // Delegations are standalone in both directions, including blocked questions.
+    const apiMessages = isAntigravity ? [] : retry?.messages ?? currentMessages.filter(m => !m.isAntigravity).map((m) => ({
       role: m.role,
       content: m.role === 'assistant' && m.content.trimStart().startsWith('**Tool result**')
         ? 'I used a connected tool. Recheck access for follow-ups.'
@@ -256,7 +266,7 @@ export function InputArea() {
         : m.content,
       timestamp_ms: m.timestamp,
     }));
-    let pending: PendingChatRetry | null = isResearch ? null : retry ?? {
+    let pending: PendingChatRetry | null = isResearch || isAntigravity ? null : retry ?? {
       conversationId: convId,
       requestId: crypto.randomUUID(),
       content,
@@ -278,6 +288,7 @@ export function InputArea() {
       content: '',
       timestamp: Date.now(),
       isResearch: isResearch || undefined,
+      isAntigravity: isAntigravity || undefined,
     };
     addMessage(convId, assistantMsg);
 
@@ -298,8 +309,8 @@ export function InputArea() {
     let replyComplete = false;
     let usage: TokenUsage | undefined;
     let complexity: { score: number; tier: string; suggested_max_tokens: number } | undefined;
-    let routedEngine: string | undefined;
-    let routedModel = requestModel;
+    let routedEngine: string | undefined = isAntigravity ? 'antigravity' : undefined;
+    let routedModel = isAntigravity ? 'Antigravity CLI' : requestModel;
     let uncertainOutcome = false;
     const toolCalls: ToolCallInfo[] = [];
     const researchTraces: ResearchSearchTrace[] = [];
@@ -312,7 +323,7 @@ export function InputArea() {
     setStreamState({
       conversationId: convId,
       isStreaming: true,
-      phase: isResearch ? 'Researching...' : 'Generating...',
+      phase: isAntigravity ? 'Researching with Antigravity...' : isResearch ? 'Researching...' : 'Generating...',
       elapsedMs: 0,
       activeToolCalls: [],
       content: '',
@@ -321,13 +332,16 @@ export function InputArea() {
       timestamp: Date.now(),
       level: 'info',
       category: 'chat',
-      message: isResearch
+      message: isAntigravity ? 'Public research with Antigravity' : isResearch
         ? `Research: "${content.slice(0, 80)}${content.length > 80 ? '...' : ''}"`
         : `Request: "${content.slice(0, 80)}${content.length > 80 ? '...' : ''}" → ${requestModel}`,
     });
 
     try {
-      if (isResearch) {
+      if (isAntigravity) {
+        const answer = await askAntigravity(question, controller.signal);
+        accumulatedContent = '**Antigravity**\n\n' + answer;
+      } else if (isResearch) {
         for await (const ev of streamResearch(
           content,
           requestModel,
@@ -588,8 +602,11 @@ export function InputArea() {
       }
       }
     } catch (err: any) {
-      uncertainOutcome = true;
-      if (err.name === 'AbortError') {
+      uncertainOutcome = !isAntigravity;
+      if (isAntigravity) {
+        accumulatedContent = '**Antigravity**\n\n' + (err.name === 'AbortError'
+          ? 'Research stopped.' : err.message || 'Research failed. Check your local CLI.');
+      } else if (err.name === 'AbortError') {
         accumulatedContent = interruptedChatMessage(accumulatedContent, true, isResearch);
       } else {
         const errMsg = err?.message || String(err);
@@ -646,7 +663,7 @@ export function InputArea() {
       // Check if the response has digest audio available (only when the reply looks like a digest/briefing)
       let audioMeta: { url: string } | undefined;
       const lowerContent = accumulatedContent.toLowerCase();
-      if (lowerContent.includes('digest') || lowerContent.includes('morning brief')) {
+      if (!isAntigravity && (lowerContent.includes('digest') || lowerContent.includes('morning brief'))) {
         try {
           const digestRes = await fetch(`${getBase()}/api/digest`, { headers: authHeaders() });
           if (digestRes.ok) {
@@ -689,7 +706,7 @@ export function InputArea() {
       // `done` event's usage payload: re-fetching here would overwrite
       // it with a potentially stale snapshot if the server's research
       // telemetry hasn't been merged into /v1/savings yet.
-      if (!isResearch) {
+      if (!isResearch && !isAntigravity) {
         fetchSavings()
           .then((data) => useAppStore.getState().setSavings(data))
           .catch(() => {});
@@ -759,18 +776,38 @@ export function InputArea() {
           style={{ color: 'var(--color-text)', maxHeight: '200px' }}
           disabled={streamState.isStreaming || modelLoading}
         />
-        <div className="flex items-center gap-2 px-3 pb-3 pt-1">
+        {delegating && <p className="px-4 pb-2 text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+          Only this public question goes to Google. Leave out personal details and links.
+        </p>}
+        <div className="flex flex-wrap items-center gap-2 px-3 pb-3 pt-1">
           <button
             type="button"
             onClick={() => setDeepResearch(!deepResearch)}
-            disabled={streamState.isStreaming}
-            aria-pressed={deepResearch}
+            disabled={streamState.isStreaming || delegating}
+            aria-pressed={deepResearch && !delegating}
             className="tn-btn tn-btn-sm tn-toggle"
             style={{ '--station-fill': 'var(--color-surface)' } as CSSProperties}
             title={deepResearch ? 'Deep Research: on' : 'Deep Research: off'}
           >
-            <Station line="data" state={deepResearch ? 'current' : 'open'} size={12} />
+            <Station line="data" state={deepResearch && !delegating ? 'current' : 'open'} size={12} />
             <span>Deep Research</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={streamState.isStreaming}
+            aria-pressed={delegating}
+            className="tn-btn tn-btn-sm tn-toggle"
+            style={{ '--station-fill': 'var(--color-surface)' } as CSSProperties}
+            title="Ask Google Antigravity one public research question (/agy)"
+            onClick={() => {
+              setDeepResearch(false);
+              setInput(delegating ? input.trimStart().replace(antigravityCommand, '') : '/agy ' + input);
+              textareaRef.current?.focus();
+            }}
+          >
+            <Station line="tools" state={delegating ? 'current' : 'open'} size={12} />
+            <span>Antigravity</span>
           </button>
 
           <MicButton
@@ -797,8 +834,8 @@ export function InputArea() {
             <button
               type="button"
               onClick={() => void sendMessage()}
-              disabled={streamState.isStreaming || !input.trim() || modelLoading || !selectedModel}
-              title={selectedModel ? 'Send message (Enter)' : 'Choose a model first'}
+              disabled={streamState.isStreaming || !input.trim() || modelLoading || (!selectedModel && !delegating)}
+              title={delegating ? 'Send to Antigravity' : selectedModel ? 'Send message (Enter)' : 'Choose a model first'}
               className="tn-btn tn-btn-primary shrink-0"
               aria-label="Send message"
             >

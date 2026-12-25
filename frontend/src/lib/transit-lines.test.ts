@@ -14,6 +14,12 @@ function message(partial: Partial<ChatMessage>): ChatMessage {
 }
 
 describe('line classification', () => {
+  it('shows the delegated agent even before a result comes back', () => {
+    const stops = routeStopsForMessage(message({ isAntigravity: true }));
+    expect(stops.map(s => s.label)).toEqual(['This device', 'Google Antigravity']);
+    expect(stops[1].line).toBe('cloud');
+  });
+
   it('treats litellm and nim owners as cloud', () => {
     expect(lineForModel('some-model', 'litellm')).toBe('cloud');
     expect(lineForModel('meta/llama', 'nim')).toBe('cloud');

@@ -139,6 +139,7 @@ export interface ChatMessage {
   researchTraces?: ResearchSearchTrace[];
   researchSources?: ResearchSource[];
   isResearch?: boolean;
+  isAntigravity?: boolean;
   usage?: TokenUsage;
   telemetry?: MessageTelemetry;
   audio?: { url: string };

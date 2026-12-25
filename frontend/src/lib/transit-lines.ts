@@ -159,16 +159,28 @@ const DEVICE_LABEL = 'This device';
 
 /** Stations for a finished reply, built only from data the message carries. */
 export function routeStopsForMessage(
-  msg: Pick<ChatMessage, 'telemetry' | 'toolCalls' | 'researchTraces' | 'isResearch' | 'usage'>,
+  msg: Pick<ChatMessage, 'telemetry' | 'toolCalls' | 'researchTraces' | 'isResearch' | 'isAntigravity' | 'usage'>,
 ): RouteStop[] {
   const telemetry = msg.telemetry;
   const toolCalls = msg.toolCalls ?? [];
   const traces = msg.researchTraces ?? [];
   const hasTelemetry = !!telemetry && Object.values(telemetry).some((v) => v != null && v !== '');
-  if (!hasTelemetry && toolCalls.length === 0 && traces.length === 0) return [];
+  if (!msg.isAntigravity && !hasTelemetry && toolCalls.length === 0 && traces.length === 0) return [];
 
   const device: RouteStop = { id: 'device', kind: 'device', line: 'local', label: DEVICE_LABEL };
   const stops: RouteStop[] = [device];
+
+  if (msg.isAntigravity) {
+    stops.push({
+      id: 'terminal',
+      kind: 'terminal',
+      line: 'cloud',
+      label: 'Google Antigravity',
+      detail: telemetry?.total_ms != null ? formatMs(telemetry.total_ms) : undefined,
+      rows: figureRows(msg.usage, telemetry),
+    });
+    return stops;
+  }
 
   if (msg.isResearch) {
     for (const trace of traces) {

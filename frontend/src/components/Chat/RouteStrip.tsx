@@ -23,7 +23,7 @@ export function RouteStrip({ message, isLive = false }: Props) {
     isLive ? s.models.find((m) => m.id === s.selectedModel)?.owned_by : undefined,
   );
 
-  const streaming = isLive && !message.isResearch;
+  const streaming = isLive && !message.isResearch && !message.isAntigravity;
   const stops = streaming
     ? routeStopsForStream({ isStreaming: true, activeToolCalls: liveCalls }, selectedModel, ownedBy)
     : routeStopsForMessage(message);
