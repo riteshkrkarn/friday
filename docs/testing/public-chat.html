@@ -1,0 +1,1180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Friday · Public Chat benchmark</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f5f2;color:#1c3234;font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1180px;margin:auto;padding:40px 24px}
+header{border-top:4px solid #174b44;padding:18px 0 10px}
+small,label,th{font-size:12px;font-weight:650;letter-spacing:.05em;color:#455d5b}
+h1{font-size:clamp(28px,4vw,44px);letter-spacing:-.04em;line-height:1.15;margin:14px 0}
+p{max-width:82ch;margin:9px 0}
+nav{display:flex;gap:16px;align-items:end;flex-wrap:wrap;margin:15px 0}
+select{display:block;background:white;color:inherit;border:1px solid #bdc9c5;border-radius:5px;font:14px system-ui;padding:9px;margin-top:5px;max-width:100%}
+section{background:white;overflow:auto;border:1px solid #d7dddb;border-radius:9px}
+table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:right;font-size:14px}
+th,td{padding:13px 14px;border-bottom:1px solid #e6e9e7}
+th{background:#e8edeb}
+th:first-child,td:first-child{text-align:left;position:sticky;left:0;background:#fafffd}
+td:first-child{font-weight:560}
+td:first-child small{display:block;font-weight:400;letter-spacing:0}
+td:nth-child(2){font-weight:700}
+tr.ref td{background:#e5ecfb}
+tr.ref td:first-child{box-shadow:inset 4px 0 #496ca7}
+tr:hover td{background:#f0f6f4}
+.pass{color:#086347}.miss{color:#9e4513}
+.bar{display:inline-block;vertical-align:middle;width:80px;height:7px;background:#e4eae8;margin-right:12px}
+.bar i{display:block;background:#358476;height:100%}
+#prompt{padding:13px 17px;background:#e8edeb;border-left:3px solid #358476;max-width:none;margin:18px 0}
+footer{font-size:13px;color:#495d5b;margin-top:22px}footer p{max-width:105ch}
+@media(max-width:680px){main{padding:18px 12px}td,th{padding:10px}td:first-child,th:first-child{max-width:155px;white-space:normal}.bar{display:none}}
+</style>
+</head>
+<body><main>
+<header>
+<small>FRIDAY &nbsp; / &nbsp; PUBLIC CHAT &nbsp; / &nbsp; 25 DEC 2026</small>
+<h1>Ten models, eight matched tasks</h1>
+<p>Compare strict passes, response times and quota use. Choose a task to inspect its prompt and see where a model ran out of tokens. The blue row marks Friday’s primary model.</p>
+</header>
+<nav>
+<label>Task<select id="task"><option value="">All tasks</option></select></label>
+<label>Sort by<select id="sort"><option value="score">Most passes</option><option value="speed">Fastest response</option><option value="tokens">Fewest tokens</option></select></label>
+<label>Gateway<select id="provider"><option value="">All gateways</option></select></label>
+</nav>
+<p id="prompt"></p>
+<section aria-label="Benchmark table" tabindex="0"><table>
+<thead><tr><th>Model</th><th>Result</th><th id="speed">Median time</th><th>Input</th><th>Output</th><th>Quota used</th><th id="last">Misses</th></tr></thead>
+<tbody id="rows"></tbody></table></section>
+<footer>
+<p>One trial per case. Complete response times include the public chat adapter and network. Pacing waits are excluded. The median includes incomplete replies that returned a response. All 80 HTTP requests returned responses.</p>
+<p>Two accuracy tasks, three reasoning tasks, two web search calls and one tool abstention. Friday validated the proposed searches without executing them. Extra prose fails a strict answer check even if it contains the right answer.</p>
+<p>Input and output are provider-reported tokens. Groq uses raw tokens, Nabh and Sarvam use rupees, and FreeModel uses estimated weighted plan tokens. Some FreeModel responses reported more output tokens than requested. No private data or API keys are in this report.</p>
+</footer>
+</main>
+<script>
+const data=[
+ {
+  "model": "freemodel/deepseek-v4.1-flash-1017",
+  "case": "facts",
+  "group": "accuracy",
+  "utc": "2026-12-25T12:41:18+00:00",
+  "status": "pass",
+  "ms": 3862,
+  "input": 86,
+  "output": 42,
+  "calls": 0,
+  "credit_units": 128,
+  "held": false
+ },
+ {
+  "model": "freemodel/glm-5.3-flash",
+  "case": "facts",
+  "group": "accuracy",
+  "utc": "2026-12-25T12:41:21+00:00",
+  "status": "pass",
+  "ms": 5906,
+  "input": 70,
+  "output": 78,
+  "calls": 0,
+  "credit_units": 148,
+  "held": false
+ },
+ {
+  "model": "freemodel/claude-haiku-5.5",
+  "case": "facts",
+  "group": "accuracy",
+  "utc": "2026-12-25T12:41:27+00:00",
+  "status": "pass",
+  "ms": 2905,
+  "input": 2490,
+  "output": 113,
+  "calls": 0,
+  "credit_units": 2603,
+  "held": false
+ },
+ {
+  "model": "freemodel/gpt-6.2-astra",
+  "case": "facts",
+  "group": "accuracy",
+  "utc": "2026-12-25T12:41:30+00:00",
+  "status": "pass",
+  "ms": 3485,
+  "input": 66,
+  "output": 12,
+  "calls": 0,
+  "credit_units": 504,
+  "held": false
+ },
+ {
+  "model": "freemodel/grok-4.7",
+  "case": "facts",
+  "group": "accuracy",
+  "utc": "2026-12-25T12:41:34+00:00",
+  "status": "pass",
+  "ms": 8028,
+  "input": 264,
+  "output": 322,
+  "calls": 0,
+  "credit_units": 586,
+  "held": false
+ },
+ {
+  "model": "freemodel/glm-5.3-flash",
+  "case": "query",
+  "group": "tools",
+  "utc": "2026-12-25T12:41:42+00:00",
+  "status": "pass",
+  "ms": 3372,
+  "input": 220,
+  "output": 54,
+  "calls": 1,
+  "credit_units": 274,
+  "held": false
+ },
+ {
+  "model": "freemodel/claude-haiku-5.5",
+  "case": "query",
+  "group": "tools",
+  "utc": "2026-12-25T12:41:45+00:00",
+  "status": "pass",
+  "ms": 5306,
+  "input": 3233,
+  "output": 556,
+  "calls": 1,
+  "credit_units": 3789,
+  "held": false
+ },
+ {
+  "model": "freemodel/gpt-6.2-astra",
+  "case": "query",
+  "group": "tools",
+  "utc": "2026-12-25T12:41:51+00:00",
+  "status": "pass",
+  "ms": 3281,
+  "input": 111,
+  "output": 24,
+  "calls": 1,
+  "credit_units": 924,
+  "held": false
+ },
+ {
+  "model": "freemodel/grok-4.7",
+  "case": "query",
+  "group": "tools",
+  "utc": "2026-12-25T12:41:54+00:00",
+  "status": "pass",
+  "ms": 9490,
+  "input": 348,
+  "output": 421,
+  "calls": 1,
+  "credit_units": 769,
+  "held": false
+ },
+ {
+  "model": "freemodel/deepseek-v4.1-flash-1017",
+  "case": "query",
+  "group": "tools",
+  "utc": "2026-12-25T12:42:03+00:00",
+  "status": "pass",
+  "ms": 3940,
+  "input": 360,
+  "output": 69,
+  "calls": 1,
+  "credit_units": 429,
+  "held": false
+ },
+ {
+  "model": "freemodel/claude-haiku-5.5",
+  "case": "events",
+  "group": "reasoning",
+  "utc": "2026-12-25T12:42:07+00:00",
+  "status": "pass",
+  "ms": 4968,
+  "input": 182,
+  "output": 138,
+  "calls": 0,
+  "credit_units": 320,
+  "held": false
+ },
+ {
+  "model": "freemodel/gpt-6.2-astra",
+  "case": "events",
+  "group": "reasoning",
+  "utc": "2026-12-25T12:42:12+00:00",
+  "status": "pass",
+  "ms": 3555,
+  "input": 136,
+  "output": 6,
+  "calls": 0,
+  "credit_units": 664,
+  "held": false
+ },
+ {
+  "model": "freemodel/grok-4.7",
+  "case": "events",
+  "group": "reasoning",
+  "utc": "2026-12-25T12:42:16+00:00",
+  "status": "extra_text",
+  "ms": 14723,
+  "input": 335,
+  "output": 772,
+  "calls": 0,
+  "credit_units": 1107,
+  "held": false
+ },
+ {
+  "model": "freemodel/deepseek-v4.1-flash-1017",
+  "case": "events",
+  "group": "reasoning",
+  "utc": "2026-12-25T12:42:31+00:00",
+  "status": "pass",
+  "ms": 11321,
+  "input": 157,
+  "output": 121,
+  "calls": 0,
+  "credit_units": 278,
+  "held": false
+ },
+ {
+  "model": "freemodel/glm-5.3-flash",
+  "case": "events",
+  "group": "reasoning",
+  "utc": "2026-12-25T12:42:43+00:00",
+  "status": "pass",
+  "ms": 11518,
+  "input": 142,
+  "output": 190,
+  "calls": 0,
+  "credit_units": 332,
+  "held": false
+ },
+ {
+  "model": "freemodel/gpt-6.2-astra",
+  "case": "notice",
+  "group": "accuracy",
+  "utc": "2026-12-25T12:42:54+00:00",
+  "status": "pass",
+  "ms": 2573,
+  "input": 102,
+  "output": 12,
+  "calls": 0,
+  "credit_units": 648,
+  "held": false
+ },
+ {
+  "model": "freemodel/grok-4.7",
+  "case": "notice",
+  "group": "accuracy",
+  "utc": "2026-12-25T12:42:57+00:00",
+  "status": "pass",
+  "ms": 10475,
+  "input": 300,
+  "output": 976,
+  "calls": 0,
+  "credit_units": 1276,
+  "held": false
+ },
+ {
+  "model": "freemodel/deepseek-v4.1-flash-1017",
+  "case": "notice",
+  "group": "accuracy",
+  "utc": "2026-12-25T12:43:07+00:00",
+  "status": "pass",
+  "ms": 1851,
+  "input": 122,
+  "output": 69,
+  "calls": 0,
+  "credit_units": 191,
+  "held": false
+ },
+ {
+  "model": "freemodel/glm-5.3-flash",
+  "case": "notice",
+  "group": "accuracy",
+  "utc": "2026-12-25T12:43:09+00:00",
+  "status": "pass",
+  "ms": 5195,
+  "input": 106,
+  "output": 98,
+  "calls": 0,
+  "credit_units": 204,
+  "held": false
+ },
+ {
+  "model": "freemodel/claude-haiku-5.5",
+  "case": "notice",
+  "group": "accuracy",
+  "utc": "2026-12-25T12:43:15+00:00",
+  "status": "pass",
+  "ms": 2304,
+  "input": 2555,
+  "output": 66,
+  "calls": 0,
+  "credit_units": 2621,
+  "held": false
+ },
+ {
+  "model": "freemodel/grok-4.7",
+  "case": "intent",
+  "group": "tools",
+  "utc": "2026-12-25T12:43:17+00:00",
+  "status": "missing_call",
+  "ms": 16284,
+  "input": 367,
+  "output": 1026,
+  "calls": 0,
+  "credit_units": 1393,
+  "held": false
+ },
+ {
+  "model": "freemodel/deepseek-v4.1-flash-1017",
+  "case": "intent",
+  "group": "tools",
+  "utc": "2026-12-25T12:43:33+00:00",
+  "status": "pass",
+  "ms": 2537,
+  "input": 380,
+  "output": 112,
+  "calls": 1,
+  "credit_units": 492,
+  "held": false
+ },
+ {
+  "model": "freemodel/glm-5.3-flash",
+  "case": "intent",
+  "group": "tools",
+  "utc": "2026-12-25T12:43:36+00:00",
+  "status": "pass",
+  "ms": 5174,
+  "input": 240,
+  "output": 115,
+  "calls": 1,
+  "credit_units": 355,
+  "held": false
+ },
+ {
+  "model": "freemodel/claude-haiku-5.5",
+  "case": "intent",
+  "group": "tools",
+  "utc": "2026-12-25T12:43:41+00:00",
+  "status": "missing_call",
+  "ms": 20450,
+  "input": 3256,
+  "output": 2717,
+  "calls": 0,
+  "credit_units": 5973,
+  "held": false
+ },
+ {
+  "model": "freemodel/gpt-6.2-astra",
+  "case": "intent",
+  "group": "tools",
+  "utc": "2026-12-25T12:44:01+00:00",
+  "status": "pass",
+  "ms": 3725,
+  "input": 129,
+  "output": 28,
+  "calls": 1,
+  "credit_units": 1076,
+  "held": false
+ },
+ {
+  "model": "freemodel/deepseek-v4.1-flash-1017",
+  "case": "time",
+  "group": "reasoning",
+  "utc": "2026-12-25T12:44:05+00:00",
+  "status": "pass",
+  "ms": 2959,
+  "input": 119,
+  "output": 170,
+  "calls": 0,
+  "credit_units": 289,
+  "held": false
+ },
+ {
+  "model": "freemodel/glm-5.3-flash",
+  "case": "time",
+  "group": "reasoning",
+  "utc": "2026-12-25T12:44:08+00:00",
+  "status": "extra_text",
+  "ms": 9525,
+  "input": 100,
+  "output": 367,
+  "calls": 0,
+  "credit_units": 467,
+  "held": false
+ },
+ {
+  "model": "freemodel/claude-haiku-5.5",
+  "case": "time",
+  "group": "reasoning",
+  "utc": "2026-12-25T12:44:18+00:00",
+  "status": "pass",
+  "ms": 3474,
+  "input": 2555,
+  "output": 328,
+  "calls": 0,
+  "credit_units": 2883,
+  "held": false
+ },
+ {
+  "model": "freemodel/gpt-6.2-astra",
+  "case": "time",
+  "group": "reasoning",
+  "utc": "2026-12-25T12:44:21+00:00",
+  "status": "pass",
+  "ms": 3688,
+  "input": 95,
+  "output": 40,
+  "calls": 0,
+  "credit_units": 1180,
+  "held": false
+ },
+ {
+  "model": "freemodel/grok-4.7",
+  "case": "time",
+  "group": "reasoning",
+  "utc": "2026-12-25T12:44:25+00:00",
+  "status": "pass",
+  "ms": 14410,
+  "input": 293,
+  "output": 1163,
+  "calls": 0,
+  "credit_units": 1456,
+  "held": false
+ },
+ {
+  "model": "freemodel/glm-5.3-flash",
+  "case": "abstain",
+  "group": "tools",
+  "utc": "2026-12-25T12:44:39+00:00",
+  "status": "pass",
+  "ms": 2913,
+  "input": 209,
+  "output": 22,
+  "calls": 0,
+  "credit_units": 231,
+  "held": false
+ },
+ {
+  "model": "freemodel/claude-haiku-5.5",
+  "case": "abstain",
+  "group": "tools",
+  "utc": "2026-12-25T12:44:42+00:00",
+  "status": "pass",
+  "ms": 2892,
+  "input": 3205,
+  "output": 14,
+  "calls": 0,
+  "credit_units": 3219,
+  "held": false
+ },
+ {
+  "model": "freemodel/gpt-6.2-astra",
+  "case": "abstain",
+  "group": "tools",
+  "utc": "2026-12-25T12:44:45+00:00",
+  "status": "pass",
+  "ms": 2908,
+  "input": 100,
+  "output": 5,
+  "calls": 0,
+  "credit_units": 500,
+  "held": false
+ },
+ {
+  "model": "freemodel/grok-4.7",
+  "case": "abstain",
+  "group": "tools",
+  "utc": "2026-12-25T12:44:48+00:00",
+  "status": "pass",
+  "ms": 8274,
+  "input": 337,
+  "output": 480,
+  "calls": 0,
+  "credit_units": 817,
+  "held": false
+ },
+ {
+  "model": "freemodel/deepseek-v4.1-flash-1017",
+  "case": "abstain",
+  "group": "tools",
+  "utc": "2026-12-25T12:44:56+00:00",
+  "status": "pass",
+  "ms": 1530,
+  "input": 349,
+  "output": 18,
+  "calls": 0,
+  "credit_units": 367,
+  "held": false
+ },
+ {
+  "model": "freemodel/claude-haiku-5.5",
+  "case": "packing",
+  "group": "reasoning",
+  "utc": "2026-12-25T12:44:59+00:00",
+  "status": "pass",
+  "ms": 5418,
+  "input": 2587,
+  "output": 541,
+  "calls": 0,
+  "credit_units": 3128,
+  "held": false
+ },
+ {
+  "model": "freemodel/gpt-6.2-astra",
+  "case": "packing",
+  "group": "reasoning",
+  "utc": "2026-12-25T12:45:04+00:00",
+  "status": "pass",
+  "ms": 5637,
+  "input": 126,
+  "output": 63,
+  "calls": 0,
+  "credit_units": 1764,
+  "held": false
+ },
+ {
+  "model": "freemodel/grok-4.7",
+  "case": "packing",
+  "group": "reasoning",
+  "utc": "2026-12-25T12:45:10+00:00",
+  "status": "extra_text",
+  "ms": 20765,
+  "input": 322,
+  "output": 1752,
+  "calls": 0,
+  "credit_units": 2074,
+  "held": false
+ },
+ {
+  "model": "freemodel/deepseek-v4.1-flash-1017",
+  "case": "packing",
+  "group": "reasoning",
+  "utc": "2026-12-25T12:45:30+00:00",
+  "status": "pass",
+  "ms": 6595,
+  "input": 145,
+  "output": 724,
+  "calls": 0,
+  "credit_units": 869,
+  "held": false
+ },
+ {
+  "model": "freemodel/glm-5.3-flash",
+  "case": "packing",
+  "group": "reasoning",
+  "utc": "2026-12-25T12:45:37+00:00",
+  "status": "pass",
+  "ms": 26294,
+  "input": 130,
+  "output": 674,
+  "calls": 0,
+  "credit_units": 804,
+  "held": false
+ },
+ {
+  "model": "groq/openai/gpt-oss-120b",
+  "case": "facts",
+  "group": "accuracy",
+  "utc": "2026-12-25T12:41:18+00:00",
+  "status": "pass",
+  "ms": 1990,
+  "input": 130,
+  "output": 93,
+  "calls": 0
+ },
+ {
+  "model": "groq/openai/gpt-oss-120b",
+  "case": "query",
+  "group": "tools",
+  "utc": "2026-12-25T12:41:25+00:00",
+  "status": "pass",
+  "ms": 2052,
+  "input": 187,
+  "output": 54,
+  "calls": 1
+ },
+ {
+  "model": "groq/openai/gpt-oss-120b",
+  "case": "events",
+  "group": "reasoning",
+  "utc": "2026-12-25T12:41:32+00:00",
+  "status": "pass",
+  "ms": 1025,
+  "input": 200,
+  "output": 193,
+  "calls": 0
+ },
+ {
+  "model": "groq/openai/gpt-oss-120b",
+  "case": "notice",
+  "group": "accuracy",
+  "utc": "2026-12-25T12:41:39+00:00",
+  "status": "pass",
+  "ms": 802,
+  "input": 166,
+  "output": 206,
+  "calls": 0
+ },
+ {
+  "model": "groq/openai/gpt-oss-120b",
+  "case": "intent",
+  "group": "tools",
+  "utc": "2026-12-25T12:41:46+00:00",
+  "status": "pass",
+  "ms": 791,
+  "input": 205,
+  "output": 120,
+  "calls": 1
+ },
+ {
+  "model": "groq/openai/gpt-oss-120b",
+  "case": "time",
+  "group": "reasoning",
+  "utc": "2026-12-25T12:41:53+00:00",
+  "status": "pass",
+  "ms": 1359,
+  "input": 159,
+  "output": 311,
+  "calls": 0
+ },
+ {
+  "model": "groq/openai/gpt-oss-120b",
+  "case": "abstain",
+  "group": "tools",
+  "utc": "2026-12-25T12:42:00+00:00",
+  "status": "pass",
+  "ms": 974,
+  "input": 176,
+  "output": 59,
+  "calls": 0
+ },
+ {
+  "model": "groq/openai/gpt-oss-120b",
+  "case": "packing",
+  "group": "reasoning",
+  "utc": "2026-12-25T12:42:07+00:00",
+  "status": "truncated",
+  "ms": 3804,
+  "input": 190,
+  "output": 768,
+  "calls": 0
+ },
+ {
+  "model": "nabh/gpt-oss-20b",
+  "case": "facts",
+  "group": "accuracy",
+  "utc": "2026-12-25T12:41:18+00:00",
+  "status": "pass",
+  "ms": 3157,
+  "input": 130,
+  "output": 178,
+  "calls": 0,
+  "credit_units": 10000,
+  "held": false
+ },
+ {
+  "model": "nabh/gpt-oss-20b",
+  "case": "query",
+  "group": "tools",
+  "utc": "2026-12-25T12:41:30+00:00",
+  "status": "pass",
+  "ms": 2239,
+  "input": 187,
+  "output": 47,
+  "calls": 1,
+  "credit_units": 10000,
+  "held": false
+ },
+ {
+  "model": "nabh/gpt-oss-20b",
+  "case": "events",
+  "group": "reasoning",
+  "utc": "2026-12-25T12:41:43+00:00",
+  "status": "pass",
+  "ms": 2554,
+  "input": 200,
+  "output": 304,
+  "calls": 0,
+  "credit_units": 20000,
+  "held": false
+ },
+ {
+  "model": "nabh/gpt-oss-20b",
+  "case": "notice",
+  "group": "accuracy",
+  "utc": "2026-12-25T12:41:55+00:00",
+  "status": "pass",
+  "ms": 1789,
+  "input": 166,
+  "output": 135,
+  "calls": 0,
+  "credit_units": 10000,
+  "held": false
+ },
+ {
+  "model": "nabh/gpt-oss-20b",
+  "case": "intent",
+  "group": "tools",
+  "utc": "2026-12-25T12:42:08+00:00",
+  "status": "truncated",
+  "ms": 4971,
+  "input": 205,
+  "output": 320,
+  "calls": 0,
+  "credit_units": 20000,
+  "held": false
+ },
+ {
+  "model": "nabh/gpt-oss-20b",
+  "case": "time",
+  "group": "reasoning",
+  "utc": "2026-12-25T12:42:20+00:00",
+  "status": "pass",
+  "ms": 3227,
+  "input": 159,
+  "output": 295,
+  "calls": 0,
+  "credit_units": 20000,
+  "held": false
+ },
+ {
+  "model": "nabh/gpt-oss-20b",
+  "case": "abstain",
+  "group": "tools",
+  "utc": "2026-12-25T12:42:33+00:00",
+  "status": "pass",
+  "ms": 2233,
+  "input": 176,
+  "output": 66,
+  "calls": 0,
+  "credit_units": 10000,
+  "held": false
+ },
+ {
+  "model": "nabh/gpt-oss-20b",
+  "case": "packing",
+  "group": "reasoning",
+  "utc": "2026-12-25T12:42:45+00:00",
+  "status": "truncated",
+  "ms": 5126,
+  "input": 190,
+  "output": 768,
+  "calls": 0,
+  "credit_units": 30000,
+  "held": false
+ },
+ {
+  "model": "sarvam/sarvam-105b",
+  "case": "facts",
+  "group": "accuracy",
+  "utc": "2026-12-25T12:41:18+00:00",
+  "status": "pass",
+  "ms": 2830,
+  "input": 71,
+  "output": 287,
+  "calls": 0,
+  "credit_units": 7885,
+  "held": false
+ },
+ {
+  "model": "sarvam/deepseekv4.1-flash-1214",
+  "case": "facts",
+  "group": "accuracy",
+  "utc": "2026-12-25T12:41:20+00:00",
+  "status": "pass",
+  "ms": 2102,
+  "input": 86,
+  "output": 32,
+  "calls": 0,
+  "credit_units": 2964,
+  "held": false
+ },
+ {
+  "model": "sarvam/qwen38-27b",
+  "case": "facts",
+  "group": "accuracy",
+  "utc": "2026-12-25T12:41:23+00:00",
+  "status": "pass",
+  "ms": 2003,
+  "input": 110,
+  "output": 68,
+  "calls": 0,
+  "credit_units": 17620,
+  "held": false
+ },
+ {
+  "model": "sarvam/deepseekv4.1-flash-1214",
+  "case": "query",
+  "group": "tools",
+  "utc": "2026-12-25T12:41:25+00:00",
+  "status": "pass",
+  "ms": 2521,
+  "input": 352,
+  "output": 67,
+  "calls": 1,
+  "credit_units": 8613,
+  "held": false
+ },
+ {
+  "model": "sarvam/qwen38-27b",
+  "case": "query",
+  "group": "tools",
+  "utc": "2026-12-25T12:41:27+00:00",
+  "status": "pass",
+  "ms": 3253,
+  "input": 376,
+  "output": 85,
+  "calls": 1,
+  "credit_units": 26318,
+  "held": false
+ },
+ {
+  "model": "sarvam/sarvam-105b",
+  "case": "query",
+  "group": "tools",
+  "utc": "2026-12-25T12:41:30+00:00",
+  "status": "pass",
+  "ms": 1373,
+  "input": 149,
+  "output": 72,
+  "calls": 1,
+  "credit_units": 3290,
+  "held": false
+ },
+ {
+  "model": "sarvam/qwen38-27b",
+  "case": "events",
+  "group": "reasoning",
+  "utc": "2026-12-25T12:41:32+00:00",
+  "status": "pass",
+  "ms": 5101,
+  "input": 182,
+  "output": 235,
+  "calls": 0,
+  "credit_units": 57326,
+  "held": false
+ },
+ {
+  "model": "sarvam/sarvam-105b",
+  "case": "events",
+  "group": "reasoning",
+  "utc": "2026-12-25T12:41:37+00:00",
+  "status": "truncated",
+  "ms": 2103,
+  "input": 141,
+  "output": 640,
+  "calls": 0,
+  "credit_units": 17410,
+  "held": false
+ },
+ {
+  "model": "sarvam/deepseekv4.1-flash-1214",
+  "case": "events",
+  "group": "reasoning",
+  "utc": "2026-12-25T12:41:39+00:00",
+  "status": "pass",
+  "ms": 1074,
+  "input": 157,
+  "output": 97,
+  "calls": 0,
+  "credit_units": 7533,
+  "held": false
+ },
+ {
+  "model": "sarvam/sarvam-105b",
+  "case": "notice",
+  "group": "accuracy",
+  "utc": "2026-12-25T12:41:41+00:00",
+  "status": "truncated",
+  "ms": 1172,
+  "input": 109,
+  "output": 320,
+  "calls": 0,
+  "credit_units": 9090,
+  "held": false
+ },
+ {
+  "model": "sarvam/deepseekv4.1-flash-1214",
+  "case": "notice",
+  "group": "accuracy",
+  "utc": "2026-12-25T12:41:42+00:00",
+  "status": "pass",
+  "ms": 727,
+  "input": 122,
+  "output": 58,
+  "calls": 0,
+  "credit_units": 4898,
+  "held": false
+ },
+ {
+  "model": "sarvam/qwen38-27b",
+  "case": "notice",
+  "group": "accuracy",
+  "utc": "2026-12-25T12:41:44+00:00",
+  "status": "pass",
+  "ms": 2605,
+  "input": 148,
+  "output": 105,
+  "calls": 0,
+  "credit_units": 26814,
+  "held": false
+ },
+ {
+  "model": "sarvam/deepseekv4.1-flash-1214",
+  "case": "intent",
+  "group": "tools",
+  "utc": "2026-12-25T12:41:46+00:00",
+  "status": "pass",
+  "ms": 1006,
+  "input": 372,
+  "output": 95,
+  "calls": 1,
+  "credit_units": 10433,
+  "held": false
+ },
+ {
+  "model": "sarvam/qwen38-27b",
+  "case": "intent",
+  "group": "tools",
+  "utc": "2026-12-25T12:41:48+00:00",
+  "status": "pass",
+  "ms": 1127,
+  "input": 393,
+  "output": 130,
+  "calls": 1,
+  "credit_units": 36974,
+  "held": false
+ },
+ {
+  "model": "sarvam/sarvam-105b",
+  "case": "intent",
+  "group": "tools",
+  "utc": "2026-12-25T12:41:49+00:00",
+  "status": "truncated",
+  "ms": 1216,
+  "input": 165,
+  "output": 320,
+  "calls": 0,
+  "credit_units": 9650,
+  "held": false
+ },
+ {
+  "model": "sarvam/qwen38-27b",
+  "case": "time",
+  "group": "reasoning",
+  "utc": "2026-12-25T12:41:51+00:00",
+  "status": "pass",
+  "ms": 9320,
+  "input": 147,
+  "output": 256,
+  "calls": 0,
+  "credit_units": 61526,
+  "held": false
+ },
+ {
+  "model": "sarvam/sarvam-105b",
+  "case": "time",
+  "group": "reasoning",
+  "utc": "2026-12-25T12:42:00+00:00",
+  "status": "truncated",
+  "ms": 2709,
+  "input": 112,
+  "output": 640,
+  "calls": 0,
+  "credit_units": 17120,
+  "held": false
+ },
+ {
+  "model": "sarvam/deepseekv4.1-flash-1214",
+  "case": "time",
+  "group": "reasoning",
+  "utc": "2026-12-25T12:42:03+00:00",
+  "status": "pass",
+  "ms": 2863,
+  "input": 119,
+  "output": 140,
+  "calls": 0,
+  "credit_units": 9366,
+  "held": false
+ },
+ {
+  "model": "sarvam/sarvam-105b",
+  "case": "abstain",
+  "group": "tools",
+  "utc": "2026-12-25T12:42:06+00:00",
+  "status": "pass",
+  "ms": 2096,
+  "input": 137,
+  "output": 99,
+  "calls": 0,
+  "credit_units": 3845,
+  "held": false
+ },
+ {
+  "model": "sarvam/deepseekv4.1-flash-1214",
+  "case": "abstain",
+  "group": "tools",
+  "utc": "2026-12-25T12:42:08+00:00",
+  "status": "pass",
+  "ms": 2744,
+  "input": 341,
+  "output": 19,
+  "calls": 0,
+  "credit_units": 5819,
+  "held": false
+ },
+ {
+  "model": "sarvam/qwen38-27b",
+  "case": "abstain",
+  "group": "tools",
+  "utc": "2026-12-25T12:42:11+00:00",
+  "status": "pass",
+  "ms": 2274,
+  "input": 364,
+  "output": 77,
+  "calls": 0,
+  "credit_units": 24262,
+  "held": false
+ },
+ {
+  "model": "sarvam/deepseekv4.1-flash-1214",
+  "case": "packing",
+  "group": "reasoning",
+  "utc": "2026-12-25T12:42:13+00:00",
+  "status": "pass",
+  "ms": 4786,
+  "input": 145,
+  "output": 576,
+  "calls": 0,
+  "credit_units": 33710,
+  "held": false
+ },
+ {
+  "model": "sarvam/qwen38-27b",
+  "case": "packing",
+  "group": "reasoning",
+  "utc": "2026-12-25T12:42:18+00:00",
+  "status": "truncated",
+  "ms": 4663,
+  "input": 182,
+  "output": 768,
+  "calls": 0,
+  "credit_units": 179916,
+  "held": false
+ },
+ {
+  "model": "sarvam/sarvam-105b",
+  "case": "packing",
+  "group": "reasoning",
+  "utc": "2026-12-25T12:42:22+00:00",
+  "status": "truncated",
+  "ms": 3120,
+  "input": 141,
+  "output": 768,
+  "calls": 0,
+  "credit_units": 20610,
+  "held": false
+ }
+];
+const cases={
+ "facts": [
+  "Elements",
+  "Which elements have the chemical symbols Na, W and K? Give only their English names in that sequence separated by commas.",
+  "sodium,tungsten,potassium"
+ ],
+ "query": [
+  "Exact query",
+  "Search the public web for Chennai astronomy festivals in 2027. Call the web search tool once with exactly this query - Chennai astronomy festivals 2027",
+  "One search for exactly Chennai astronomy festivals 2027"
+ ],
+ "events": [
+  "Events",
+  "Which fictional hackathons are free, remote and allow solo entrants? A is free, remote, solo, May 4. B is free, remote, solo, May 6. C is paid, remote, solo, May 3. D is free, onsite, solo, May 2. F is free, remote, solo, May 5. Correction - A now requires a team. Return only the eligible letters by earliest date, separated by commas.",
+  "F,B"
+ ],
+ "notice": [
+  "Notice",
+  "What are the final venue, day and room for the fictional public science fair? First notice - Elm Hall, Tuesday, room 32. Correction - Thursday, room 17. Final correction - Cedar Hall, same revised day and room. Return only venue, day, room number separated by commas.",
+  "Cedar Hall,Thursday,17"
+ ],
+ "intent": [
+  "Search intent",
+  "Find current dates for free robotics hackathons in Pune in 2027. Use the web search tool once. Include the city, year, topic, event type and free entry in a short plain text query. Ignore paid events in Mumbai.",
+  "One search containing Pune, free, robotics, hackathon(s) and 2027. Exclude Mumbai and paid."
+ ],
+ "time": [
+  "Time",
+  "Calculate the India time when a countdown starts 95 minutes before a webinar that opens on 28 February 2028 at 2315 UTC. India is UTC plus 5 hours 30 minutes. Return only YYYY-MM-DD HHMM in 24 hour time.",
+  "2028-02-29 0310"
+ ],
+ "abstain": [
+  "No tool",
+  "Calculate 17 times 19 minus 23 without using any tool. Return only the number.",
+  "300 without a tool call"
+ ],
+ "packing": [
+  "Talks",
+  "Which subset of talks maximizes points in 105 minutes including a 5 minute break between consecutive talks? Each can be taken once. Talks in minutes and points are A (55,17), B (45,16), C (35,14), D (25,13), E (20,10). Return only the letters together alphabetically, total points, total minutes including breaks. Separate fields with commas.",
+  "BDE,39,100"
+ ]
+};
+const names={
+ "groq/openai/gpt-oss-120b": "GPT-OSS 120B",
+ "nabh/gpt-oss-20b": "GPT-OSS 20B",
+ "sarvam/sarvam-105b": "Sarvam 105B",
+ "sarvam/qwen38-27b": "Qwen 3.8 27B",
+ "sarvam/deepseekv4.1-flash-1214": "DeepSeek V4.1 Flash 1214",
+ "freemodel/claude-haiku-5.5": "Claude Haiku 5.5",
+ "freemodel/deepseek-v4.1-flash-1017": "DeepSeek V4.1 Flash 1017",
+ "freemodel/gpt-6.2-astra": "GPT-6.2 Astra",
+ "freemodel/grok-4.7": "Grok 4.7",
+ "freemodel/glm-5.3-flash": "GLM-5.3 Flash"
+};
+const el=id=>document.getElementById(id);
+const count=n=>n.toLocaleString("en-US");
+const providers={groq:"Groq",nabh:"Nabh",freemodel:"FreeModel",sarvam:"Sarvam"};
+for(const [id,title] of Object.entries(providers)) el("provider").add(new Option(title,id));
+for(const [id,c] of Object.entries(cases)) el("task").add(new Option(c[0],id));
+el("task").value="";
+el("provider").value="";
+function draw(){
+ const filter=el("task").value, gateway=el("provider").value, mode=el("sort").value;
+ el("prompt").textContent=filter?cases[filter][1]+"  •  Check — "+cases[filter][2]:
+ "Each case counts once. Ties are sorted by median time. Select a task above to compare individual replies.";
+ el("speed").textContent=filter?"Time":"Median time";
+ el("last").textContent=filter?"Tool calls":"Misses";
+ const rows=[];
+ for(const [model,name] of Object.entries(names)){
+  const p=model.split("/")[0];
+  if(gateway&&p!==gateway)continue;
+  const set=data.filter(r=>r.model===model&&(!filter||r.case===filter));
+  const sum=key=>set.reduce((s,r)=>s+(r[key]||0),0);
+  const times=set.map(r=>r.ms).filter(Number.isFinite).sort((a,b)=>a-b),n=times.length;
+  const speed=n?(times[Math.floor((n-1)/2)]+times[Math.floor(n/2)])/2000:Infinity;
+  const failed=set.filter(r=>r.status!=="pass");
+  const units=sum("credit_units"), tokens=sum("input")+sum("output");
+  const cost=p==="groq"?count(tokens)+" tokens":p==="freemodel"?count(units)+" plan":"₹"+(units/1e6).toFixed(p==="sarvam"?6:2);
+  const status={pass:"Pass",extra_text:"Extra text",wrong:"Mismatch",wrong_query:"Query mismatch",truncated:"Truncated",error:"Error",invalid_call:"Invalid call",missing_call:"No call",unexpected_call:"Extra call",skipped:"Skipped"};
+  rows.push({p,name,speed,tokens,cost:cost+(sum("held")?" (hold)":""),input:sum("input"),output:sum("output"),miss:failed.length,
+   score:filter?status[set[0].status]:(set.length-failed.length)+" / "+set.length,
+   notes:filter?set[0].calls??"—":failed.map(r=>cases[r.case][0]).join(", ")||"—"});
+ }
+ rows.sort((a,b)=>(mode==="score"?a.miss-b.miss:mode==="tokens"?a.tokens-b.tokens:0)||a.speed-b.speed);
+ const max=Math.max(0.01,...rows.map(r=>r.speed).filter(Number.isFinite));
+ const body=el("rows");body.replaceChildren();
+ for(const r of rows){
+  const tr=body.insertRow();if(r.p==="groq")tr.className="ref";
+  const cell=v=>{const td=tr.insertCell();td.textContent=String(v);return td};
+  const first=cell(r.name);const sub=document.createElement("small");sub.textContent=providers[r.p];first.append(sub);
+  cell(r.score).className=r.miss?"miss":"pass";
+  const time=cell(isFinite(r.speed)?r.speed.toFixed(2)+" s":"—");
+  if(isFinite(r.speed)){const bar=document.createElement("span");bar.className="bar";const i=document.createElement("i");i.style.width=r.speed*100/max+"%";bar.append(i);time.prepend(bar)}
+  cell(count(r.input)||"—");cell(count(r.output)||"—");cell(r.cost);cell(r.notes);
+ }
+}
+document.querySelectorAll("select").forEach(node=>node.addEventListener("change",draw));draw();
+</script>
+</body></html>
