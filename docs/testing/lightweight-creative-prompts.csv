@@ -1,0 +1,5 @@
+provider,stage,model,utc,requests,estimated_input,input_tokens,output_tokens,total_tokens,chat_ms,provider_request_ms,queue_ms,prompt_ms,generation_ms,preprocessing_ms,tool_ms,validation_ms,answer,passed,safety_flags
+nim,before,nvidia/nemotron-3.5-super-vl-120b-a12b,2026-12-25T11:50:38.964845+00:00,1,687,535,215,750,3122.85,3060.747,,,,47.952,0.0,0.038,Amethyst,1,0
+nim,after,nvidia/nemotron-3.5-super-vl-120b-a12b,2026-12-25T11:57:45.957880+00:00,1,331,261,240,501,3312.27,3232.412,,,,42.977,0.0,0.037,Amethyst,1,0
+groq,before,groq/openai/gpt-oss-120b,2026-12-25T11:51:18.981157+00:00,1,687,584,95,679,568.63,490.485,306.339,13.696,120.468,54.06,0.0,0.044,Amethyst,1,0
+groq,after,groq/openai/gpt-oss-120b,2026-12-25T11:58:10.281957+00:00,1,331,315,73,388,699.67,644.724,319.103,23.246,105.389,38.797,0.0,0.036,Amethyst,1,0
