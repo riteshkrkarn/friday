@@ -10,18 +10,13 @@ import os
 import re
 import sqlite3
 import time
-from contextlib import aclosing
 
-import httpx
-
-from friday.core import ai_metering as meter
 from friday.core.registry import EngineRegistry
 from friday.engine._base import (
     EngineConnectionError,
-    InferenceEngine,
     messages_to_dicts,
 )
-from friday.engine._stubs import StreamChunk
+from friday.engine._free_chat import FreeChatEngine
 from friday.engine.cancellation import raise_if_inference_cancelled
 from friday.engine.cloudflare_models import CHAT_MODELS, DEFAULT_MODEL
 from friday.engine.quotas import Limited, Quotas
@@ -139,11 +134,11 @@ class NeuronBudget:
 
 
 @EngineRegistry.register("cloudflare")
-class CloudflareEngine(InferenceEngine):
+class CloudflareEngine(FreeChatEngine):
     """Expose allowlisted models only when credentials and a budget exist."""
 
     engine_id = "cloudflare"
-    is_cloud = True
+    display_name = "Cloudflare"
 
     def __init__(self, *, quota_db=None, neurons_per_day=0):
         account = os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
@@ -217,124 +212,5 @@ class CloudflareEngine(InferenceEngine):
             raise EngineConnectionError("Cloudflare budget unavailable") from None
         return payload, reservation
 
-    def _client_options(self):
-        return dict(
-            headers={"Authorization": "Bearer " + self._token},
-            timeout=httpx.Timeout(75, connect=10),
-            trust_env=False,
-            follow_redirects=False,
-        )
-
-    @staticmethod
-    def _check(response):
-        if not response.is_success:
-            error = EngineConnectionError(
-                f"Cloudflare returned HTTP {response.status_code}"
-            )
-            error.status_code = response.status_code
-            raise error
-
-    @meter.scope()
-    def generate(self, messages, *, model, temperature=0.7, max_tokens=1024, **kwargs):
-        payload, hold = self._prepare(
-            messages, model, temperature, max_tokens, False, kwargs
-        )
-        with httpx.Client(**self._client_options()) as client:
-            raise_if_inference_cancelled()
-            response = meter.post(
-                "cloudflare",
-                model.removeprefix("cloudflare/"),
-                client.post,
-                self._url,
-                json=payload,
-            )
-            self._check(response)
-            data = response.json()
-        usage = data.get("usage") or {}
+    def _settle(self, hold, usage):
         self._budget.settle(hold, usage)
-        if not data.get("choices"):
-            raise EngineConnectionError("Cloudflare returned no completion")
-        choice = data["choices"][0]
-        msg = choice["message"]
-        result = dict(
-            content=msg.get("content") or "",
-            usage=usage,
-            model=model,
-            finish_reason=choice.get("finish_reason") or "stop",
-            cost_usd=0.0,
-        )
-        if msg.get("tool_calls"):
-            result["tool_calls"] = [
-                {
-                    "id": call["id"],
-                    "name": call["function"]["name"],
-                    "arguments": call["function"]["arguments"],
-                }
-                for call in msg["tool_calls"]
-            ]
-        return result
-
-    async def stream(self, messages, *, model, **kwargs):
-        async with aclosing(
-            self.stream_full(messages, model=model, **kwargs)
-        ) as chunks:
-            async for chunk in chunks:
-                if chunk.content:
-                    yield chunk.content
-
-    @meter.stream_run
-    async def stream_full(
-        self, messages, *, model, temperature=0.7, max_tokens=1024, **kwargs
-    ):
-        payload, hold = self._prepare(
-            messages, model, temperature, max_tokens, True, kwargs
-        )
-        usage = None
-        finish = None
-        async with httpx.AsyncClient(**self._client_options()) as client:
-            raise_if_inference_cancelled()
-            async with meter.http_stream(
-                "cloudflare",
-                model.removeprefix("cloudflare/"),
-                client,
-                "POST",
-                self._url,
-                json=payload,
-            ) as (response, attempt):
-                self._check(response)
-                async for line in response.aiter_lines():
-                    raise_if_inference_cancelled()
-                    if not line.startswith("data:"):
-                        continue
-                    raw = line[5:].strip()
-                    if raw == "[DONE]":
-                        break
-                    packet = json.loads(raw)
-                    if packet.get("error") or packet.get("errors"):
-                        raise EngineConnectionError("Cloudflare stream failed")
-                    # Some Workers AI models send digits as JSON numbers.
-                    # Normalize before the first-token check so zero survives.
-                    choices = packet.get("choices") or []
-                    for choice in choices:
-                        delta = choice.get("delta") or {}
-                        value = delta.get("content")
-                        if type(value) in (int, float):
-                            delta["content"] = str(value)
-                        elif value is not None and not isinstance(value, str):
-                            raise EngineConnectionError("Invalid Cloudflare text delta")
-                    attempt.observe(packet)
-                    usage = packet.get("usage") or usage
-                    for choice in choices:
-                        delta = choice.get("delta") or {}
-                        finish = choice.get("finish_reason") or finish
-                        if delta.get("content") or delta.get("tool_calls"):
-                            yield StreamChunk(
-                                content=delta.get("content"),
-                                tool_calls=delta.get("tool_calls"),
-                            )
-        if not finish:
-            raise EngineConnectionError(
-                "Cloudflare stream ended without a finish reason"
-            )
-        self._budget.settle(hold, usage)
-        yield StreamChunk(finish_reason=finish, usage=usage)
