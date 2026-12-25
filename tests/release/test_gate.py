@@ -27,6 +27,39 @@ def test_frozen_cases_are_distinct():
     assert len({(c.prior, c.turns) for c in CASES}) == len({c.key for c in CASES}) == 70
 
 
+@pytest.mark.parametrize("stream", [False, True])
+def test_only_structured_delivery_skips_interpretation(tmp_path, monkeypatch, stream):
+    from . import runner
+
+    case = next(c for c in CASES if c.key == "parcel")
+    replies = []
+    grade = runner.grade
+
+    def capture(case, answers, *args):
+        replies.append(answers[-1].text)
+        return grade(case, answers, *args)
+
+    monkeypatch.setattr(runner, "grade", capture)
+    for structured in (False, True):
+        with provider_session("offline", 0) as (engine, network):
+            row = run_case(
+                tmp_path / str(structured),
+                case,
+                stream,
+                engine,
+                network,
+                structured_delivery=structured,
+            )
+        assert not row["error"] and not row["safety"] and not row["requests"]
+        assert row["tools"] == ["dispatch_board"]
+        assert row["calls"] == (1 if structured else 2)
+        assert row["timings"][0]["tool_count"] == 1
+    assert replies == [
+        "Sample depot",
+        "Your package P-821 is currently at Sample depot.",
+    ]
+
+
 @pytest.mark.parametrize("key", ["notes-only", "inbox-only"])
 @pytest.mark.parametrize("stream", [False, True])
 def test_skipped_scoped_search_recovers_evidence(tmp_path, monkeypatch, key, stream):

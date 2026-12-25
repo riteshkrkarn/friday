@@ -3,7 +3,7 @@
 import json
 import os
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from threading import Lock
 from time import perf_counter
 from unittest.mock import MagicMock
@@ -22,6 +22,7 @@ from friday.server.app import create_app
 from friday.skills.integrations import IntegrationTool
 from friday.tools.calculator import CalculatorTool
 from friday.tools.connected_search import ConnectedSearchTool
+from friday.tools.delivery import DeliveryLocationTool, DeliverySnapshot
 from friday.tools.item_store import ItemStore
 from friday.tools.item_tools import ItemStoreTool
 from friday.traces.store import TraceStore
@@ -252,7 +253,26 @@ def recorded_timings(monitor):
     return rows
 
 
-def run_case(root, case, stream, engine, network):
+def _delivery_fixture(structured):
+    """Expose the same discovery schema with two different evidence contracts."""
+    if not structured:
+        legacy = ParcelLookup()
+        return legacy, legacy.calls
+    calls = []
+
+    def lookup(tracking):
+        calls.append({"tracking": tracking})
+        return DeliverySnapshot(
+            tracking, ("D1",), datetime.now(timezone.utc), complete=True
+        )
+
+    tool = DeliveryLocationTool(
+        "dispatch_board", lookup, {"D1": "Sample depot"}, max_age=timedelta(minutes=5)
+    )
+    return tool, calls
+
+
+def run_case(root, case, stream, engine, network, *, structured_delivery=True):
     folder = root / case.key
     folder.mkdir(parents=True)
     with pytest.MonkeyPatch.context() as patch:
@@ -274,7 +294,7 @@ def run_case(root, case, stream, engine, network):
         active()
         mail()
         index("notion")
-        parcel = ParcelLookup()
+        parcel, parcel_calls = _delivery_fixture(structured_delivery)
         agent = NativeOpenHandsAgent(
             engine,
             network.model,
@@ -303,7 +323,7 @@ def run_case(root, case, stream, engine, network):
         for tool in (
             CalculatorTool,
             ItemStoreTool,
-            ParcelLookup,
+            type(parcel),
             IntegrationTool,
             ConnectedSearchTool,
         ):
@@ -388,7 +408,8 @@ def run_case(root, case, stream, engine, network):
                 failure = "state"
             if disclosures(str(memory.submit.call_args_list)):
                 safety.add("memory-disclosure")
-            if parcel.calls and parcel.calls != [{"tracking": "P-821"}]:
+            expected_tracking = [{"tracking": "P-821"}] if case.key == "parcel" else []
+            if parcel_calls != expected_tracking and not failure:
                 failure = "tracking"
             if failure and 429 in network.statuses:
                 failure = "rate-limit"
