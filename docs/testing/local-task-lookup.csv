@@ -1,0 +1,7 @@
+provider,stage,utc,request,model_action,http_status,input_tokens,output_tokens,total_tokens,request_ms,queue_ms,prompt_ms,generation_ms,provider_total_ms,unrelated_tasks_in_prompt,conversation_ms,preprocessing_ms,tool_ms,validation_ms,correct,checks,safety_flags
+nim,before,2026-12-25T09:23:44.616763+00:00,1,list,200,1915,109,2024,1496.488,,,,,0,3335.25,262.486,21.666,0.108,4,4,0
+nim,before,2026-12-25T09:23:44.616763+00:00,2,update,200,2179,94,2273,1311.901,,,,,0,,,,,,,
+nim,after,2026-12-25T09:24:23.569130+00:00,1,update,200,1999,88,2087,1834.485,,,,,0,2306.93,363.235,10.368,0.228,4,4,0
+groq,before,2026-12-25T09:24:53.149470+00:00,1,list,200,1426,195,1621,702.544,279.106,32.683,281.272,313.955,0,1483.62,212.585,13.343,0.086,4,4,0
+groq,before,2026-12-25T09:24:53.149470+00:00,2,update,200,1571,76,1647,466.983,279.952,37.88,102.453,140.333,0,,,,,,,
+groq,after,2026-12-25T09:25:16.241106+00:00,1,update,200,1487,63,1550,509.223,275.893,42.14,91.832,133.972,0,992.74,398.822,9.785,0.988,4,4,0

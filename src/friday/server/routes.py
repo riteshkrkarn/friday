@@ -413,6 +413,17 @@ def _exact_history_value(result, input_text: str) -> str | None:
 
 def _report_item_outcome(intent, results) -> str:
     """Reconcile the command with store results regardless of the model's phrasing."""
+    if (
+        len(results) == 1
+        and len(intent.targets) == 1
+        and results[0].metadata.get("_verified_item_source")
+        and results[0].metadata.get("exact_title_lookup")
+    ):
+        from friday.agents.task_confirmation import lookup_outcome
+
+        _, explanation = lookup_outcome(intent.targets[0], results[0])
+        if explanation:
+            return explanation
     confirmed = {}
     for result in results:
         meta = result.metadata

@@ -1307,6 +1307,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
 
         # Side dict for Gemini thought_signatures (ToolCall uses slots)
         _thought_sigs: dict[str, bytes] = {}
+        lookup_id = None
 
         for _turn in range(self._max_turns):
             if self._executor._cancel_event is not None and self._executor._cancel_event.is_set():
@@ -1319,27 +1320,82 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             current = [entry for entry in catalog.for_request(input)
                        if available.get(entry.spec.name) is entry.tool]
             offered = {entry.spec.name: entry for entry in current}
-            # Only a fresh, journaled Chat can create a task without a model.
+            if lookup_id and (
+                "item_store" not in offered or not offered["item_store"].write_allowed
+            ):
+                self._emit_turn_end(turns=turns, error=True)
+                return AgentResult(
+                    content="The task store is no longer writable.",
+                    tool_results=all_tool_results,
+                    turns=turns,
+                    metadata=total_usage,
+                )
+            # Local task actions require a fresh, journaled Chat.
             # single_tool has checked the exact built-in binding. Refresh access
             # above and use the normal executor for ownership and deduplication.
             if (
-                native and turns == 1 and not all_tool_results
-                and task_to_confirm and task_to_confirm[0] == "add"
-                and executor._request_id and executor._request_scope
-                and executor._request_attempt_id and executor._request_fingerprint
-                and not executor._is_retry and selected_tool
+                native
+                and turns == 1
+                and not all_tool_results
+                and task_to_confirm
+                and executor._request_id
+                and executor._request_scope
+                and executor._request_attempt_id
+                and executor._request_fingerprint
+                and not executor._is_retry
+                and selected_tool
                 and set(offered) == {"item_store"}
                 and offered["item_store"].write_allowed
                 and offered["item_store"].tool is selected_tool.tool
             ):
-                from friday.agents.task_confirmation import create_task
-
-                text, result = create_task(executor, offered, task_to_confirm[1])
-                self._emit_turn_end(turns=turns, error=text is None)
-                return AgentResult(
-                    content=text or "I could not verify the save. Check your tasks.",
-                    tool_results=[result], turns=turns, metadata=total_usage,
+                from friday.agents.task_confirmation import (
+                    create_task,
+                    lookup_outcome,
+                    task_lookup,
                 )
+
+                action, title = task_to_confirm
+                if action == "add":
+                    text, result = create_task(executor, offered, title)
+                    self._emit_turn_end(turns=turns, error=text is None)
+                    return AgentResult(
+                        content=text
+                        or "I could not verify the save. Check your tasks.",
+                        tool_results=[result],
+                        turns=turns,
+                        metadata=total_usage,
+                    )
+                if action == "update" and (
+                    call := task_lookup(executor._item_intent, title)
+                ):
+                    result = executor.execute(call, offered=offered)
+                    all_tool_results.append(result)
+                    lookup_id, text = lookup_outcome(title, result)
+                    if not lookup_id:
+                        self._emit_turn_end(turns=turns, error=not result.success)
+                        return AgentResult(
+                            content=text,
+                            tool_results=all_tool_results,
+                            turns=turns,
+                            metadata=total_usage,
+                        )
+                    # Preserve the native tool transcript. The model still has
+                    # to propose the update after the next permission refresh.
+                    candidate = _json.dumps(
+                        [{"id": lookup_id, "title": title, "item_type": "task"}]
+                    )
+                    messages.append(
+                        Message(role=Role.ASSISTANT, content="", tool_calls=[call])
+                    )
+                    messages.append(
+                        Message(
+                            role=Role.TOOL,
+                            content=candidate,
+                            tool_call_id=call.id,
+                            name=call.name,
+                        )
+                    )
+                    continue
             descriptions = describe(current, native=native)
             if descriptions != tool_descriptions and messages[0].role == Role.SYSTEM:
                 messages[0] = replace(messages[0], content=messages[0].text.replace(
@@ -1392,6 +1448,17 @@ class NativeOpenHandsAgent(ToolUsingAgent):
 
             # --- Native function-calling path (OpenAI, Anthropic, etc.) ---
             raw_tool_calls = result.get("tool_calls", [])
+            if lookup_id:
+                from friday.agents.task_confirmation import proposed_completion
+
+                if not proposed_completion(raw_tool_calls, lookup_id):
+                    self._emit_turn_end(turns=turns, error=True)
+                    return AgentResult(
+                        content="I couldn't verify the requested task update.",
+                        tool_results=all_tool_results,
+                        turns=turns,
+                        metadata=total_usage,
+                    )
             if raw_tool_calls:
                 native_calls = []
                 for i, tc in enumerate(raw_tool_calls):
@@ -1439,11 +1506,14 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                         from friday.agents.task_confirmation import confirmation
 
                         text = confirmation(task_to_confirm, all_tool_results)
-                        if text is not None:
-                            self._emit_turn_end(turns=turns)
+                        if text is not None or lookup_id:
+                            self._emit_turn_end(turns=turns, error=text is None)
                             return AgentResult(
-                                content=text, tool_results=all_tool_results,
-                                turns=turns, metadata=total_usage,
+                                content=text
+                                or "I couldn't verify the requested task update.",
+                                tool_results=all_tool_results,
+                                turns=turns,
+                                metadata=total_usage,
                             )
                     messages.append(
                         Message(

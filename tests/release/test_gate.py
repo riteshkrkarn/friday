@@ -80,7 +80,7 @@ def test_explicit_day_limits_are_local(tmp_path, key, stream):
 
 
 @pytest.mark.parametrize("stream", [False, True])
-@pytest.mark.parametrize("key,model_calls,tool_calls", [("add", 0, 1), ("done", 2, 2)])
+@pytest.mark.parametrize("key,model_calls,tool_calls", [("add", 0, 1), ("done", 1, 2)])
 def test_task_confirmation_needs_no_final_generation(
     tmp_path, monkeypatch, stream, key, model_calls, tool_calls
 ):

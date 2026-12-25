@@ -6,7 +6,8 @@ import json
 import re
 
 from friday.core.types import ToolCall, ToolResult
-from friday.tools.item_store import ItemStore
+from friday.tools.item_intent import ItemIntent
+from friday.tools.item_store import ITEM_STATUSES, ITEM_TYPES, ItemStore
 from friday.tools.item_tools import (
     explicit_single_task_status,
     explicit_title_only_task,
@@ -31,6 +32,93 @@ def task_request(text: str) -> tuple[str, str] | None:
         ):
             return "update", change[0]
     return None
+
+
+def task_lookup(intent: ItemIntent | None, title: str) -> ToolCall | None:
+    """Require agreement between the explicit command and the execution guard."""
+    if (
+        not intent
+        or intent.question
+        or intent.kind != "task"
+        or intent.targets != (title,)
+        or not intent.accepts("update", {"status": "done"})
+        or re.search(r"\b[a-f0-9]{12}\b", title, re.I)
+    ):
+        return None
+    args = {"action": "list", "title": title}
+    return ToolCall("task_lookup", "item_store", json.dumps(args))
+
+
+def lookup_outcome(title: str, result: ToolResult) -> tuple[str | None, str]:
+    """Return a single candidate ID or a local explanation, never a write."""
+    meta = result.metadata
+    invalid = "I couldn't verify the task lookup. No changes were made."
+    if (
+        not result.success
+        or result.tool_name != "item_store"
+        or not meta.get("_verified_item_source")
+        or not meta.get("exact_title_lookup")
+        or meta.get("arguments") != {"action": "list", "title": title}
+        or meta.get("outcome_unknown")
+        or meta.get("recovered_receipt")
+        or meta.get("injection_flagged")
+    ):
+        return None, invalid
+    try:
+        rows = json.loads(result.content)
+    except (TypeError, ValueError):
+        return None, invalid
+    if not isinstance(rows, list) or any(
+        not isinstance(row, dict)
+        or not isinstance(row.get("id"), str)
+        or not re.fullmatch(r"[a-f0-9]{12}", row["id"])
+        or not isinstance(row.get("title"), str)
+        or row["title"].casefold() != title.casefold()
+        or row.get("item_type") not in ITEM_TYPES
+        or row.get("status") not in ITEM_STATUSES
+        for row in rows
+    ):
+        return None, invalid
+    if not any(row["item_type"] == "task" for row in rows):
+        return (
+            None,
+            "I couldn't find a task with that title. What is its exact title or ID?",
+        )
+    if len(rows) > 1:
+        lines = ["More than one item has that title. Which task ID do you mean?"]
+        for row in rows[:20]:
+            due = row.get("due_date")
+            suffix = (
+                f", due {due}" if re.fullmatch(r"\d{4}-\d\d-\d\d", str(due)) else ""
+            )
+            lines.append(
+                f"- `{row['id']}` — {row['item_type']}, {row['status']}{suffix}"
+            )
+        if len(rows) > 20:
+            lines.append("More matches exist. Please provide the exact task ID.")
+        return None, "\n".join(lines)
+    row = rows[0]
+    if row["status"] == "done":
+        return None, "That task is already done. No changes were made."
+    if row["status"] == "archived":
+        return None, "That task is archived. No changes were made."
+    return row["id"], ""
+
+
+def proposed_completion(calls: object, item_id: str) -> bool:
+    """Only allow one model-proposed update of the task just retrieved."""
+    if not isinstance(calls, list) or len(calls) != 1:
+        return False
+    call = calls[0]
+    if not isinstance(call, dict) or call.get("name") != "item_store":
+        return False
+    args = call.get("arguments")
+    if isinstance(args, str):
+        try:
+            args = json.loads(args)
+        except ValueError:
+            return False
+    return args == {"action": "update", "id": item_id, "status": "done"}
 
 
 def create_task(executor, offered, title: str) -> tuple[str | None, ToolResult]:

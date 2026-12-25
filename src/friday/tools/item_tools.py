@@ -425,6 +425,34 @@ class ItemStoreTool(BaseTool):
                     return result
 
                 if action == "list":
+                    # A named completion must see the same title collisions as
+                    # the locked update, even beyond the ordinary list limit.
+                    # Do not search notes or return them to the model.
+                    title = kwargs.get("title")
+                    if (
+                        title
+                        and intent
+                        and intent.kind == "task"
+                        and intent.status == "done"
+                        and intent.targets == (title,)
+                        and set(kwargs)
+                        <= {"action", "title", "_item_intent", "_selection_text"}
+                    ):
+                        matches = store.find_items_with_title(title)
+                        result = self._ok(
+                            [
+                                {
+                                    "id": row.id,
+                                    "title": row.title,
+                                    "item_type": row.item_type,
+                                    "status": row.status,
+                                    "due_date": row.due_date,
+                                }
+                                for row in matches
+                            ]
+                        )
+                        result.metadata["exact_title_lookup"] = True
+                        return result
                     items = store.list_items(
                         item_type=kwargs.get("item_type"),
                         status=kwargs.get("status"),
