@@ -328,7 +328,8 @@ class ToolExecutor:
 
     def execute(
         self, tool_call: ToolCall, *, cache_only: bool = False, offered=None,
-        verify_create: Optional[Callable[[ToolResult, str], bool]] = None,
+        verify_write: Optional[Callable[[ToolResult, str], bool]] = None,
+        completion_version: Optional[str] = None,
     ) -> ToolResult:
         """Parse arguments, dispatch to tool, measure latency, emit events."""
         if cache_only and tool_call.name != "web_search":
@@ -404,9 +405,15 @@ class ToolExecutor:
                 content="This tool is no longer available. Refresh the capabilities.",
                 metadata={"tool_unavailable": True},
             )
+        elif completion_version is not None:
+            result = self._execute(
+                tool_call,
+                completion_version=completion_version,
+                verify_write=verify_write,
+            )
         else:
             result = (self._execute(tool_call, cache_only=True) if cache_only
-                      else self._execute_deduplicated(tool_call, verify_create))
+                      else self._execute_deduplicated(tool_call, verify_write))
         reason = ("timeout" if result.metadata.get("_executor_timeout") else
                   "cancelled" if result.metadata.get("cancelled") else
                   "exception" if result.metadata.get("_executor_exception") else
@@ -510,7 +517,7 @@ class ToolExecutor:
                     result = self._execute(
                         tool_call, item_create_key=durable_key, legacy_item_create_key=legacy_key,
                         item_request_scope=request_scope, item_request_attempt=request_attempt,
-                        verify_create=verify_create,
+                        verify_write=verify_create,
                     )
                     if result.success or result.metadata.get("outcome_unknown"):
                         self._item_create_confirmed[key] = self._item_create_confirmed.get(key, 0) + 1
@@ -524,7 +531,8 @@ class ToolExecutor:
         self, tool_call: ToolCall, *, item_create_key: Optional[str] = None,
         legacy_item_create_key: Optional[str] = None,
         item_request_scope: Optional[str] = None, item_request_attempt: Optional[str] = None,
-        verify_create: Optional[Callable[[ToolResult, str], bool]] = None,
+        verify_write: Optional[Callable[[ToolResult, str], bool]] = None,
+        completion_version: Optional[str] = None,
         cache_only: bool = False,
     ) -> ToolResult:
         """Execute one uncached tool call."""
@@ -743,6 +751,29 @@ class ToolExecutor:
         params.pop("_legacy_item_create_key", None)
         params.pop("_item_request_scope", None)
         params.pop("_item_request_attempt", None)
+        params.pop("_completion", None)
+        write_key = item_create_key
+        if completion_version is not None:
+            from friday.tools.item_tools import ItemStoreTool
+
+            if (
+                type(tool) is not ItemStoreTool
+                or not verify_write
+                or not completion_version
+                or not self._request_scope
+                or not self._request_attempt_id
+                or not self._request_fingerprint
+                or not self._session_user_text
+                or not self._item_intent
+                or self._is_retry
+                or params != {
+                    "action": "update", "id": params.get("id"), "status": "done"
+                }
+            ):
+                return ToolResult(
+                    tool_call.name, "Cannot verify task completion.", success=False
+                )
+            write_key = "chat:done:" + self._request_scope
 
         # Confirmation check for sensitive tools
         if tool.spec.requires_confirmation:
@@ -882,6 +913,10 @@ class ToolExecutor:
                         call_params["_item_intent"] = intent
                     if selection_text is not None:
                         call_params["_selection_text"] = selection_text
+                    if completion_version is not None:
+                        call_params["_completion"] = (
+                            write_key, completion_version, identity[0], identity[1],
+                        )
                     if item_create_key:
                         call_params["_item_create_key"] = item_create_key
                         call_params["_legacy_item_create_key"] = legacy_item_create_key
@@ -1074,11 +1109,11 @@ class ToolExecutor:
             with ItemStore(journal) as store:
                 store.discard_pending_lookup(*identity, checkpoint_key)
 
-        # Validate a local creation before publishing any success event, saving
+        # Validate a local write before publishing any success event, saving
         # a receipt or marking the workflow step complete. Never repeat the write.
-        if verify_create is not None and result.success:
+        if verify_write is not None and result.success:
             try:
-                verified = item_create_key and verify_create(result, item_create_key)
+                verified = write_key and verify_write(result, write_key)
             except Exception:
                 logger.warning("Unable to verify the saved item")
                 verified = False
@@ -1090,6 +1125,7 @@ class ToolExecutor:
 
         # Keep only a minimal, confirmed receipt. This is reporting evidence,
         # not permission to replay a write whose outcome might be uncertain.
+        saved_receipt = False
         if (tool_call.name == "item_store" and result.success
                 and not result.metadata.get("outcome_unknown") and self._request_scope
                 and self._request_attempt_id and self._request_fingerprint):
@@ -1105,12 +1141,17 @@ class ToolExecutor:
                         status = payload.get("status", "") if action != "delete" else ""
                         if isinstance(status, str):
                             with ItemStore(self._request_journal_path or "") as store:
-                                store.save_chat_action_receipt(
+                                saved_receipt = store.save_chat_action_receipt(
                                     self._request_scope, self._request_attempt_id,
                                     self._request_fingerprint, action, item_id, status,
                                 )
             except Exception:
                 logger.warning("Could not save an item action receipt", exc_info=True)
+        if completion_version is not None and result.success and not saved_receipt:
+            result = replace(
+                result, success=False, content="Could not record the task update.",
+                metadata={**result.metadata, "outcome_unknown": True},
+            )
 
         if step_id:
             outcome = ("unknown" if result.metadata.get("outcome_unknown") or result.metadata.get("_executor_exception")

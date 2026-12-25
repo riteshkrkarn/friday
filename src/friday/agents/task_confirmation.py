@@ -102,23 +102,39 @@ def lookup_outcome(title: str, result: ToolResult) -> tuple[str | None, str]:
         return None, "That task is already done. No changes were made."
     if row["status"] == "archived":
         return None, "That task is archived. No changes were made."
+    if not isinstance(meta.get("task_version"), str) or not meta["task_version"]:
+        return None, invalid
     return row["id"], ""
 
 
-def proposed_completion(calls: object, item_id: str) -> bool:
-    """Only allow one model-proposed update of the task just retrieved."""
-    if not isinstance(calls, list) or len(calls) != 1:
-        return False
-    call = calls[0]
-    if not isinstance(call, dict) or call.get("name") != "item_store":
-        return False
-    args = call.get("arguments")
-    if isinstance(args, str):
-        try:
-            args = json.loads(args)
-        except ValueError:
+def complete_task(
+    executor, offered, lookup: ToolResult, item_id: str
+) -> tuple[str | None, ToolResult]:
+    """Complete the single verified candidate, with no fallback on uncertainty."""
+    version = lookup.metadata["task_version"]
+    title = json.loads(lookup.content)[0]["title"]
+    text = None
+
+    def verify(result: ToolResult, key: str) -> bool:
+        nonlocal text
+        reply = confirmation(("update", title), [lookup, result])
+        if reply is None or result.metadata.get("deduplicated"):
             return False
-    return args == {"action": "update", "id": item_id, "status": "done"}
+        payload = json.loads(result.content)
+        with ItemStore(executor._request_journal_path or "") as store:
+            if payload["id"] != item_id or not store.matches_completion(
+                key, version, payload
+            ):
+                return False
+        text = reply
+        return True
+
+    params = {"action": "update", "id": item_id, "status": "done"}
+    call = ToolCall("local_completion", "item_store", json.dumps(params))
+    result = executor.execute(
+        call, offered=offered, completion_version=version, verify_write=verify
+    )
+    return text if result.success else None, result
 
 
 def create_task(executor, offered, title: str) -> tuple[str | None, ToolResult]:
@@ -138,7 +154,7 @@ def create_task(executor, offered, title: str) -> tuple[str | None, ToolResult]:
 
     params = {"action": "add", "item_type": "task", "title": title}
     call = ToolCall("local_task", "item_store", json.dumps(params))
-    result = executor.execute(call, offered=offered, verify_create=verify)
+    result = executor.execute(call, offered=offered, verify_write=verify)
     return text if result.success else None, result
 
 

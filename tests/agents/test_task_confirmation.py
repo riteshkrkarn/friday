@@ -5,7 +5,6 @@ import pytest
 from friday.agents.task_confirmation import (
     confirmation,
     lookup_outcome,
-    proposed_completion,
     task_request,
 )
 from friday.core.types import ToolResult
@@ -80,6 +79,8 @@ def test_lookup_requires_clean_exact_title_evidence():
     )
     item = json.loads(result.content)
     result.content = json.dumps([item])
+    assert lookup_outcome("Book room", result)[0] is None
+    result.metadata["task_version"] = "2030-01-01T00:00:00Z"
     assert lookup_outcome("Book room", result) == (item["id"], "")
     for flag in ("outcome_unknown", "injection_flagged", "recovered_receipt"):
         result.metadata[flag] = True
@@ -88,14 +89,3 @@ def test_lookup_requires_clean_exact_title_evidence():
     for patch in ({"id": 12}, {"title": "Other"}, {"status": "unknown"}):
         result.content = json.dumps([{**item, **patch}])
         assert lookup_outcome("Book room", result)[0] is None
-
-
-def test_completion_proposal_is_bound_to_the_lookup():
-    args = {"action": "update", "id": "0123456789ab", "status": "done"}
-    call = {"name": "item_store", "arguments": args}
-    assert proposed_completion([call], args["id"])
-    assert not proposed_completion([call], "fedcba987654")
-    for invalid in ("{", None, {"action": "list"}, {**args, "title": "renamed"}):
-        assert not proposed_completion([{**call, "arguments": invalid}], args["id"])
-    assert not proposed_completion([call, call], args["id"])
-    assert not proposed_completion([{**call, "name": "other"}], args["id"])

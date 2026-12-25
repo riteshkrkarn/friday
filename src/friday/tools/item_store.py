@@ -570,17 +570,21 @@ class ItemStore:
             self._conn.rollback()
             raise
 
+    def owns_chat_action(self, request_scope: str, attempt: str) -> bool:
+        """Check ownership while holding the selection or action lock."""
+        owner = self._conn.execute(
+            """SELECT a.first_attempt, b.attempt FROM chat_item_request_attempts AS a
+               LEFT JOIN chat_active_attempts AS b ON b.request_scope = a.request_scope
+               WHERE a.request_scope = ?""",
+            (request_scope,),
+        ).fetchone()
+        return owner is not None and owner[0] == attempt and owner[1] in (None, attempt)
+
     def mark_chat_action(self, request_scope: str, attempt: str) -> bool:
         """Record possible side effects before execution, if this attempt owns the request."""
         try:
             self._conn.execute("BEGIN IMMEDIATE")
-            owner = self._conn.execute(
-                """SELECT a.first_attempt, b.attempt FROM chat_item_request_attempts AS a
-                   LEFT JOIN chat_active_attempts AS b ON b.request_scope = a.request_scope
-                   WHERE a.request_scope = ?""",
-                (request_scope,),
-            ).fetchone()
-            if owner is None or owner[0] != attempt or (owner[1] is not None and owner[1] != attempt):
+            if not self.owns_chat_action(request_scope, attempt):
                 self._conn.rollback()
                 return False
             self._conn.execute(
@@ -829,16 +833,37 @@ class ItemStore:
         """Keep selection and the subsequent mutation in one write transaction."""
         self._conn.execute("BEGIN IMMEDIATE")
 
-    def change_once(self, item_id, updates, *, key=None, version=None):
-        """Apply a PATCH or DELETE atomically. Never replay over a later edit."""
+    @staticmethod
+    def _change_identity(key, item_id, updates, version):
         if key is not None and not 1 <= len(key.strip()) <= 256:
             raise ValueError("Idempotency key must contain 1 to 256 characters")
         request = hashlib.sha256(key.strip().encode()).hexdigest() if key else None
         fingerprint = hashlib.sha256(
             json.dumps([item_id, updates, version], sort_keys=True).encode()
         ).hexdigest()
+        return request, fingerprint
+
+    def matches_completion(self, key: str, version: str, receipt: dict) -> bool:
+        """Require both the committed status-only change and the same current row."""
+        request, fingerprint = self._change_identity(
+            key, receipt["id"], {"status": "done"}, version
+        )
+        row = self._conn.execute(
+            "SELECT fingerprint,result_version FROM item_change_receipts "
+            "WHERE request_key=?",
+            (request,),
+        ).fetchone()
+        if not row or row[0] != fingerprint or row[1] != receipt.get("updated_at"):
+            return False
+        current = self.get_item(receipt["id"])
+        return current is not None and current.to_dict() == receipt
+
+    def change_once(self, item_id, updates, *, key=None, version=None):
+        """Apply a PATCH or DELETE atomically. Never replay over a later edit."""
+        request, fingerprint = self._change_identity(key, item_id, updates, version)
         with self._conn:
-            self.lock_for_selection()
+            if not self._conn.in_transaction:
+                self.lock_for_selection()
             current = self.get_item(item_id)
             receipt = self._conn.execute(
                 "SELECT fingerprint,result_version FROM item_change_receipts WHERE request_key=?",

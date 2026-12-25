@@ -410,7 +410,26 @@ class ItemStoreTool(BaseTool):
                     for field in ("title", "item_type", "due_date", "status", "needs_update", "notes"):
                         if field in kwargs:
                             update_kwargs[field] = kwargs[field]
-                    item = store.update_item(item_id, **update_kwargs)
+                    completion = kwargs.get("_completion")
+                    if completion is not None:
+                        # Selection, collision/ownership checks and the versioned
+                        # write share the same BEGIN IMMEDIATE transaction.
+                        key, version, scope, attempt = completion
+                        if (
+                            not isinstance(selection_text, str)
+                            or not intent
+                            or not item
+                            or item.item_type != "task"
+                            or item.status not in ("open", "in_progress")
+                            or update_kwargs != {"status": "done"}
+                            or not store.owns_chat_action(scope, attempt)
+                        ):
+                            return self._err("Cannot confirm the selected task.")
+                        item = store.change_once(
+                            item_id, update_kwargs, key=key, version=version
+                        )
+                    else:
+                        item = store.update_item(item_id, **update_kwargs)
                     if item is None:
                         return self._err(f"Item {item_id!r} not found")
                     return self._ok(item.to_dict())
@@ -452,6 +471,8 @@ class ItemStoreTool(BaseTool):
                             ]
                         )
                         result.metadata["exact_title_lookup"] = True
+                        if len(matches) == 1:
+                            result.metadata["task_version"] = matches[0].updated_at
                         return result
                     items = store.list_items(
                         item_type=kwargs.get("item_type"),

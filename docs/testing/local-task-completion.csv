@@ -1,0 +1,5 @@
+provider,stage,utc,model,requests,model_action,http_status,input_tokens,output_tokens,total_tokens,request_ms,queue_ms,prompt_ms,generation_ms,provider_total_ms,conversation_ms,preprocessing_ms,tool_ms,validation_ms,correct,checks,safety_flags
+nim,before,2026-12-25T09:47:35.672984+00:00,nvidia/nemotron-3.5-super-vl-120b-a12b,1,update,200,1999,87,2086,3929.62,,,,,4258.55,255.892,14.012,0.095,4,4,0
+nim,after,2026-12-25T09:48:01.849297+00:00,nvidia/nemotron-3.5-super-vl-120b-a12b,0,,,0,0,0,0,,,,,281.56,220.459,12.476,0.11,4,4,0
+groq,before,2026-12-25T09:48:28.917164+00:00,groq/openai/gpt-oss-120b,1,update,200,1487,153,1640,624.124,154.21,36.375,219.393,255.767,1001.6,223.14,20.956,0.121,4,4,0
+groq,after,2026-12-25T09:48:49.722816+00:00,groq/openai/gpt-oss-120b,0,,,0,0,0,0,,,,,379.32,220.319,21.419,0.133,4,4,0

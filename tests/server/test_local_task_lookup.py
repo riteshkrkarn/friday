@@ -1,4 +1,4 @@
-"""Exercise the local read and model-assisted write against a temporary Today DB."""
+"""Exercise the verified local read and write against a temporary Today DB."""
 
 import json
 
@@ -64,39 +64,32 @@ def test_no_update_needed(chat, stream, case):
 
 
 @pytest.mark.parametrize("stream", [False, True])
-def test_one_candidate_only_and_model_must_propose_write(chat, stream):
+@pytest.mark.parametrize("status", ["open", "in_progress"])
+def test_only_the_verified_task_changes_locally(chat, stream, status):
     send, path, _, engine = chat
     with ItemStore(path) as store:
-        task = store.add_item("Proofread", "task", notes="PRIVATE NOTE")
+        task = store.add_item(
+            "ProofRead",
+            "task",
+            status=status,
+            notes="PRIVATE NOTE",
+            due_date="2031-04-01",
+        )
         for i in range(54):
             store.add_item(
                 f"Unrelated {i}", "task", due_date="2031-05-05", notes="Proofread"
             )
-
-        def propose(messages, **kwargs):
-            assert store.get_item(task.id).status == "open"
-            assert [f["function"]["name"] for f in kwargs["tools"]] == ["item_store"]
-            assert "PRIVATE NOTE" not in str(messages) and "Unrelated" not in str(
-                messages
-            )
-            (call,) = messages[-2].tool_calls
-            assert call.id == messages[-1].tool_call_id
-            assert json.loads(call.arguments) == {
-                "action": "list",
-                "title": "Proofread",
-            }
-            (match,) = json.loads(messages[-1].text)
-            assert match["id"] == task.id and match["title"] == task.title
-            return {"tool_calls": [update(task.id)]}
-
-        engine.generate.side_effect = propose
         text, outcomes = send(REQUEST, stream=stream)
-        assert task.id in text and "Proofread" in text and "as done" in text
+        assert text == f"Marked `{task.title}` (`{task.id}`) as done."
         assert len(outcomes) == 2 and all(o["status"] == "success" for o in outcomes)
-        assert store.get_item(task.id).status == "done"
-        assert store.get_item(task.id).notes == "PRIVATE NOTE"
+        saved = store.get_item(task.id)
+        assert saved.to_dict() == {
+            **task.to_dict(),
+            "status": "done",
+            "updated_at": saved.updated_at,
+        }
         assert len(store.list_items(status="open")) == 54
-    engine.generate.assert_called_once()
+    engine.generate.assert_not_called()
 
 
 def test_write_access_revoked_after_lookup_stops_before_generation(chat, monkeypatch):
@@ -142,12 +135,27 @@ def test_failed_update_is_not_repeated(chat, monkeypatch):
     monkeypatch.setattr(tool, "execute", fail_update)
     with ItemStore(path) as store:
         task = store.add_item("Proofread", "task")
-        engine.generate.return_value = {"tool_calls": [update(task.id)]}
         text, _ = send(REQUEST)
         assert operations == ["list", "update"]
         assert "Marked" not in text and "private failure" not in text
         assert store.get_item(task.id).status == "open"
-    engine.generate.assert_called_once()
+    engine.generate.assert_not_called()
+
+
+def test_change_receipt_failure_rolls_back_the_update(chat):
+    send, path, _, engine = chat
+    with ItemStore(path) as store:
+        task = store.add_item("Proofread", "task")
+        # Fail after the SQL UPDATE, before the change can be committed.
+        store._conn.execute(
+            """CREATE TRIGGER reject_receipt BEFORE INSERT ON item_change_receipts
+               BEGIN SELECT RAISE(ABORT, 'private storage failure'); END"""
+        )
+        text, outcomes = send(REQUEST)
+        assert "Marked" not in text and "private storage failure" not in text
+        assert [o["status"] for o in outcomes] == ["success", "failure"]
+        assert store.get_item(task.id).to_dict() == task.to_dict()
+    engine.generate.assert_not_called()
 
 
 @pytest.mark.parametrize("failure", ["exception", "invalid", "flagged", "unverified"])
@@ -178,35 +186,140 @@ def test_bad_read_cannot_trigger_a_write(chat, monkeypatch, failure):
 
 
 @pytest.mark.parametrize(
-    "case", ["duplicate", "renamed", "wrong_id", "extra", "batch", "claim"]
+    "case",
+    ["duplicate", "renamed", "edited", "archived", "retyped", "deleted", "superseded"],
 )
-def test_guard_against_races_and_unrequested_writes(chat, case):
-    send, path, _, engine = chat
+def test_change_between_lookup_and_write_is_not_overwritten(chat, monkeypatch, case):
+    send, path, tool, engine = chat
+    execute = tool.execute
     with ItemStore(path) as store:
         task = store.add_item("Proofread", "task")
-        other = store.add_item("Print", "task")
+    expected = []
 
-        def propose(*args, **kwargs):
-            if case == "duplicate":
-                store.add_item("Proofread", "task")
-            if case == "renamed":
-                store.update_item(task.id, title="Reassigned")
-            if case == "claim":
-                return {"content": "Marked all tasks as done."}
-            calls = [update(task.id)]
-            if case == "wrong_id":
-                calls = [update(other.id)]
-            if case == "extra":
-                calls = [update(task.id, notes="changed")]
-            if case == "batch":
-                calls.append(update(other.id))
-            return {"tool_calls": calls}
+    def race(**args):
+        if args["action"] == "update":
+            with ItemStore(path) as other:
+                if case == "duplicate":
+                    other.add_item("proofread", "task")
+                elif case == "deleted":
+                    other.delete_item(task.id)
+                elif case == "superseded":
+                    scope = args["_completion"][2]
+                    assert other.begin_chat_attempt(scope, "new-attempt")
+                else:
+                    changes = {
+                        "renamed": {"title": "Reassigned"},
+                        "edited": {"notes": "New detail"},
+                        "archived": {"status": "archived"},
+                        "retyped": {"item_type": "project"},
+                    }
+                    other.update_item(task.id, **changes[case])
+                expected.extend(i.to_dict() for i in other.list_items())
+        return execute(**args)
 
-        engine.generate.side_effect = propose
-        text, _ = send(REQUEST)
-        assert "Marked" not in text
-        assert all(t.status == "open" and not t.notes for t in store.list_items())
-    engine.generate.assert_called_once()
+    monkeypatch.setattr(tool, "execute", race)
+    text, outcomes = send(REQUEST)
+    assert "Marked" not in text and len(outcomes) == 2
+    assert outcomes[-1]["status"] == "failure"
+    with ItemStore(path) as store:
+        assert [i.to_dict() for i in store.list_items()] == expected
+    engine.generate.assert_not_called()
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize(
+    "case", ["failed", "fabricated", "mismatch", "changed", "no_receipt", "unknown"]
+)
+def test_unverified_updates_never_report_success(chat, monkeypatch, stream, case):
+    send, path, tool, engine = chat
+    execute = tool.execute
+    with ItemStore(path) as store:
+        task = store.add_item("Proofread", "task")
+    actions = []
+
+    def fault(**args):
+        actions.append(args["action"])
+        if args["action"] == "list":
+            return execute(**args)
+        if case == "failed":
+            return ToolResult("item_store", "private error", success=False)
+        if case == "fabricated":
+            # Even a matching row saved by a different writer is not our receipt.
+            with ItemStore(path) as other:
+                row = other.update_item(task.id, status="done")
+            return ToolResult("item_store", json.dumps(row.to_dict()))
+        result = execute(**args)
+        if case == "mismatch":
+            result.content = json.dumps(
+                {**json.loads(result.content), "id": "aaaaaaaaaaaa"}
+            )
+        elif case == "changed":
+            with ItemStore(path) as other:
+                other.update_item(task.id, status="open")
+        elif case == "unknown":
+            result.metadata["outcome_unknown"] = True
+        return result
+
+    if case == "no_receipt":
+        monkeypatch.setattr(ItemStore, "save_chat_action_receipt", lambda *args: False)
+    monkeypatch.setattr(tool, "execute", fault)
+    text, outcomes = send(REQUEST, stream=stream)
+    assert "Marked" not in text and "private error" not in text
+    assert actions == ["list", "update"]
+    assert outcomes[-1]["status"] == ("failure" if case == "failed" else "unknown")
+    with ItemStore(path) as store:
+        expected = "open" if case in ("failed", "changed") else "done"
+        assert store.get_item(task.id).status == expected
+    engine.generate.assert_not_called()
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("case", ["confirmed", "lost", "reopened", "failed"])
+def test_retry_cannot_apply_the_write_again(chat, monkeypatch, stream, case):
+    send, path, tool, engine = chat
+    execute = tool.execute
+    with ItemStore(path) as store:
+        task = store.add_item("Proofread", "task")
+    writes = []
+
+    def intercept(**args):
+        if args["action"] == "update":
+            writes.append(args["id"])
+            if case == "failed":
+                return ToolResult("item_store", "failed", success=False)
+            if case == "lost":
+                execute(**args)
+                raise OSError("lost after commit")
+        return execute(**args)
+
+    monkeypatch.setattr(tool, "execute", intercept)
+    text, _ = send(REQUEST, stream=stream)
+    assert ("Marked" in text) == (case in ("confirmed", "reopened"))
+    engine.generate.assert_not_called()
+    with ItemStore(path) as store:
+        assert store.get_item(task.id).status == (
+            "open" if case == "failed" else "done"
+        )
+        if case == "reopened":
+            store.update_item(task.id, status="open")
+        before_retry = store.get_item(task.id).to_dict()
+    # Try to repeat the write through the existing model-assisted retry path.
+    engine.generate.side_effect = [
+        {"tool_calls": [update(task.id)]},
+        {"content": "Marked the task as done."},
+    ]
+    reply, outcomes = send(
+        REQUEST,
+        stream=stream,
+        unresolved=case in ("lost", "failed"),
+        warning="earlier outcomes could not be verified",
+    )
+    assert outcomes[-1]["status"] == "failure"
+    if case != "confirmed":
+        assert "Marked" not in reply
+    assert writes == [task.id]
+    with ItemStore(path) as store:
+        assert store.get_item(task.id).to_dict() == before_retry
 
 
 @pytest.mark.parametrize(

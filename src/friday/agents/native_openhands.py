@@ -1327,12 +1327,18 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             current = [entry for entry in catalog.for_request(input)
                        if available.get(entry.spec.name) is entry.tool]
             offered = {entry.spec.name: entry for entry in current}
-            if lookup_id and (
-                "item_store" not in offered or not offered["item_store"].write_allowed
-            ):
-                self._emit_turn_end(turns=turns, error=True)
+            if lookup_id:
+                from friday.agents.task_confirmation import complete_task
+
+                text = None
+                if "item_store" in offered and offered["item_store"].write_allowed:
+                    text, result = complete_task(
+                        executor, offered, all_tool_results[0], lookup_id
+                    )
+                    all_tool_results.append(result)
+                self._emit_turn_end(turns=turns, error=text is None)
                 return AgentResult(
-                    content="The task store is no longer writable.",
+                    content=text or "I couldn't verify the requested task update.",
                     tool_results=all_tool_results,
                     turns=turns,
                     metadata=total_usage,
@@ -1386,22 +1392,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                             turns=turns,
                             metadata=total_usage,
                         )
-                    # Preserve the native tool transcript. The model still has
-                    # to propose the update after the next permission refresh.
-                    candidate = _json.dumps(
-                        [{"id": lookup_id, "title": title, "item_type": "task"}]
-                    )
-                    messages.append(
-                        Message(role=Role.ASSISTANT, content="", tool_calls=[call])
-                    )
-                    messages.append(
-                        Message(
-                            role=Role.TOOL,
-                            content=candidate,
-                            tool_call_id=call.id,
-                            name=call.name,
-                        )
-                    )
+                    # Recheck cancellation and write access before dispatch.
                     continue
             descriptions = describe(current, native=native)
             if descriptions != tool_descriptions and messages[0].role == Role.SYSTEM:
@@ -1455,17 +1446,6 @@ class NativeOpenHandsAgent(ToolUsingAgent):
 
             # --- Native function-calling path (OpenAI, Anthropic, etc.) ---
             raw_tool_calls = result.get("tool_calls", [])
-            if lookup_id:
-                from friday.agents.task_confirmation import proposed_completion
-
-                if not proposed_completion(raw_tool_calls, lookup_id):
-                    self._emit_turn_end(turns=turns, error=True)
-                    return AgentResult(
-                        content="I couldn't verify the requested task update.",
-                        tool_results=all_tool_results,
-                        turns=turns,
-                        metadata=total_usage,
-                    )
             if raw_tool_calls:
                 native_calls = []
                 for i, tc in enumerate(raw_tool_calls):
@@ -1513,11 +1493,10 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                         from friday.agents.task_confirmation import confirmation
 
                         text = confirmation(task_to_confirm, all_tool_results)
-                        if text is not None or lookup_id:
-                            self._emit_turn_end(turns=turns, error=text is None)
+                        if text is not None:
+                            self._emit_turn_end(turns=turns, error=False)
                             return AgentResult(
-                                content=text
-                                or "I couldn't verify the requested task update.",
+                                content=text,
                                 tool_results=all_tool_results,
                                 turns=turns,
                                 metadata=total_usage,

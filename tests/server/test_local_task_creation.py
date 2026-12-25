@@ -31,7 +31,15 @@ def chat(tmp_path):
     app = create_app(engine, "mock", agent=agent, config=config)
     with TestClient(app) as client:
 
-        def send(text=REQUEST, *, key="one", stream=False, prior=(), unresolved=False):
+        def send(
+            text=REQUEST,
+            *,
+            key="one",
+            stream=False,
+            prior=(),
+            unresolved=False,
+            warning="could not verify",
+        ):
             payload = {
                 "model": "mock",
                 "request_id": key,
@@ -53,7 +61,7 @@ def chat(tmp_path):
                     assert "data: [DONE]" in response.text
                 else:
                     assert response.json()["interruption_reason"] == "unverified_action"
-                assert "could not verify" in response.text
+                assert warning in response.text
                 answer = response.text
             else:
                 answer = decode(response, stream).text
