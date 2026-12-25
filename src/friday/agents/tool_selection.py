@@ -17,6 +17,7 @@ from friday.tools.connected_search import (
     lookup_fallback,
     source_scope,
 )
+from friday.tools.delivery import TRACKING_ID
 from friday.tools.item_tools import ItemStoreTool
 
 # Full matches keep qualifiers and second requests on the general path.
@@ -80,7 +81,7 @@ _NAMING = re.compile(
 )
 _TRACKED_DELIVERY = (
     r"(?:my |the )?(?:package|parcel|delivery|shipment) "
-    r"(?=[a-z0-9-]*[0-9])[a-z0-9][a-z0-9-]{1,38}[a-z0-9]"
+    rf"({TRACKING_ID})"
 )
 _LOCATION = re.compile(
     rf"where (?:is {_TRACKED_DELIVERY}(?: now)?|did {_TRACKED_DELIVERY} end up)[?.]?",
@@ -88,9 +89,15 @@ _LOCATION = re.compile(
 )
 
 
+def delivery_tracking_id(question: str) -> str | None:
+    """Preserve the exact ID from either complete location question."""
+    if len(question) <= 120 and (match := _LOCATION.fullmatch(question.strip())):
+        return match[1] or match[2]
+    return None
+
+
 def standalone_delivery_location(question: str) -> bool:
-    """Only scope product help. Never choose a tool or infer a tracking ID."""
-    return len(question) <= 120 and _LOCATION.fullmatch(question.strip()) is not None
+    return delivery_tracking_id(question) is not None
 
 
 def neutral_reply(question: str) -> str | None:

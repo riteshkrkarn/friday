@@ -889,6 +889,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         prompt_template = override or OPENHANDS_SYSTEM_PROMPT
         selected_tool = None
         task_to_confirm = None
+        delivery_id = None
         if (
             not override and type(self) is NativeOpenHandsAgent and context
             and context.metadata.get("direct_lookup_allowed")
@@ -897,7 +898,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         ):
             from friday.agents.task_confirmation import task_request
             from friday.agents.tool_selection import (
-                local_call, neutral_reply, single_tool, standalone_delivery_location,
+                delivery_tracking_id, local_call, neutral_reply, single_tool,
                 standalone_naming,
             )
 
@@ -936,10 +937,11 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 # The original request and its retry fingerprint remain intact.
                 compact = context.metadata.get("compact_capabilities")
                 prior = context.conversation.messages
-                if (
-                    compact and (naming or standalone_delivery_location(input))
-                    and len(prior) == 1 and prior[0].role == Role.SYSTEM
-                ):
+                if len(prior) != 1 or prior[0].role != Role.SYSTEM:
+                    compact = None
+                if compact:
+                    delivery_id = delivery_tracking_id(input)
+                if compact and (naming or delivery_id):
                     # Only naming has an empty offer throughout the turn.
                     if naming:
                         prompt_template = _NAMING_PROMPT
@@ -1536,6 +1538,21 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                     if sig is not None:
                         _thought_sigs[call.id] = sig
                     native_calls.append(call)
+                if delivery_id and turns == 1 and not all_tool_results:
+                    from friday.agents.delivery import delivery_answer
+
+                    answer = delivery_answer(
+                        delivery_id, native_calls, offered, executor
+                    )
+                    if answer is not None:
+                        text, lookup = answer
+                        self._emit_turn_end(turns=turns, error=not lookup.success)
+                        return AgentResult(
+                            content=text,
+                            tool_results=[lookup],
+                            turns=turns,
+                            metadata=total_usage,
+                        )
                 skill_result = self._repository_answer(
                     input, native_calls, offered, turns, total_usage, all_tool_results,
                 )
