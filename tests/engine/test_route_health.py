@@ -4,8 +4,10 @@ import pytest
 
 from friday.engine._base import EngineConnectionError
 from friday.engine.multi import MultiEngine
+from friday.engine.public_chat import FLASH, NABH
 from friday.engine.quotas import Limited
 from friday.engine.route_health import RouteHealth
+from friday.engine.vaaya import PRIMARY as VAAYA
 from tests.engine.test_configured_fallbacks import FakeEngine
 
 
@@ -57,6 +59,33 @@ def test_learns_from_ordinary_sends_without_probing(monkeypatch):
     assert router.generate([], model="first")["model"] == "fast"
     assert now - start == pytest.approx(0.3)
     assert len(first.calls) == 1 and len(slow.calls) == 3 and len(fast.calls) == 4
+
+
+@pytest.mark.parametrize("kind", ["text", "tools", "stream", "stream_tools"])
+def test_public_order_survives_faster_timings_but_respects_cooldowns(kind):
+    primary = "groq/openai/gpt-oss-120b"
+    configured = [(m, m.partition("/")[0]) for m in (primary, VAAYA, FLASH, NABH)]
+    now = 10
+    health = RouteHealth(configured, lambda: now)
+    for _ in range(3):
+        health.success(VAAYA, kind, 3)
+        health.success(FLASH, kind, 2)
+        health.success(NABH, kind, 1)
+
+    def ready():
+        routes = configured.copy()
+        health.prioritize(routes, kind)
+        return [name for name, _ in routes if health.ready(name)]
+
+    assert ready() == [primary, VAAYA, FLASH, NABH]
+    health.failure(VAAYA, Limited(60))
+    assert ready() == [primary, FLASH, NABH]
+    health.failure(FLASH, Limited(30))
+    assert ready() == [primary, NABH]
+    now += 30
+    assert ready() == [primary, FLASH, NABH]
+    now += 30
+    assert ready() == [primary, VAAYA, FLASH, NABH]
 
 
 def test_malformed_retry_window_cannot_permanently_demote_a_route():

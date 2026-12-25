@@ -8,6 +8,7 @@ from statistics import median
 from threading import Lock
 from time import monotonic
 
+from friday.engine.credit_budget import PUBLIC_PREFIXES
 from friday.engine.recovery import can_retry, retry_after, status_for
 
 
@@ -68,6 +69,10 @@ class RouteHealth:
                     limit = first * 0.8
                     best = 0
                     for index, (name, _) in enumerate(ready[1:], 1):
+                        # Public gateway priority comes from the profile.
+                        # A faster sample must not override that order.
+                        if name.startswith(PUBLIC_PREFIXES):
+                            continue
                         value = latency(name)
                         if value is not None and value < limit:
                             best, limit = index, value
