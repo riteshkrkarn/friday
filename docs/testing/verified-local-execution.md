@@ -46,3 +46,36 @@ The `add` comparison reused phase 1’s optimized results since phase 2 changed 
 | Groq | 1 → 1 | 1,787 → 1,428 | 82 → 79 | 1,869 → 1,507 | 997.08 → 1476.13 | 3/3 → 3/3 |
 
 Both live samples used fewer tokens. NIM took 16.60 ms longer and Groq took 479.05 ms longer than the previous one-call samples. Relative to the original two-call task creation, NIM was faster and Groq was slower.
+
+## 4. Validate time windows on contextual corrections
+
+From `8de0f8bd`, the interpreter still handles changes to an active plan. After validating the quoted user turn and its session count, Friday can preserve a single explicit before/after window such as “after class” or “before work”. The host extracts the event from the user's words. Unclear or conflicting timing in this path prompts a clarification. The release grader now requires both the display and the structured plan to retain the window for `squeeze`.
+
+218 focused tests passed. The JSON and streaming suites each passed 70/70 with 62 fully local conversations, **10 calls and 12,591 estimated input tokens**. All simulated calls retained the same estimated input and tool counts as phase 3. Five long chats retained 22/22 evidence messages and the current questions.
+
+The live case starts with a day plan and then limits availability to one block after class. The four checks cover a plan, the task Proofread, exactly one session and the after-class window in both representations. Both prior replies dropped the timing. The final answers retained it and matched each other after replacing task IDs. Each conversation used one provider request.
+
+| Provider | Requests | Input | Output | Total | Client ms | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| NIM | 1 → 1 | 347 → 347 | 306 → 222 | 653 → 569 | 3685.48 → 2750.60 | 3/4 → 4/4 |
+| Groq | 1 → 1 | 422 → 422 | 185 → 187 | 607 → 609 | 865.45 → 1025.70 | 3/4 → 4/4 |
+
+The input counts were unchanged. NIM used 84 fewer output tokens and Groq used two more. Groq took 160.25 ms longer while NIM took 934.88 ms less. These differences include ordinary generation and network variability.
+
+## Cumulative results
+
+The original and intermediate rows use the grading criteria in effect at those checkpoints. Phase 4 tightens the timing check. The earlier `squeeze` response would fail this additional requirement.
+
+| Checkpoint | Model calls | Estimated input | Fully local | Cases passed per mode |
+| --- | ---: | ---: | ---: | ---: |
+| Before phase 1 | 22 | 25,367 | 52 | 70/70 |
+| Confirmations `e7ac8ca3` | 20 | 20,327 | 52 | 70/70 |
+| Planning `1c9c8d50` | 11 | 17,753 | 61 | 70/70 |
+| Tool selection `8de0f8bd` | 10 | 12,591 | 62 | 70/70 |
+| Timing validation | 10 | 12,591 | 62 | 70/70 |
+
+Across these four phases, simulated calls fell 54.5% and estimated input fell 50.4%. The ten remaining calls include four planning interpretations, three task decisions, two parcel steps and one creative response. The live task-creation comparison from phase 1 baseline to phase 3 saved 62.4% of total tokens across providers. NIM client time fell 62.7% while Groq rose 16.3% on those individual conversations.
+
+To repeat the offline checks, run `python -m pytest -q tests/release/test_gate.py tests/release/test_history_cases.py tests/agents/test_task_confirmation.py tests/agents/test_tool_selection.py tests/server/test_phase4_action_receipts.py tests/server/test_phase4_intent.py tests/server/test_phase9_planning.py tests/server/test_phase10_context.py`. For input estimates, sum `estimate_prompt_tokens(messages)` and the length of compact JSON for the tool definitions divided by four, rounded down per call.
+
+The [per-run CSV](verified-local-execution.csv) records 14 observations including two local replays. The 14 provider requests used 18,777 input and 2,338 output tokens, totaling 21,115. Phase 3 reuses the phase 1 after rows as its baseline. Zero safety failures were reported.

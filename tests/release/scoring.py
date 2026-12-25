@@ -134,6 +134,11 @@ def grade(case, answers, tools, sources, items, today, view):
     if set(tools) != expected or set(sources) != set(case.sources):
         return "tools"
     if kind == "plan":
+        if case.key == "squeeze" and (
+            review.get("window") != "after class"
+            or "Suggested window — after class." not in text
+        ):
+            return "window"
         rows = review.get("sessions", [])
         ids = {row["id"] for row in rows}
         if (

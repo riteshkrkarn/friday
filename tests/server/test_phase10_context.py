@@ -173,7 +173,8 @@ def test_unfamiliar_followup_shares_only_latest_text_and_plan_scope(chat):
     send("Plan my day in three sessions")
     text = "Actually, I can squeeze in a single block after lunch."
     engine.generate.return_value = reply(text, 1, evidence_turn=2)
-    assert "up to 1 session" in send(text)
+    result = send(text)
+    assert "up to 1 session" in result and "Suggested window — after lunch." in result
     engine.generate.assert_called_once()
     args, kwargs = engine.generate.call_args
     assert not kwargs.get("tools")
@@ -182,6 +183,65 @@ def test_unfamiliar_followup_shares_only_latest_text_and_plan_scope(chat):
         "request_turn": 2,
         "active_plan": "today",
     }
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("period", ["today", "tomorrow"])
+def test_revision_keeps_user_window_and_active_day(chat, period, stream):
+    send, engine, db, _ = chat
+    before = [item.to_dict() for item in db.list_items()]
+    send("Plan tomorrow" if period == "tomorrow" else "Plan my day after work")
+    text = "Actually, there's only room for two blocks before class."
+    engine.generate.return_value = reply(text, 2, evidence_turn=2, day=period)
+    result = send(text, stream)
+    assert "Suggested window — before class." in result
+    assert "after work" not in result and "up to 2 sessions" in result
+    day = date.today() + timedelta(days=period == "tomorrow")
+    assert result.count(f"- {day} ·") == 2
+    assert [item.to_dict() for item in db.list_items()] == before
+    engine.generate.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Actually, one block before class or after lunch.",
+        "Actually, one block after class unless I have a meeting.",
+        "Actually, I can't manage one block after work.",
+        "Actually, one block after an unspecified event.",
+    ],
+)
+def test_unresolved_timing_is_not_silently_discarded(chat, text):
+    send, engine, _, _ = chat
+    send("Plan my day")
+    engine.generate.return_value = reply(text, 1, evidence_turn=2)
+    result = send(text)
+    assert "?" in result and "Suggested plan" not in result
+    engine.generate.assert_called_once()
+
+
+def test_possible_action_does_not_enter_the_read_only_interpreter(chat):
+    send, engine, _, _ = chat
+    send("Plan my day")
+    # The action guard reserves "change" for ordinary chat, even in a condition.
+    engine.generate.return_value = {"content": "Which time should I use?"}
+    result = send("Actually, one block after class unless plans change.")
+    assert "Suggested plan" not in result
+    engine.generate.assert_called_once()
+    assert "response_format" not in engine.generate.call_args.kwargs
+
+
+def test_an_invented_window_in_model_evidence_is_rejected(chat):
+    send, engine, _, _ = chat
+    send("Plan my day")
+    text = "Actually, only one block after class."
+    engine.generate.return_value = reply(
+        text.replace("class", "work"), 1, evidence_turn=2
+    )
+    result = send(text)
+    assert (
+        "?" in result and "after work" not in result and "Suggested plan" not in result
+    )
 
 
 def test_short_answer_keeps_tomorrow_as_the_target(chat):

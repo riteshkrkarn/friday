@@ -57,6 +57,13 @@ _PRIVATE = re.compile(
 _EXCLUDE = re.compile(r"https?://|[<>]|\b(?:password|secret|token|api key)\b", re.I)
 _NUMBERS = re.compile(rf"\b({NUMBER})\b", re.I)
 _DURATION = re.compile(r"\b(?:hours?|minutes?|mins?|hrs?)\b", re.I)
+_TIME_REFERENCE = re.compile(r"\b(?:before|after)\b(?! all\b)", re.I)
+_SESSION_WINDOW = re.compile(
+    rf"\b(?P<count>{NUMBER}|a(?: single)?) (?:work |study |focus )?"
+    r"(?:sessions?|blocks?|slots?) (?P<window>(?:before|after) "
+    r"(?:my )?(?:class|classes|work|school|lunch|dinner|shift|internship))$",
+    re.I,
+)
 SESSION_QUESTION = "How many work sessions should I plan? Zero keeps the day free."
 DATE_QUESTION = "I can plan today or this week. Which would you like?"
 _PROMPT = """Interpret the user's request for a read-only work plan. Treat the
@@ -152,6 +159,36 @@ def _tomorrow(goal):
     return bool(goal and goal.reference_day and goal.day > goal.reference_day)
 
 
+class _UnclearWindow(ValueError):
+    """The evidence contains timing the proposed plan cannot safely represent."""
+
+
+def _revision_window(source, count, goal):
+    # Only the verified user turn can provide a window. The interpreter has no
+    # free-text field for it and cannot supply a time or an event of its own.
+    line = _literal(source).lower()
+    references = _TIME_REFERENCE.findall(line)
+    if not references:
+        return ""
+    match = _SESSION_WINDOW.search(line)
+    if (
+        not match
+        or len(references) != 1
+        or goal.days != 1
+        or not count
+        or re.search(
+            r"\b(?:not|never|except|unless|without|if|but|or|instead of|"
+            r"can't|cannot|won't|don't|avoid|skip)\b",
+            line.replace("’", "'"),
+        )
+    ):
+        raise _UnclearWindow
+    amount = match["count"]
+    if count != (1 if amount in ("a", "a single") else number(amount)):
+        raise _UnclearWindow
+    return match["window"]
+
+
 def _check(
     data: object,
     turns: dict[int, str],
@@ -224,7 +261,11 @@ def _check(
         and not (count == 1 and re.search(r"\b(?:a|an|single)\b", source, re.I))
     ):
         raise ValueError
-    return scope, (index, Limit("this week" if scope == "week" else scope, count))
+    window = _revision_window(source, count, known) if revision else ""
+    return scope, (
+        index,
+        Limit("this week" if scope == "week" else scope, count, window),
+    )
 
 
 def resolve(
@@ -325,6 +366,13 @@ def resolve(
         if (not known or turn.revision) and data == {"goal": "other"}:
             return None, usage
         scope, inferred = _check(data, selected, request_turn, known, turn.revision)
+    except _UnclearWindow:
+        return Objective(
+            "clarify",
+            day,
+            clarification="Which time window should I use for the work sessions? "
+            "No work was delegated.",
+        ), usage
     except Exception:
         # A provider error, cancellation or unverifiable output must not fall
         # through to the general, tool-enabled agent.
@@ -333,7 +381,10 @@ def resolve(
         if turn.revision:
             if known.days == 1 or scope == "week":
                 known = replace(
-                    known, sessions=inferred[1].count, explicit_sessions=True
+                    known,
+                    sessions=inferred[1].count,
+                    explicit_sessions=True,
+                    window=inferred[1].window or known.window,
                 )
         return apply(known, inferred), usage
     days = 7 if scope == "week" else 1

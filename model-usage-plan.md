@@ -74,3 +74,7 @@ The [five follow-up phases](docs/testing/free-model-phases.md) and [measurements
 ## Expanded local execution
 
 [Phase 6](docs/testing/free-model-phases.md#6-local-day-limits-and-two-source-deadline-comparisons) reached the target of 22–25 model calls per 70 conversations. From `84912892`, local day limits and deadline comparisons reduced simulated calls from 26 to 22 and estimated input from 28,567 to 25,367 tokens per transport. Fully local cases rose from 48 to 52. Both JSON and streaming passed 70/70. Relative to `db80c5eb`, calls fell 29.0% and estimated input fell 51.7%. The [live comparison](docs/testing/free-model-phases.csv) used two baseline requests and two network-blocked local replays. All four answers matched after removing source sync timestamps.
+
+## Verified confirmations and contextual timing
+
+The [four-phase comparison](docs/testing/verified-local-execution.md) and [provider measurements](docs/testing/verified-local-execution.csv) cover task confirmations, daily planning, narrower tool offers and validation of user-specified timing. The 70-case offline suite now needs 10 simulated calls and 12,591 estimated input tokens per transport. Sixty-two conversations finish locally. Both JSON and streaming passed 70/70, including the stricter check for the “after class” correction. Compared with `db80c5eb`, simulated calls fell 67.7% and estimated input fell 76.0%. Single live samples do not establish a typical latency improvement.
