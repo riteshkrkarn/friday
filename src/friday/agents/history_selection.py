@@ -7,7 +7,12 @@ from collections import Counter, defaultdict
 from dataclasses import replace
 
 from friday.agents.context_sources import POSSIBLE_ACTION
-from friday.agents.working_context import ITEM_ID, WorkingContext
+from friday.agents.evidence import excerpts
+from friday.agents.working_context import (
+    ITEM_ID,
+    WorkingContext,
+    retained_answer_details,
+)
 from friday.core.types import Message, Role
 from friday.engine._base import estimate_prompt_tokens
 
@@ -48,7 +53,8 @@ IMPORTANT_USER_CONTEXT = re.compile(
     r"remember|prefer|please|deadline|due|timezone|actually|instead|correction|"
     r"changed|replace|meant|scratch|cancel|ignore|disregard|wrong|updated|"
     r"forget|exclude|limit|prohibit\w*|from now on|going forward|"
-    r"respond|reply|format|answer in|use|now|revised)\b|[\d\"'’]",
+    r"respond|reply|format|answer in|use|now|revised|agreed|decided|approved|"
+    r"confirmed|restrict|require|without|cannot|declined|draft|permission)\b|[\d\"'’]",
     re.I,
 )
 
@@ -172,6 +178,53 @@ def reconcile_meeting_place(question: str, prior: list[Message], answer: str) ->
     ):
         return answer
     return answer[: field.start("spot")] + new + "." + answer[field.end() :]
+
+
+def focused_answers(messages, positions, question):
+    """Extract passages only from recoverable, multi-line answers.
+
+    Keep the exact source role and original number. Never select fragments
+    for broad requests, writes, structured answers or ambiguous follow-ups.
+    """
+    if (
+        not _FOCUSED.search(question)
+        or _BROAD.search(question)
+        or POSSIBLE_ACTION.search(question)
+        or not _terms(question)
+    ):
+        return messages
+    view = list(messages)
+    for i, msg in enumerate(messages):
+        position = positions.get(id(msg))
+        if (
+            not position
+            or msg.role != Role.ASSISTANT
+            or msg.tool_calls
+            or msg.images
+            or msg.name
+            or msg.tool_call_id
+            or len(msg.text) < 4096
+            or "\n" not in msg.text
+            or "```" in msg.text
+            or not _terms(question).intersection(_terms(msg.text))
+        ):
+            continue
+        body = excerpts(msg.text, question, 1800)
+        if not body or not _terms(question).intersection(_terms(body)):
+            continue
+        details = retained_answer_details(msg.text)
+        marker = (
+            f"[Earlier assistant response truncated; original conversation message "
+            f"{position} is available via conversation_history]"
+        )
+        text = "\n".join(filter(None, (marker, body, details)))
+        if len(text) < len(msg.text) // 2:
+            view[i] = replace(
+                msg,
+                content=text,
+                metadata={**msg.metadata, "_history_index": position},
+            )
+    return view
 
 
 def select_history(messages: list[Message], positions: dict[int, int]) -> list[Message]:

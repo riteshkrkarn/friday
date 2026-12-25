@@ -20,6 +20,7 @@ from typing import Any, List, Optional
 from friday.agents.context_sources import POSSIBLE_ACTION
 from friday.agents.history_selection import (
     IMPORTANT_USER_CONTEXT,
+    focused_answers,
     reconcile_meeting_place,
     select_history,
 )
@@ -328,6 +329,9 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         assistant_indexes = [
             i for i, message in enumerate(messages)
             if message.role == Role.ASSISTANT and not message.tool_calls
+            and not message.images and not message.name and not message.tool_call_id
+            and not (protected_user_text and POSSIBLE_ACTION.search(protected_user_text)
+                     and self._history_positions.get(id(message)))
         ]
         for index in assistant_indexes:
             message = messages[index]
@@ -414,6 +418,9 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         # Find the last user message and truncate its content
         for i in range(len(messages) - 1, -1, -1):
             if messages[i].role == Role.USER:
+                if protected_user_text and not messages[i].text.startswith(protected_user_text):
+                    # A text-mode tool observation can follow the real request.
+                    continue
                 excess_tokens = estimated_tokens - max_prompt_tokens
                 excess_chars = excess_tokens * 4
                 original = messages[i].content or ""
@@ -920,6 +927,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 reduced_history = True
                 self._executor._session_read_only = True
                 messages = history_view
+            messages = focused_answers(messages, self._history_positions, input)
 
         # Inspect a temporary view for automatic lookup. Keep the originals
         # to re-fit after each tool call, including the final answer.
