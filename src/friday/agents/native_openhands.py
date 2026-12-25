@@ -35,6 +35,7 @@ from friday.core.events import EventBus
 from friday.core.registry import AgentRegistry
 from friday.core.types import Message, Role, ToolCall, ToolResult
 from friday.engine._base import estimate_prompt_tokens
+from friday.engine.context_budget import count, plan as plan_prompt
 from friday.engine._stubs import InferenceEngine
 from friday.engine.cloudflare_models import NATIVE_TOOL_MODELS as CLOUDFLARE_TOOL_MODELS
 from friday.engine.recovery import recovery_scope, retry_delay
@@ -268,15 +269,25 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         except Exception:
             return text, False
 
+    def _prompt_view(self, messages, request, model, tools):
+        budget = plan_prompt(model, self._max_tokens, tools)
+        return self._truncate_if_needed(
+            list(messages), budget.target, protected_user_text=request, model=model,
+        )
+
     def _truncate_if_needed(
         self,
         messages: list[Message],
         max_prompt_tokens: int = 3000,
         *,
         protected_user_text: Optional[str] = None,
+        model: str = "",
     ) -> list[Message]:
         """Truncate messages if estimated token count exceeds limit."""
-        estimated_tokens = estimate_prompt_tokens(messages)
+        def size():
+            return count(model, messages) if model else estimate_prompt_tokens(messages)
+
+        estimated_tokens = size()
         if estimated_tokens <= max_prompt_tokens:
             return messages
         # Replace only exact repeats of long read results. The complete latest
@@ -293,7 +304,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                     message, content="[Identical result repeated later in this conversation]"
                 )
             seen.add(key)
-        if seen and estimate_prompt_tokens(messages) <= max_prompt_tokens:
+        if seen and size() <= max_prompt_tokens:
             return messages
         # Reduce older tool output first, while retaining tool-call pairing and
         # all user and system messages. A marker tells the model the source is
@@ -301,14 +312,14 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         for index, message in enumerate(messages):
             if message.role != Role.TOOL or len(message.text) <= 512:
                 continue
-            excess_chars = max(0, estimate_prompt_tokens(messages) - max_prompt_tokens) * 4
+            excess_chars = max(0, size() - max_prompt_tokens) * 4
             if not excess_chars:
                 break
             marker = "\n[Tool output truncated to fit context window]"
             keep = max(512, len(message.text) - excess_chars - len(marker))
             if keep + len(marker) < len(message.text):
                 messages[index] = replace(message, content=message.text[:keep] + marker)
-        estimated_tokens = estimate_prompt_tokens(messages)
+        estimated_tokens = size()
         if estimated_tokens <= max_prompt_tokens:
             return messages
         # Assistant prose can be large, but user corrections and tool-call
@@ -322,7 +333,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             message = messages[index]
             if len(message.text) <= 512:
                 continue
-            excess_chars = max(0, estimate_prompt_tokens(messages) - max_prompt_tokens) * 4
+            excess_chars = max(0, size() - max_prompt_tokens) * 4
             if not excess_chars:
                 break
             position = message.metadata.get("_history_index") or self._history_positions.get(id(message))
@@ -342,7 +353,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                     message, content=message.text[:head] + marker + "\n" + message.text[-tail:],
                     metadata={**message.metadata, **({"_history_index": position} if position else {})},
                 )
-        estimated_tokens = estimate_prompt_tokens(messages)
+        estimated_tokens = size()
         if estimated_tokens <= max_prompt_tokens:
             return messages
         # On a clearly informational request, older unclassified user turns
@@ -370,7 +381,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 if (index in protected_indexes or not position
                         or IMPORTANT_USER_CONTEXT.search(message.text)):
                     continue
-                excess_chars = max(0, estimate_prompt_tokens(messages) - max_prompt_tokens) * 4
+                excess_chars = max(0, size() - max_prompt_tokens) * 4
                 if not excess_chars:
                     break
                 marker = (f"\n[Earlier user message shortened; original conversation message {position} "
@@ -397,7 +408,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                             metadata={**message.metadata, "_read_only_context_notice": True},
                         )
                         break
-            estimated_tokens = estimate_prompt_tokens(messages)
+            estimated_tokens = size()
             if estimated_tokens <= max_prompt_tokens:
                 return messages
         # Find the last user message and truncate its content
@@ -910,9 +921,9 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 self._executor._session_read_only = True
                 messages = history_view
 
-        # The final user request can contain constraints at its end. Never
-        # silently remove them to fit an approximate token budget.
-        messages = self._truncate_if_needed(messages, protected_user_text=input)
+        # Inspect a temporary view for automatic lookup. Keep the originals
+        # to re-fit after each tool call, including the final answer.
+        preview = self._prompt_view(messages, input, self._model, ())
 
         all_tool_results: list[ToolResult] = []
         replayed_queries: set[str] = set()
@@ -938,7 +949,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         )
         history_tool = executor._tools.get("conversation_history")
         if history_query and type(history_tool) is _ConversationHistoryTool:
-            shortened = {value for message in messages
+            shortened = {value for message in preview
                          if isinstance((value := message.metadata.get("_history_index")), int)
                          and not isinstance(value, bool) and 1 <= value <= len(history_tool._messages)}
             for index in sorted(shortened, reverse=True)[:5]:
@@ -1194,18 +1205,9 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             if functions:
                 gen_kwargs["tools"] = functions
 
-            # Budget the serialized schema as well as messages. Leave space for
-            # evidence even when an unusually large catalog exceeds the target.
-            budget = 3000
-            if native and functions:
-                schema = _json.dumps(functions, ensure_ascii=False, separators=(",", ":"))
-                budget = min(budget, max(2048, 4096 - (len(schema) + 3) // 4))
-            messages = self._truncate_if_needed(
-                messages, max_prompt_tokens=budget, protected_user_text=input
-            )
-
             try:
-                result = self._generate_with_transient_retry(messages, **gen_kwargs)
+                view = self._prompt_view(messages, input, self._model, functions)
+                result = self._generate_with_transient_retry(view, **gen_kwargs)
             except Exception:
                 # Propagate so the eval runner records a real error rather
                 # than a fake "input too long" string that silently scores 0.
