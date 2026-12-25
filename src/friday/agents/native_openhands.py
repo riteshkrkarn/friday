@@ -91,6 +91,16 @@ _NATIVE_TOOL_MODELS = frozenset({
     "groq/qwen/qwen3.8-27b",
 })
 
+_NAMING_PROMPT = (
+    "You are Friday. Suggest one memorable name or nickname inspired by the "
+    "subject's distinctive traits. Match the requested tone, language, length "
+    "and format. Return only the name. For a one-word request, use exactly "
+    "one word.\n\n"
+    "No tools are available. Never use public search to look up private records. "
+    "Never claim to have accessed data or performed actions. "
+    "Do not include <think> tags or internal reasoning."
+)
+
 _INFORMATION_REQUEST = re.compile(
     r"^\s*(?:please\s+)?(?:what|who|where|when|why|how|summari[sz]e|describe|explain|compare|list|show)\b",
     re.IGNORECASE,
@@ -874,6 +884,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             self._native_tools if isinstance(self._native_tools, bool)
             else self._model in _NATIVE_TOOL_MODELS
         )
+        prompt_template = override or OPENHANDS_SYSTEM_PROMPT
         selected_tool = None
         task_to_confirm = None
         if (
@@ -927,6 +938,9 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                     compact and (naming or standalone_delivery_location(input))
                     and len(prior) == 1 and prior[0].role == Role.SYSTEM
                 ):
+                    # Only naming has an empty offer throughout the turn.
+                    if naming:
+                        prompt_template = _NAMING_PROMPT
                     context = replace(
                         context,
                         conversation=replace(
@@ -935,7 +949,6 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                         ),
                     )
         tool_descriptions = describe(entries, native=native)
-        prompt_template = override or OPENHANDS_SYSTEM_PROMPT
         system_prompt = prompt_template.format(
             tool_descriptions=tool_descriptions,
         )

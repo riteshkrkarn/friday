@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from friday.agents.tool_selection import standalone_delivery_location
+from friday.engine._base import estimate_prompt_tokens
 from friday.server.capabilities import (
     capability_instructions,
     capability_snapshot,
@@ -82,7 +83,26 @@ def test_standalone_naming_keeps_the_question_and_rules(stream, question, reply)
     assert "Use only the current tool list" in system.text
     assert "unless its tool result confirms success" in system.text
     assert "Never use public search to look up private records" in system.text
+    assert "Return only the name" in system.text
+    assert "exactly one word" in system.text
+    assert "## How to use tools" not in system.text
+    assert "Action Input:" not in system.text
+    # Phase 5's projected budget includes both the system and user messages.
+    assert estimate_prompt_tokens(call.args[0]) <= 515
     assert user.text == question and not call.kwargs.get("tools") and not tool.calls
+
+
+def test_compact_prompt_cannot_enable_tools_on_a_later_step():
+    delivery = ParcelLookup()
+    app, engine, _ = app_with(delivery, supports_native_tools=True)
+    engine.generate.side_effect = [propose(tracking="P-123"), {"content": "Azure"}]
+    with TestClient(app) as client:
+        ask(client, NAME)
+    assert not delivery.calls
+    assert engine.generate.call_count == 2
+    for call in engine.generate.call_args_list:
+        assert not call.kwargs.get("tools")
+        assert "Return only the name" in call.args[0][0].text
 
 
 @pytest.mark.parametrize(
@@ -135,6 +155,7 @@ def test_general_chat_keeps_the_full_directory(guard, monkeypatch):
         ask(client, text, history=history)
     system = engine.generate.call_args.args[0][0].text
     assert DIRECTORY in system
+    assert "Return only the name" not in system
     if guard == "override":
         assert "Custom instructions" in system
 
@@ -146,6 +167,7 @@ def test_custom_instructions_are_never_substituted():
         ask(client, NAME, history=[{"role": "system", "content": "Use French."}])
     system = engine.generate.call_args.args[0][0].text
     assert "Use French." in system
+    assert "Return only the name" not in system
     assert "Friday runtime capabilities" not in system
 
 
@@ -198,6 +220,8 @@ def test_delivery_keeps_every_offer_and_the_exact_result(stream):
     for call in (first, second):
         system = call.args[0][0].text
         assert DIRECTORY not in system
+        assert "## How to use tools" in system
+        assert "Return only the name" not in system
         assert "network:fetch" in system and "delivery_service" in system
         assert "Never claim success after failure" in system
         functions = {t["function"]["name"]: t["function"] for t in call.kwargs["tools"]}
