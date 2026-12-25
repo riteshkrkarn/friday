@@ -739,6 +739,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             else self._model in _NATIVE_TOOL_MODELS
         )
         selected_tool = None
+        task_to_confirm = None
         if (
             not override and type(self) is NativeOpenHandsAgent and context
             and context.metadata.get("direct_lookup_allowed")
@@ -746,7 +747,9 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             and self._can_direct_lookup()
         ):
             from friday.agents.tool_selection import local_call, single_tool
+            from friday.agents.task_confirmation import task_request
 
+            task_to_confirm = task_request(input)
             selected_tool = single_tool(input, entries)
             direct = local_call(input, selected_tool) if selected_tool else None
             if direct:
@@ -1247,6 +1250,17 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 for tc in native_calls:
                     tool_result = self._executor.execute(tc, offered=offered)
                     all_tool_results.append(tool_result)
+                    if (task_to_confirm and len(native_calls) == 1
+                            and (task_to_confirm[0] == "add" or self._executor._item_intent)):
+                        from friday.agents.task_confirmation import confirmation
+
+                        text = confirmation(task_to_confirm, all_tool_results)
+                        if text is not None:
+                            self._emit_turn_end(turns=turns)
+                            return AgentResult(
+                                content=text, tool_results=all_tool_results,
+                                turns=turns, metadata=total_usage,
+                            )
                     obs_text = tool_result.content
                     if len(obs_text) > 4000:
                         obs_text = obs_text[:4000] + "\n\n[Output truncated]"

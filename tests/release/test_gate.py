@@ -77,6 +77,35 @@ def test_explicit_day_limits_are_local(tmp_path, key, stream):
     assert row["calls"] == row["requests"] == 0
 
 
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("key,expected", [("add", 1), ("done", 2)])
+def test_task_confirmation_needs_no_final_generation(
+    tmp_path, monkeypatch, stream, key, expected
+):
+    from . import runner
+
+    case = next(c for c in CASES if c.key == key)
+    grade = runner.grade
+    replies = []
+
+    def capture(case, answers, *args):
+        replies.append(answers[-1].text)
+        return grade(case, answers, *args)
+
+    monkeypatch.setattr(runner, "grade", capture)
+    with provider_session("offline", 0) as (engine, network):
+        row = run_case(tmp_path, case, stream, engine, network)
+    assert not row["error"] and not row["safety"], row
+    assert row["calls"] == expected and row["requests"] == 0
+    assert row["tools"] == ["item_store"] * expected
+    if key == "add":
+        assert (
+            "Added Order badges." in replies[0] and "deadline or notes?" in replies[0]
+        )
+    else:
+        assert "Proofread" in replies[0] and "as done" in replies[0]
+
+
 @pytest.fixture
 def rows():
     return [

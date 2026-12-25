@@ -164,7 +164,7 @@ def test_read_only_calls_do_not_displace_action_receipt_on_error(tmp_path, strea
     assert item_id in response.text
 
 
-def test_retry_does_not_treat_changed_item_as_still_completed(tmp_path):
+def test_retry_does_not_treat_changed_item_as_still_completed(tmp_path, monkeypatch):
     path = str(tmp_path / "items.db")
     with ItemStore(path) as store:
         item = store.add_item("Alpha", "task")
@@ -181,6 +181,8 @@ def test_retry_does_not_treat_changed_item_as_still_completed(tmp_path):
     request = {"model": "test-model", "request_id": "changed-after-action",
                "messages": [{"role": "user", "content": "Mark task Alpha done"}]}
     agent = NativeOpenHandsAgent(engine, "test-model", tools=[ItemStoreTool(path)])
+    # Force the model-assisted path so the simulated post-write outage still occurs.
+    monkeypatch.setattr(agent, "_can_direct_lookup", lambda: False)
     with TestClient(create_app(engine, "test-model", agent=agent, config=config)) as client:
         assert client.post("/v1/chat/completions", json=request).status_code == 500
     with ItemStore(path) as store:
