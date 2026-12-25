@@ -334,6 +334,13 @@ def canonical_tool_capabilities(tool: Any) -> List[str]:
     if module == "friday.tools.connected_search" and name == "connected_search":
         # Scoped Chat access is granted by the server, never by global discovery.
         return [Capability.MEMORY_READ]
+    if module == "friday.tools.delivery" and name not in DEFAULT_TOOL_CAPABILITIES:
+        # Hosts name their own carrier bindings. Preserve the existing floors
+        # for reserved names and require network access even if the spec changes.
+        from friday.tools.delivery import DeliveryLocationTool
+
+        if type(tool) is DeliveryLocationTool:
+            return [Capability.NETWORK_FETCH]
     if is_builtin:
         if name in DEFAULT_TOOL_CAPABILITIES:
             canonical = list(DEFAULT_TOOL_CAPABILITIES[name])

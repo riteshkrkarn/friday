@@ -6,8 +6,10 @@ from unittest.mock import Mock
 
 import pytest
 
-from friday.core.types import ToolResult
-from friday.tools.catalog import read_only_tool
+from friday.core.types import ToolCall, ToolResult
+from friday.security.capabilities import CapabilityPolicy
+from friday.tools._stubs import ToolExecutor
+from friday.tools.catalog import permissions, read_only_tool
 from friday.tools.delivery import UNVERIFIED, DeliveryLocationTool, DeliverySnapshot
 
 ID = "XY-770"
@@ -22,6 +24,27 @@ def make_tool(lookup, labels=None):
     return DeliveryLocationTool(
         "route_lookup", lookup, labels or {"A": "West terminal"}, max_age=AGE
     )
+
+
+def test_carrier_needs_an_explicit_network_grant_even_without_a_declaration():
+    lookup = Mock(return_value=snapshot())
+    tool = make_tool(lookup)
+    tool.spec.required_capabilities.clear()
+    assert permissions(tool) == ("network:fetch",)
+    policy = CapabilityPolicy(default_deny=True)
+    executor = ToolExecutor([tool], capability_policy=policy, agent_id="chat")
+    call = ToolCall("check", tool.tool_id, '{"tracking":"XY-770"}')
+    assert not executor.execute(call).success
+    lookup.assert_not_called()
+    policy.grant("chat", "network:fetch")
+    assert executor.execute(call).success
+    lookup.assert_called_once_with(ID)
+
+
+@pytest.mark.parametrize("reserved", ["calculator", "agent_spawn"])
+def test_delivery_binding_does_not_relax_reserved_names(reserved):
+    tool = DeliveryLocationTool(reserved, Mock(), {}, max_age=AGE)
+    assert set(permissions(tool)) == {"network:fetch", "system:admin"}
 
 
 def test_exact_result_and_request_must_agree():
