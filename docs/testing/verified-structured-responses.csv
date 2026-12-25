@@ -1,0 +1,7 @@
+provider,model,utc,variant,case,step,http_status,actual_input,actual_output,actual_total,request_ms,queue_ms,prompt_ms,generation_ms,calls,conversation_ms,provider_ms,preprocessing_ms,tool_ms,validation_ms,other_ms,passed,safety_flags,answer
+nim,nvidia/nemotron-3.5-super-vl-120b-a12b,2026-12-25T11:50:34.546923+00:00,before,parcel,selection,200,2120,76,2196,1529.757,,,,2,2854.26,2404.132,399.562,0.018,0.402,44.783,1,0,Your package P-821 is currently at the **Sample depot**.
+nim,nvidia/nemotron-3.5-super-vl-120b-a12b,2026-12-25T11:50:34.546923+00:00,before,parcel,interpretation,200,2213,47,2260,874.354,,,,,,,,,,,,,
+nim,nvidia/nemotron-3.5-super-vl-120b-a12b,2026-12-25T12:15:16.625502+00:00,after,parcel,selection,200,2120,76,2196,1305.111,,,,1,1594.89,1305.126,233.609,1.862,0.422,45.788,1,0,Your package P-821 is currently at Sample depot.
+groq,groq/openai/gpt-oss-120b,2026-12-25T11:51:16.823198+00:00,before,parcel,selection,200,1410,83,1493,614.805,307.041,36.115,142.002,2,1210.88,935.766,198.911,0.017,0.516,70.21,1,0,Your package P‑821 is currently at the **Sample depot**.
+groq,groq/openai/gpt-oss-120b,2026-12-25T11:51:16.823198+00:00,before,parcel,interpretation,200,1439,62,1501,320.954,158.998,33.777,75.581,,,,,,,,,,
+groq,groq/openai/gpt-oss-120b,2026-12-25T12:15:41.119841+00:00,after,parcel,selection,200,1410,82,1492,675.898,286.577,32.735,122.615,1,955.85,676.051,229.802,0.276,0.354,42.918,1,0,Your package P-821 is currently at Sample depot.
