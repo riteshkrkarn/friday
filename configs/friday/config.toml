@@ -44,6 +44,23 @@ tpm = 6000
 rpm = 30
 tpd = 200000
 
+# Nabh Free renews on the first of each month. Local month uses IST.
+[intelligence.provider_limits.nabh]
+rpm = 5
+rpd = 500
+monthly_inr = 50
+
+# Shared plan tokens. A rolling 30-day cap avoids assuming a signup timestamp.
+[intelligence.provider_limits.freemodel]
+rpm = 30
+tpm = 400000
+plan_tokens = 1000000
+
+# One-time signup grant. Manual public Chat only, no automatic fallback.
+[intelligence.provider_limits.sarvam]
+rpm = 50
+lifetime_inr = 100
+
 # Workers AI, UTC day. Zero disables this engine. Maximum 8000.
 [intelligence.provider_limits.cloudflare]
 neurons_per_day = 8000
@@ -109,6 +126,17 @@ provider = "vaaya"
 model = "vaaya/openai/gpt-oss-20b:free"
 engine = "vaaya"
 provider = "vaaya"
+
+# Additional public overflow after Vaaya reaches its shared allowance.
+[[intelligence.fallbacks]]
+model = "nabh/gpt-oss-20b"
+engine = "nabh"
+provider = "nabh"
+
+[[intelligence.fallbacks]]
+model = "freemodel/deepseek-v4.1-flash-1017"
+engine = "freemodel"
+provider = "freemodel"
 
 # ═══════════════════════════════════════════════════════════════
 # PILLAR 2: Agent — The Agentic Harness

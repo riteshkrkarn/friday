@@ -20,6 +20,7 @@ from friday.agents.tool_resolver import resolve_agent_tools
 from friday.core import ai_metering as meter
 from friday.core.events import EventBus, EventType
 from friday.engine.cloudflare_models import MANUAL_MODELS as MANUAL_CLOUDFLARE_MODELS
+from friday.engine.credit_budget import PUBLIC_PREFIXES
 from friday.learning.routing.complexity import background_task_for
 
 if TYPE_CHECKING:
@@ -74,7 +75,7 @@ def _available_tick_models(engine: Any, resolved_model: str) -> list[str]:
     available: list[str] = []
     for candidate in candidates:
         normalized = candidate.strip() if isinstance(candidate, str) else ""
-        if normalized.startswith("vaaya/"):
+        if normalized.startswith(PUBLIC_PREFIXES):
             continue  # Only standalone foreground Chat may authorize this gateway.
         if normalized in MANUAL_CLOUDFLARE_MODELS and normalized != resolved_model:
             continue

@@ -23,6 +23,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
 from friday.core.chat_latency import measure
+from friday.engine.credit_budget import BUDGETED, PUBLIC_PREFIXES
 from friday.core.paths import get_config_dir
 from friday.core.types import Message, Role, ToolCall
 from friday.engine.multi import fallback_router as _fallback_router
@@ -1114,15 +1115,18 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
         and public_question(first.content)
     ):
         request_body._public_question = first.content
-    if model.startswith("vaaya/"):
+    if model.startswith(PUBLIC_PREFIXES):
+        from friday.engine.public_chat import ACTIVE_MODELS, MAINTENANCE
         from friday.engine.vaaya import CHAT_MODELS
 
-        if model not in CHAT_MODELS:
-            raise HTTPException(status_code=400, detail="Unknown Vaaya free model.")
+        if model in MAINTENANCE:
+            raise HTTPException(status_code=503, detail="Model under maintenance.")
+        if model not in CHAT_MODELS and model not in ACTIVE_MODELS:
+            raise HTTPException(status_code=400, detail="Unknown public gateway model.")
         if not request_body._public_question:
             raise HTTPException(
                 status_code=400,
-                detail="Vaaya only accepts standalone public questions. Use Groq for this chat.",
+                detail="This gateway accepts standalone public questions only. Use Groq for this chat.",
             )
 
     # Tell Friday about the actual running setup. Preserve caller-controlled
@@ -1546,7 +1550,7 @@ def _uses_direct_cloud_router(engine: Any, model: str) -> bool:
     if not is_cloud_model(model):
         return False
     engine_key = _engine_key_for_model(engine, model)
-    if engine_key in ("litellm", "cloudflare", "vaaya"):
+    if engine_key in ("litellm", *BUDGETED):
         return False
     if engine_key == "nim":
         # Bare org/model IDs belong to the configured NIM backend. Explicit
@@ -2525,7 +2529,7 @@ async def _handle_stream(
                     if (
                         isinstance(_inner, MultiEngine)
                         and not use_fallback_router
-                        and telemetry_engine not in ("cloudflare", "vaaya")
+                        and telemetry_engine not in BUDGETED
                     ):
                         _routed = _inner._engine_for(model)
                         if _routed is not None and getattr(_routed, "is_cloud", False):
@@ -2667,7 +2671,7 @@ async def list_models(request: Request) -> ModelListResponse:
         m
         for m in all_ids
         if not is_cloud_model(m)
-        or _engine_key_for_model(engine, m) in ("litellm", "nim", "cloudflare", "vaaya")
+        or _engine_key_for_model(engine, m) in ("litellm", "nim", *BUDGETED)
         or _local_engine_advertises(engine, m, known_models=known_models)
     ]
     if not model_ids:
@@ -2722,7 +2726,7 @@ async def list_models(request: Request) -> ModelListResponse:
                 id=mid,
                 owned_by=(
                     _engine_key_for_model(engine, mid)
-                    if _engine_key_for_model(engine, mid) in ("litellm", "nim", "cloudflare", "vaaya")
+                    if _engine_key_for_model(engine, mid) in ("litellm", "nim", *BUDGETED)
                     else "friday"
                 ),
             )

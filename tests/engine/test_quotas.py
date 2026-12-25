@@ -25,7 +25,8 @@ def test_shipped_limits():
     assert cfg.intelligence.provider_limits["groq/allam-2-7b"]["tpm"] == 6000
     assert "nvidia" in cfg.intelligence.provider_limits
     assert cfg.intelligence.provider_limits["cloudflare"]["neurons_per_day"] == 8000
-    assert len(cfg.intelligence.fallbacks) == 11
+    assert len(cfg.intelligence.fallbacks) == 13
+    assert all(entry.engine != "sarvam" for entry in cfg.intelligence.fallbacks)
     assert cfg.intelligence.provider_limits["vaaya"] == {"rpm": 30, "tpd": 200000}
 
 

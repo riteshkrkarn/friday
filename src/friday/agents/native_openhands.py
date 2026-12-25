@@ -42,6 +42,7 @@ from friday.engine.context_budget import (
 )
 from friday.engine._stubs import InferenceEngine
 from friday.engine.cloudflare_models import NATIVE_TOOL_MODELS as CLOUDFLARE_TOOL_MODELS
+from friday.engine.public_chat import ACTIVE_MODELS as CREDIT_TOOL_MODELS
 from friday.engine.recovery import recovery_scope, retry_delay
 from friday.engine.vaaya import NATIVE_TOOL_MODELS as VAAYA_TOOL_MODELS
 from friday.tools._stubs import BaseTool, ToolSpec
@@ -89,6 +90,7 @@ _NATIVE_TOOL_MODELS = frozenset({
     "groq/openai/gpt-oss-120b",
     *CLOUDFLARE_TOOL_MODELS,
     *VAAYA_TOOL_MODELS,
+    *CREDIT_TOOL_MODELS,
     "groq/openai/gpt-oss-20b",
     "groq/qwen/qwen3.8-27b",
 })
@@ -1500,9 +1502,12 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             last_json_call = False
             last_json_data = json_data
 
-            # Vaaya sees only a public query and the built-in web schema.
+            # Public gateways see only the question and built-in web schema.
             # Never interpret its text as CodeAct, or run a different tool.
-            public_reply = result.get("model") in VAAYA_TOOL_MODELS
+            public_reply = (
+                result.get("model") in VAAYA_TOOL_MODELS
+                or result.get("model") in CREDIT_TOOL_MODELS
+            )
             if public_reply:
                 from friday.engine.vaaya_privacy import valid_search
 
@@ -1510,7 +1515,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 if calls and (not allow_public_web or all_tool_results or not valid_search(calls)):
                     self._emit_turn_end(turns=turns, error=True)
                     return AgentResult(
-                        content="Vaaya can only request a public web search.",
+                        content="This gateway can only request a public web search.",
                         tool_results=all_tool_results, turns=turns, metadata=total_usage,
                     )
 

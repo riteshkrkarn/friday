@@ -13,6 +13,7 @@ from rich.console import Console
 from friday._environment import setting as friday_setting
 from friday.cli._banner import print_banner
 from friday.core.config import load_config
+from friday.engine.credit_budget import PUBLIC_PROVIDERS
 from friday.core.credentials import inject_credentials
 from friday.core.events import EventBus
 from friday.core.paths import get_config_dir
@@ -198,7 +199,7 @@ def _resolve_startup_engine(config, engine_key, model_name):
     if resolved is not None or engine_key or model_name:
         return resolved, None
     for entry in config.intelligence.fallbacks:
-        if entry.engine == "vaaya":
+        if entry.engine in PUBLIC_PROVIDERS:
             continue  # A public-only fallback cannot become the server default.
         if not entry.model or not entry.engine or entry.model == selection_model:
             continue
