@@ -14,6 +14,7 @@ import httpx
 
 from friday.engine._base import EngineConnectionError
 from friday.engine.cancellation import raise_if_inference_cancelled
+from friday.engine.quotas import Limited
 
 
 class Recovery:
@@ -117,9 +118,13 @@ def retry_delay(exc):
     return max(0.25, delay)
 
 
-def can_switch(exc, routes, index, budget):
+def can_switch(exc, routes, index, budget, *, model_limit=False):
     if index or len(routes) < 2 or not can_retry(exc):
         return False
+    if model_limit:
+        # Local model denials sent nothing. A real 429 still consumes the
+        # single recovery attempt shared across the request's tool steps.
+        return isinstance(exc, Limited) or budget.claim()
     if status_for(exc) == 429:
         # Treat a limit as shared unless there is an independent provider.
         model, engine = routes[index]

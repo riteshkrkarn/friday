@@ -8,7 +8,7 @@ The [account catalog](https://developers.cloudflare.com/api/resources/ai/subreso
 
 | Work | Cloudflare model | Setting under `intelligence` |
 | --- | --- | --- |
-| Groq rate limit before output begins | [GPT-OSS 120B](cloudflare-gpt-oss.md) | `fallbacks` entry with `rate_limit_of = "groq"` |
+| Groq rate limit before output begins, after eligible [tool-capable Groq models](groq-quotas.md) | [GPT-OSS 120B](cloudflare-gpt-oss.md) | `fallbacks` entry with `rate_limit_of = "groq"` |
 | Routine managed jobs, inbox research and optional legacy fact extraction | GPT-OSS 20B | `background_model` |
 | Complex background reasoning | Qwen3.8 27B | `background_reasoning_model` |
 | Quick Capture item fields | Mistral Small 3.1 24B | `background_extraction_model` |

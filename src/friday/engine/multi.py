@@ -22,6 +22,10 @@ from friday.engine.route_health import RouteHealth
 
 logger = logging.getLogger(__name__)
 
+# ALLaM is a text fallback. Friday's native tool loop requires a model with
+# function calling, even when a smaller model has spare quota.
+_TEXT_ONLY = frozenset({"groq/allam-2-7b"})
+
 
 def fallback_router(engine: Any):
     """Find a MultiEngine behind the standard engine wrappers."""
@@ -112,6 +116,8 @@ class MultiEngine(InferenceEngine):
                     continue
                 if name in seen:
                     continue
+                if name in _TEXT_ONLY and kind in ("tools", "stream_tools"):
+                    continue
                 candidate = next(
                     (engine for k, engine in self._engines if k == key), None
                 )
@@ -148,22 +154,35 @@ class MultiEngine(InferenceEngine):
             # No HTTP attempt. A smaller task model may still fit, and the
             # primary keeps its normal recovery allowance and 429 route.
             return index + 1 < len(routes)
-        if self._rate_limit_only:
-            # Keep the ordinary failure chain for timeouts and server errors.
-            # A provider-specific 429 route has priority over generic fallbacks.
+        limited = status_for(exc) == 429
+        quotas = getattr(meter.current(), "quotas", None)
+        groq_limit = (
+            limited
+            and current.startswith("groq/")
+            and getattr(quotas, "groq_per_model", False) is True
+        )
+        if self._rate_limit_only or groq_limit:
+            # On a model-specific limit prefer the other tool-capable Groq
+            # models. Keep the 120B overflow route ahead of text-only ALLaM.
+            siblings = []
             choices = []
+            text_only = []
             ordinary = []
-            for name, engine in routes[index + 1:]:
+            for name, engine in routes[index + 1 :]:
                 provider = self._rate_limit_only.get(name)
-                if not provider:
+                if provider:
+                    if limited and current.startswith(provider + "/"):
+                        choices.append((name, engine))
+                elif groq_limit and name.startswith("groq/"):
+                    group = text_only if name in _TEXT_ONLY else siblings
+                    group.append((name, engine))
+                else:
                     ordinary.append((name, engine))
-                elif status_for(exc) == 429 and current.startswith(provider + "/"):
-                    choices.append((name, engine))
-            routes[index + 1:] = choices + ordinary
+            routes[index + 1 :] = siblings + choices + text_only + ordinary
         # Local refusals advance the list without consuming the shared retry.
         # can_switch can reorder candidates to avoid a rate-limited provider.
         remaining = routes[index:]
-        allowed = can_switch(exc, remaining, 0, budget)
+        allowed = can_switch(exc, remaining, 0, budget, model_limit=groq_limit)
         routes[index:] = remaining
         return allowed
 

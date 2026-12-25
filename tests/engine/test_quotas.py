@@ -14,10 +14,103 @@ from friday.engine.quotas import Limited, Quotas
 
 def test_shipped_limits():
     cfg = load_config(Path("configs/friday/config.toml"))
-    assert cfg.intelligence.provider_limits["groq"]["rpm"] == 10
+    assert cfg.intelligence.provider_limits["groq"] == {
+        "per_model": True,
+        "rpm": 10,
+        "rpd": 100,
+        "tpm": 8000,
+        "tpd": 200000,
+        "chat_reserve": 1,
+    }
+    assert cfg.intelligence.provider_limits["groq/allam-2-7b"]["tpm"] == 6000
     assert "nvidia" in cfg.intelligence.provider_limits
     assert cfg.intelligence.provider_limits["cloudflare"]["neurons_per_day"] == 8000
     assert len(cfg.intelligence.fallbacks) == 7
+
+
+@pytest.mark.parametrize("field", ["rpm", "rpd", "tpm", "tpd"])
+def test_per_model_windows_reuse_existing_history_and_account(tmp_path, field):
+    path = tmp_path / "q.db"
+    Quotas(path, {"groq": {}}).reserve("groq", "a", 1).finish(200, {})
+    rule = {"per_model": True, field: 1}
+    quota = Quotas(path, {"groq": rule})
+    with pytest.raises(Limited):
+        quota.reserve("groq", "groq/a", 1)
+    quota.reserve("groq", "groq/b", 1)
+    Quotas(path, {"groq": dict(rule, account="other")}).reserve("groq", "a", 1)
+
+
+def test_per_model_overrides_and_chat_reserve(tmp_path):
+    quota = Quotas(
+        tmp_path / "q.db",
+        {
+            "groq": {"per_model": True, "rpm": 2, "chat_reserve": 1, "tpm": 8000},
+            "groq/small": {"tpm": 6000},
+        },
+    )
+    with pytest.raises(Limited):
+        quota.reserve("groq", "small", 6001)
+    quota.reserve("groq", "small", 5999, background=True)
+    with pytest.raises(Limited):
+        quota.reserve("groq", "small", 1, background=True)
+    quota.reserve("groq", "large", 8000, background=True)
+    quota.reserve("groq", "small", 1)
+
+
+@pytest.mark.parametrize("status", [200, 429])
+def test_per_model_cooldown_survives_restart_and_expires(tmp_path, status):
+    now = 1
+    path = tmp_path / "q.db"
+    limits = {"groq": {"per_model": True}}
+    request = Quotas(path, limits, lambda: now).reserve("groq", "a", 1)
+    if status == 200:
+        request.observe_headers(
+            {
+                "x-ratelimit-remaining-requests": "0",
+                "x-ratelimit-reset-requests": "1m",
+            }
+        )
+    request.finish(status, {}, delay=60)
+    quota = Quotas(path, limits, lambda: now)
+    with pytest.raises(Limited) as error:
+        quota.reserve("groq", "a", 1)
+    assert error.value.retry_seconds == 60
+    quota.reserve("groq", "b", 1)
+    now += 60
+    quota.reserve("groq", "a", 1)
+
+
+def test_per_model_header_slots_are_atomic_across_workers(tmp_path):
+    path = tmp_path / "q.db"
+    limits = {"groq": {"per_model": True}}
+    quota = Quotas(path, limits)
+    # Both older and newer in-flight requests on other models must be ignored.
+    quota.reserve("groq", "c", 1000)
+    for model in ("a", "b"):
+        request = quota.reserve("groq", model, 10)
+        request.observe_headers(
+            {
+                "x-ratelimit-remaining-requests": "1",
+                "x-ratelimit-reset-requests": "14m24s",
+                "x-ratelimit-remaining-tokens": "40",
+                "x-ratelimit-reset-tokens": "1m",
+            }
+        )
+        request.finish(200, {})
+    quota.reserve("groq", "c", 1000)
+
+    def try_slot(model):
+        try:
+            Quotas(path, limits).reserve("groq", model, 40)
+        except Limited:
+            return None
+        return model
+
+    with pytest.raises(Limited):
+        quota.reserve("groq", "a", 41)
+    with ThreadPoolExecutor(4) as pool:
+        sent = list(pool.map(try_slot, "abababab"))
+    assert sent.count("a") == sent.count("b") == 1
 
 
 def test_last_slot_shared_by_workers_and_models(tmp_path):

@@ -20,14 +20,20 @@ top_p = 0.9
 top_k = 40
 repetition_penalty = 1.0
 
-# Conservative shared Groq budget. Adjust to your organization in the console.
-# Individual models can have additional limits under a quoted full model ID.
+# Each Groq model has its own bucket within the organization. Quoted model
+# tables override individual defaults. Omit per_model to share limits again.
 [intelligence.provider_limits.groq]
+per_model = true
 rpm = 10
 rpd = 100
 tpm = 8000
 tpd = 200000
 chat_reserve = 1
+
+# Groq reports 100 RPD and 6,000 TPM for ALLaM. The inherited RPM and TPD
+# are local safeguards since Groq's free-tier table omits this model.
+[intelligence.provider_limits."groq/allam-2-7b"]
+tpm = 6000
 
 # Workers AI, UTC day. Zero disables this engine. Maximum 8000.
 [intelligence.provider_limits.cloudflare]

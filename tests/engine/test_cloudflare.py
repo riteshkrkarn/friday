@@ -35,6 +35,10 @@ from friday.server.cloud_router import get_provider
 ACCOUNT = "a" * 32
 URL = f"https://api.cloudflare.com/client/v4/accounts/{ACCOUNT}/ai/v1/chat/completions"
 GROQ = "groq/openai/gpt-oss-120b"
+GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+GROQ_QWEN = "groq/qwen/qwen3.8-27b"
+GROQ_SMALL = "groq/openai/gpt-oss-20b"
+ALLAM = "groq/allam-2-7b"
 ROUTINE = "cloudflare/openai/gpt-oss-20b"
 REASONING = "cloudflare/qwen/qwen3.8-27b"
 EXTRACTION = "cloudflare/mistralai/mistral-small-3.1-24b-instruct"
@@ -430,6 +434,117 @@ def test_duplicate_proxy_cannot_shadow_configured_provider():
     )
     multi.generate(MSG, model=GROQ)
     assert (groq.calls, proxy.calls) == (1, 0)
+
+
+@pytest.fixture
+def groq_router(cfg, monkeypatch):
+    from friday.engine.cloud import CloudEngine
+
+    monkeypatch.setenv("GROQ_API_KEY", "synthetic-groq-key")
+    monkeypatch.setenv("FRIDAY_METRICAI_ENABLED", "false")
+    cfg.telemetry.enabled = False
+    ai = cfg.intelligence
+    nim = TestEngine(ai.fallbacks[2].model)
+    cf = _make_engine("cloudflare", cfg)
+    multi = MultiEngine(
+        [("cloud", CloudEngine()), ("cloudflare", cf), ("nim", nim)],
+        fallbacks=[(e.model, e.engine) for e in ai.fallbacks],
+        rate_limit_only={
+            e.model: e.rate_limit_of for e in ai.fallbacks if e.rate_limit_of
+        },
+    )
+    sink = meter.acquire(cfg)
+    try:
+        with meter.scope(sink=sink):
+            yield multi, sink.quotas
+    finally:
+        meter.release(sink)
+        multi.close()
+
+
+def test_groq_429_uses_other_model_then_respects_both_cooldowns(
+    groq_router, respx_mock
+):
+    multi, _ = groq_router
+    route = respx_mock.post(GROQ_URL).mock(
+        side_effect=[
+            httpx.Response(
+                429, json={"error": {"message": "slow"}}, headers={"retry-after": "90"}
+            ),
+            httpx.Response(
+                200,
+                json=RESPONSE,
+                headers={
+                    "x-ratelimit-remaining-requests": "0",
+                    "x-ratelimit-reset-requests": "14m24s",
+                },
+            ),
+            httpx.Response(200, json=RESPONSE),
+        ]
+    )
+    with recovery_scope():
+        assert multi.generate(MSG, model=GROQ)["model"] == GROQ_QWEN
+        # A successful retry spent the recovery budget. Local refusals
+        # still allow the next normal tool step to find a usable model.
+        assert multi.generate(MSG, model=GROQ)["model"] == GROQ_SMALL
+    assert [json.loads(c.request.content)["model"] for c in route.calls] == [
+        m.removeprefix("groq/") for m in (GROQ, GROQ_QWEN, GROQ_SMALL)
+    ]
+
+
+def test_two_remote_groq_limits_stop_at_one_retry(groq_router, respx_mock):
+    from openai import RateLimitError
+
+    multi, _ = groq_router
+    route = respx_mock.post(GROQ_URL).respond(
+        429, json={"error": {"message": "slow"}}, headers={"retry-after": "90"}
+    )
+    with pytest.raises(RateLimitError):
+        multi.generate(MSG, model=GROQ)
+    assert route.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["stream", "stream_full"])
+async def test_groq_stream_skips_two_local_limits_then_uses_cloudflare(
+    groq_router, respx_mock, method
+):
+    multi, quotas = groq_router
+    for model in (GROQ, GROQ_QWEN):
+        quotas.reserve("groq", model, 1).finish(429, {}, delay=90)
+    frame = sse({"choices": [{"delta": {"content": "ok"}, "finish_reason": "stop"}]})
+    route = respx_mock.post(GROQ_URL).respond(
+        200,
+        text=frame,
+        headers={
+            "content-type": "text/event-stream",
+            "x-ratelimit-remaining-tokens": "0",
+            "x-ratelimit-reset-tokens": "1m",
+        },
+    )
+    cf = respx_mock.post(URL).respond(200, text=frame)
+    for expected in (GROQ_SMALL, MODEL):
+        chunks = [c async for c in getattr(multi, method)(MSG, model=GROQ)]
+        assert getattr(chunks[0], "content", chunks[0]) == "ok"
+        assert multi.active_model() == expected
+    assert route.call_count == cf.call_count == 1
+    assert json.loads(route.calls[0].request.content)["model"] == "openai/gpt-oss-20b"
+
+
+def test_after_cloudflare_cap_allam_only_receives_text(groq_router, cfg, respx_mock):
+    multi, quotas = groq_router
+    for model in (GROQ, GROQ_QWEN, GROQ_SMALL):
+        quotas.reserve("groq", model, 1).finish(429, {}, delay=90)
+    cf = multi._engine_for(MODEL)
+    hold = cf._budget.reserve({"model": WIRE_MODEL, "messages": [], "max_tokens": 1})
+    cf._budget.settle(hold, {"neurons": 8000})
+    route = respx_mock.post(GROQ_URL).respond(200, json=RESPONSE)
+    assert multi.generate(MSG, model=GROQ)["model"] == ALLAM
+    result = multi.generate(MSG, model=GROQ, tools=[{"type": "function"}])
+    assert result["model"] == cfg.intelligence.fallbacks[2].model
+    assert route.call_count == 1
+    assert json.loads(route.calls[0].request.content)["model"] == "allam-2-7b"
+    assert spent(cfg.intelligence.quota_db) == 8000
 
 
 def test_real_groq_adapter_429_then_local_cooldown(cfg, monkeypatch, respx_mock):

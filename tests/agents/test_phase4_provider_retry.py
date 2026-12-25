@@ -81,13 +81,22 @@ def test_six_routes_share_one_recovery_per_message(monkeypatch, status):
         engine.generate.side_effect = provider_error(status, "1")
         engines.append((key, engine))
         routes.append((key, key))
-    agent = NativeOpenHandsAgent(MultiEngine(engines, fallbacks=routes), "provider-0")
+    router = MultiEngine(engines, fallbacks=routes)
+    now = 0
+    router._health.clock = lambda: now
+    agent = NativeOpenHandsAgent(router, "provider-0")
     wait = MagicMock()
     monkeypatch.setattr("friday.agents.native_openhands.time.sleep", wait)
-    for _ in range(2):
+    # The primary stays pinned. The failed fallback cools down for one
+    # second, so the next message uses a different backup until it recovers.
+    for now, expected in (
+        (0, [1, 1, 0, 0, 0, 0]),
+        (0.5, [2, 1, 1, 0, 0, 0]),
+        (1, [3, 2, 1, 0, 0, 0]),
+    ):
         with pytest.raises(httpx.HTTPStatusError):
             agent.run("Explain the sky")
-    assert [engine.generate.call_count for _, engine in engines] == [2, 2, 0, 0, 0, 0]
+        assert [engine.generate.call_count for _, engine in engines] == expected
     wait.assert_not_called()
 
 

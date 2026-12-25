@@ -34,6 +34,11 @@ def reset_seconds(value):
     return delay if math.isfinite(delay) else 0
 
 
+def _balance_unit(unit, scope):
+    """Qualify a header counter without changing the shared ledger's primary key."""
+    return f"{unit}:{scope}" if scope else unit
+
+
 class Quotas:
     """A profile can share a provider account across models and processes."""
 
@@ -47,6 +52,9 @@ class Quotas:
                 for key in ("rpm", "rpd", "tpm", "tpd", "chat_reserve")
             ):
                 raise ValueError("Provider limits must be nonnegative integers")
+        self.groq_per_model = limits.get("groq", {}).get("per_model", False)
+        if not isinstance(self.groq_per_model, bool):
+            raise ValueError("Groq per_model must be a boolean")
 
     @contextmanager
     def transaction(self):
@@ -71,21 +79,24 @@ class Quotas:
             db.close()
 
     @staticmethod
-    def _forecast_wait(db, account, now, tokens):
+    def _forecast_wait(db, account, scope, now, tokens):
         """Check fresh header balances inside the same transaction as admission."""
         db.execute("DELETE FROM balances WHERE until <= ?", (now,))
         wait = 0
+        requests = _balance_unit("requests", scope)
         for unit, remaining, until, seq in db.execute(
-            "SELECT unit,remaining,until,seq FROM balances WHERE account=?", (account,)
+            "SELECT unit,remaining,until,seq FROM balances "
+            "WHERE account=? AND unit IN (?,?)",
+            (account, requests, _balance_unit("tokens", scope)),
         ):
             # Newer sends may not have reported their usage yet. Their reserved
             # input + output ceiling is replaced by actuals on completion.
             count, used = db.execute(
                 "SELECT count(*),coalesce(sum(tokens),0) FROM reservations "
-                "WHERE account=? AND id>?",
-                (account, seq),
+                "WHERE account=? AND id>? AND (?='' OR model=?)",
+                (account, seq, scope, scope),
             ).fetchone()
-            needed = count + 1 if unit == "requests" else used + tokens
+            needed = count + 1 if unit == requests else used + tokens
             if needed > remaining:
                 wait = max(wait, until - now)
         return wait
@@ -99,18 +110,26 @@ class Quotas:
         raise_if_inference_cancelled()
         shared = self.limits.get(provider, {})
         account = provider + "/" + str(shared.get("account", "default"))
+        model_rule = self.limits.get(name, {})
+        scope = name if provider == "groq" and self.groq_per_model else ""
+        # Keep account and model identities stable so existing reservations
+        # still count after switching between shared and per-model rules.
+        if scope:
+            rules = ((name, {**shared, **model_rule}),)
+        else:
+            rules = (("", shared), (name, model_rule))
         with self.transaction() as db:
             now = self.clock()
             db.execute("DELETE FROM reservations WHERE at <= ?", (now - 86400,))
             db.execute("DELETE FROM cooldowns WHERE until <= ?", (now,))
             until = db.execute(
-                "SELECT max(until) FROM cooldowns WHERE account=? AND model IN ('',?)",
-                (account, name),
+                "SELECT max(until) FROM cooldowns WHERE account=? AND model IN (?,?)",
+                (account, scope, name),
             ).fetchone()[0]
             if until:
                 raise Limited(until - now)
-            wait = self._forecast_wait(db, account, now, tokens)
-            for key, rule in (("", shared), (name, self.limits.get(name, {}))):
+            wait = self._forecast_wait(db, account, scope, now, tokens)
+            for key, rule in rules:
                 if not rule:
                     continue
                 rows = db.execute(
@@ -147,12 +166,13 @@ class Quotas:
                 "INSERT INTO reservations(account,model,at,tokens) VALUES(?,?,?,?)",
                 (account, name, now, tokens),
             ).lastrowid
-        return Reservation(self, account, name, seq)
+        return Reservation(self, account, name, seq, scope)
 
 
 class Reservation:
-    def __init__(self, quotas, account, name, seq):
+    def __init__(self, quotas, account, name, seq, scope):
         self.quotas, self.account, self.name, self.seq = quotas, account, name, seq
+        self.scope = scope
         self.reset = 0
         self.balances = {}
 
@@ -175,8 +195,8 @@ class Reservation:
         # their reserved cost until a newer observation or the reset.
         pending, reserved = db.execute(
             "SELECT count(*),coalesce(sum(tokens),0) FROM reservations "
-            "WHERE account=? AND id<? AND failure IS NULL",
-            (self.account, self.seq),
+            "WHERE account=? AND id<? AND failure IS NULL AND (?='' OR model=?)",
+            (self.account, self.seq, self.scope, self.scope),
         ).fetchone()
         for unit, (remaining, until) in self.balances.items():
             if until <= now:
@@ -188,7 +208,13 @@ class Reservation:
                 "ON CONFLICT(account,unit) DO UPDATE SET "
                 "remaining=excluded.remaining,until=excluded.until,seq=excluded.seq "
                 "WHERE excluded.seq > balances.seq",
-                (self.account, unit, max(0, available), until, self.seq),
+                (
+                    self.account,
+                    _balance_unit(unit, self.scope),
+                    max(0, available),
+                    until,
+                    self.seq,
+                ),
             )
 
     def finish(self, status, usage, *, cached=0, delay=None, failed=False):
@@ -212,7 +238,7 @@ class Reservation:
             if status is not None and 200 <= status < 300:
                 self._save_balances(db, now)
             pause = self.reset
-            scope = ""
+            scope = self.scope
             if status == 429:
                 if delay is None and getattr(self, "retry_after", None):
                     from friday.engine.recovery import parse_delay
