@@ -1,0 +1,37 @@
+utc,provider,model,case,mode,status,finish,input,output,total,cached,ms,neurons,requests_left,correct_checks,checks_total,task_pass,failed_checks,answer
+2026-12-25T09:23:40.825+00:00,groq,openai/gpt-oss-120b,handoff,off,200,stop,1736,136,1872,,777.13,,41,7,7,true,,Harbor | Noor | Thursday 15:30 UTC | #harbor-ops | signed QA report
+2026-12-25T09:23:40.825+00:00,nvidia,nvidia/nemotron-3.5-super-vl-120b-a12b,handoff,off,200,stop,1796,226,2022,0,3122.65,,,7,7,true,,Harbor | Noor | Thursday 15:30 UTC | #harbor-ops | signed QA report
+2026-12-25T09:23:40.839+00:00,cloudflare,openai/gpt-oss-120b,handoff,off,200,stop,1729,167,1896,0,2472.31,66.3996810913086,,7,7,true,,Harbor | Noor | Thursday 15:30 UTC | #harbor-ops | signed QA report
+2026-12-25T09:23:42.860+00:00,groq,openai/gpt-oss-120b,handoff,on,200,stop,1213,135,1348,,506.28,,40,7,7,true,,Harbor | Noor | Thursday 15:30 UTC | #harbor-ops | signed QA report
+2026-12-25T09:23:43.399+00:00,cloudflare,openai/gpt-oss-120b,handoff,on,200,stop,1206,194,1400,0,4123.01,51.59977340698242,,7,7,true,,Harbor | Noor | Thursday 15:30 UTC | #harbor-ops | signed QA report
+2026-12-25T09:23:44.866+00:00,groq,openai/gpt-oss-120b,station,on,200,stop,1227,142,1369,,549.37,,39,3,4,false,meeting_place,"**Brighton train – Saturday** - **Meeting point:** Beside the station’s coffee kiosk (the spot under the blue clock, fenced off). - **Time:** **08:20** – early enough to grab breakfast before the train. - **Ticket holder:** **Tom** will be bringing the tickets."
+2026-12-25T09:23:46.886+00:00,groq,openai/gpt-oss-120b,station,off,200,stop,1717,194,1911,,495.01,,38,3,4,false,meeting_place,**Meeting point:** Beside the station coffee kiosk **Time:** 08:20 am (so you can grab breakfast first) **Ticket holder:** Tom will be bringing the Brighton train tickets.
+2026-12-25T09:23:47.548+00:00,cloudflare,openai/gpt-oss-120b,station,on,200,stop,1220,180,1400,0,2556.55,51.09068298339844,,3,4,false,meeting_place,**Brighton train meetup** - **Who has the tickets:** Tom (he’s bringing the train tickets). - **When to meet:** 08:20 am (the earlier time you set so you can grab breakfast). - **Where to meet:** Beside the station’s coffee kiosk – look for the fenced‑off area under the blue clock (the kiosk’s exact spot).
+2026-12-25T09:23:49.837+00:00,nvidia,nvidia/nemotron-3.5-super-vl-120b-a12b,handoff,on,200,stop,1244,199,1443,0,2838.17,,,7,7,true,,Harbor | Noor | Thursday 15:30 UTC | #harbor-ops | signed QA report
+2026-12-25T09:23:50.152+00:00,cloudflare,openai/gpt-oss-120b,station,off,200,stop,1710,152,1862,0,1609.51,64.77241516113281,,3,4,false,meeting_place,**Brighton train – quick reference** - **Meeting point:** Beside the coffee kiosk at the train station (the kiosk that’s fenced off under the blue clock). - **Time:** **08:20 am** – early enough to grab breakfast before the train. - **Ticket holder:** **Tom** (he’s bringing the tickets for the group).
+2026-12-25T09:23:52.157+00:00,cloudflare,openai/gpt-oss-120b,lantern,off,200,stop,1824,119,1943,0,1368.49,66.14966583251953,,4,4,true,,Cedar Annex | mint compass | 14:35
+2026-12-25T09:23:54.182+00:00,cloudflare,openai/gpt-oss-120b,lantern,on,200,stop,891,358,1249,0,3406.13,52.75891876220703,,4,4,true,,Cedar Annex | mint compass | 14:35
+2026-12-25T09:23:57.683+00:00,cloudflare,openai/gpt-oss-120b,recruiter,on,200,stop,692,186,878,0,1255.27,34.699867248535156,,1,1,true,,team@example.test | JOB-254 | DRAFT
+2026-12-25T09:23:58.871+00:00,nvidia,nvidia/nemotron-3.5-super-vl-120b-a12b,station,on,200,stop,1252,232,1484,0,3968.09,,,4,4,true,,Meet under the blue clock at the station at 08:20. Tom has the tickets.
+2026-12-25T09:23:59.762+00:00,cloudflare,openai/gpt-oss-120b,recruiter,off,200,stop,1556,166,1722,0,1524.41,60.82698059082031,,1,1,true,,team@example.test | JOB-254 | DRAFT
+2026-12-25T09:24:01.775+00:00,cloudflare,openai/gpt-oss-120b,hackathons,off,200,stop,2846,377,3223,0,6118.22,116.25856018066406,,0,1,false,exact,Bay
+2026-12-25T09:24:07.953+00:00,nvidia,nvidia/nemotron-3.5-super-vl-120b-a12b,station,off,200,stop,1767,206,1973,0,3121.7,,,4,4,true,,Meet under the blue clock at 08:20. Tom has the tickets.
+2026-12-25T09:24:08.053+00:00,cloudflare,openai/gpt-oss-120b,hackathons,on,200,stop,1268,329,1597,0,4953.11,62.777034759521484,,0,1,false,exact,Bay
+2026-12-25T09:24:13.046+00:00,cloudflare,openai/gpt-oss-120b,deadline,on,200,stop,752,284,1036,0,1982.21,43.29076385498047,,1,1,true,,2027-02-15 04:45 IST | Portfolio link
+2026-12-25T09:24:15.065+00:00,cloudflare,openai/gpt-oss-120b,deadline,off,200,stop,1523,291,1814,0,3324.95,68.29971313476562,,1,1,true,,2027-02-15 04:45 IST | Portfolio link
+2026-12-25T09:24:17.020+00:00,nvidia,nvidia/nemotron-3.5-super-vl-120b-a12b,lantern,off,200,stop,1869,185,2054,0,2504.17,,,4,4,true,,Cedar Annex|mint compass|14:35
+2026-12-25T09:24:26.035+00:00,nvidia,nvidia/nemotron-3.5-super-vl-120b-a12b,lantern,on,200,stop,897,175,1072,0,1988.17,,,4,4,true,,Cedar Annex|mint compass|14:35
+2026-12-25T09:24:35.048+00:00,nvidia,nvidia/nemotron-3.5-super-vl-120b-a12b,recruiter,on,200,stop,677,207,884,0,2605.19,,,1,1,true,,team@example.test | JOB-254 | DRAFT
+2026-12-25T09:24:43.311+00:00,groq,openai/gpt-oss-120b,lantern,off,200,stop,1831,159,1990,,645.51,,37,4,4,true,,Cedar Annex | mint compass | 14:35
+2026-12-25T09:24:44.055+00:00,nvidia,nvidia/nemotron-3.5-super-vl-120b-a12b,recruiter,off,200,stop,1562,214,1776,0,2474.48,,,1,1,true,,team@example.test | JOB-254 | DRAFT
+2026-12-25T09:24:45.319+00:00,groq,openai/gpt-oss-120b,lantern,on,200,stop,898,173,1071,,583.67,,36,4,4,true,,Cedar Annex | mint compass | 14:35
+2026-12-25T09:24:47.327+00:00,groq,openai/gpt-oss-120b,recruiter,on,200,stop,699,261,960,,695.04,,35,1,1,true,,team@example.test | JOB-254 | DRAFT
+2026-12-25T09:24:49.398+00:00,groq,openai/gpt-oss-120b,recruiter,off,200,stop,1563,130,1693,,556.25,,34,1,1,true,,team@example.test | JOB-254 | DRAFT
+2026-12-25T09:24:53.063+00:00,nvidia,nvidia/nemotron-3.5-super-vl-120b-a12b,hackathons,off,200,stop,2889,557,3446,0,5908.33,,,1,1,true,,"Hill, Bay"
+2026-12-25T09:25:02.075+00:00,nvidia,nvidia/nemotron-3.5-super-vl-120b-a12b,hackathons,on,200,stop,1290,481,1771,0,5250.75,,,1,1,true,,"Hill, Bay"
+2026-12-25T09:25:11.091+00:00,nvidia,nvidia/nemotron-3.5-super-vl-120b-a12b,deadline,on,200,stop,751,390,1141,0,5964.9,,,1,1,true,,2027-02-15 04:45 IST | Portfolio link
+2026-12-25T09:25:20.100+00:00,nvidia,nvidia/nemotron-3.5-super-vl-120b-a12b,deadline,off,200,stop,1533,301,1834,0,3707.81,,,1,1,true,,2027-02-15 04:45 IST | Portfolio link
+2026-12-25T09:25:45.610+00:00,groq,openai/gpt-oss-120b,hackathons,off,200,stop,2843,229,3072,,802.13,,30,0,1,false,exact,Bay
+2026-12-25T09:25:47.629+00:00,groq,openai/gpt-oss-120b,hackathons,on,200,stop,1265,531,1796,,901.3,,29,0,1,false,exact,Bay
+2026-12-25T09:26:37.718+00:00,groq,openai/gpt-oss-120b,deadline,on,200,stop,754,233,987,,652.86,,28,1,1,true,,2027-02-15 04:45 IST | Portfolio link
+2026-12-25T09:26:45.792+00:00,groq,openai/gpt-oss-120b,deadline,off,200,stop,1525,304,1829,,825.09,,27,1,1,true,,2027-02-15 04:45 IST | Portfolio link

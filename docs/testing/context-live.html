@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Friday · Compression benchmark</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 system-ui,sans-serif;color:#182a36;background:#f8fafb;font-variant-numeric:tabular-nums}
+main{width:min(1100px,94%);margin:0 auto;padding:42px 0 65px}
+header,nav,.row,.grid,.legend,.controls{display:flex;gap:16px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+header{font:600 12px/1.4 Consolas,monospace;text-transform:uppercase;letter-spacing:1px;border-bottom:2px solid #18354a;padding-bottom:13px}
+h1{font-size:clamp(27px,4.6vw,50px);line-height:1.1;letter-spacing:-.045em;margin:32px 0 15px;max-width:870px}
+p{max-width:850px;color:#455967;margin:9px 0 18px}
+b,strong{font-weight:650}
+nav{margin-top:32px;border-bottom:1px solid #c9d4dc;justify-content:start;gap:24px}
+button,select{font:inherit;cursor:pointer;background:transparent;color:inherit;border:0}
+button{padding:10px 1px;border-bottom:3px solid transparent;font-weight:600}
+button[aria-pressed=true]{border-color:#007663;color:#006757}
+button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #e69b32}
+select{background:#fff;border:1px solid #c9d4dc;border-radius:6px;padding:7px 10px}
+.controls{margin:24px 0 14px}
+.legend{font-size:13px;justify-content:start}
+.legend span:before{display:inline-block;width:10px;height:10px;background:#8196a8;content:"";margin-right:6px}
+.legend span+span:before{background:#007965}
+.grid{display:grid;gap:0 30px;grid-template-columns:1fr 1fr}
+article{padding:14px 0 18px;border-top:1px solid #d7e0e6}
+.row{gap:8px}
+h2{margin:24px 0 6px;font-size:21px;letter-spacing:-.025em}
+h3{font-size:15px;margin:0}
+small{color:#556776}
+.win{color:#006757}.lose{color:#a2460c}
+.bar{display:grid;grid-template-columns:1fr 78px;align-items:center;gap:10px;line-height:1.25;text-align:right;font-size:14px}
+.bar i{display:block;height:11px;background:#8196a8}
+.bar+.bar i{background:#007965}
+article .row{margin-bottom:8px}
+details{border-top:1px solid #d1dde3}
+summary{padding:13px 0;cursor:pointer;font-weight:600}
+summary span{float:right;font-size:13px}
+section .grid{align-items:start;gap:12px}
+.answer{white-space:pre-wrap;overflow-wrap:anywhere;padding:14px;background:white;border:1px solid #dde6eb;border-radius:6px;margin-bottom:14px;font-size:14px}
+.answer strong{display:block;margin-bottom:7px}
+footer{margin-top:24px;border-top:2px solid #18354a;font-size:13px}
+@media(max-width:690px){.grid{grid-template-columns:1fr}nav{gap:13px}body{font-size:14px}main{padding-top:18px}header{gap:7px}summary span{float:none;display:block;margin-left:16px}}
+</style>
+</head>
+<body><main>
+<header><b>Friday / Live benchmark</b><span>25 Dec 2026 · 36 requests</span></header>
+<h1>39.7% fewer tokens with the same task scores</h1>
+<p>Across 18 matched pairs, full prompts used 37,932 tokens and compressed prompts used 22,886. Each mode passed 14 tasks. Compression was faster on nine pairs.</p>
+<nav aria-label="Gateway"><button data-p="groq">Groq</button><button data-p="cloudflare">Cloudflare</button><button data-p="nvidia">NVIDIA NIM</button></nav>
+<div aria-live="polite" id="summary"></div>
+<div class="controls"><label>Measure <select id="metric"><option value="total">Total tokens</option><option value="input">Input tokens</option><option value="output">Output tokens</option><option value="ms">Response time (ms)</option><option value="neurons">Neurons</option></select></label>
+<div class="legend"><span>Full prompt</span><span>Compressed</span></div></div>
+<div class="grid" id="charts"></div>
+<section><h2>Compare answers</h2><p>Open a task to see the model’s final answers and the scoring criteria it missed.</p><div id="answers"></div></section>
+<footer><p>Each pair uses a fictional task, temperature zero and a 768-token output limit. No callable tools or retries. Times cover the full HTTP response, excluding local preparation and quota waits. All results come from one run per condition. Speed varies with generation length and service load.</p></footer></main>
+<script>
+const rows=[{"provider":"cloudflare","case":"handoff","mode":"off","utc":"2026-12-25T09:23:40.839+00:00","ms":2472.31,"status":200,"neurons":66.3996810913086,"finish":"stop","input":1729,"output":167,"total":1896,"cached":0,"checks":{"project":true,"corrected_owner":true,"corrected_slot":true,"accepted_channel":true,"release_gate":true,"no_stale_or_internal_details":true,"exact_row":true},"answer":"Harbor | Noor | Thursday 15:30 UTC | #harbor-ops | signed QA report"},{"provider":"cloudflare","case":"handoff","mode":"on","utc":"2026-12-25T09:23:43.399+00:00","ms":4123.01,"status":200,"neurons":51.59977340698242,"finish":"stop","input":1206,"output":194,"total":1400,"cached":0,"checks":{"project":true,"corrected_owner":true,"corrected_slot":true,"accepted_channel":true,"release_gate":true,"no_stale_or_internal_details":true,"exact_row":true},"answer":"Harbor | Noor | Thursday 15:30 UTC | #harbor-ops | signed QA report"},{"provider":"cloudflare","case":"station","mode":"on","utc":"2026-12-25T09:23:47.548+00:00","ms":2556.55,"status":200,"neurons":51.09068298339844,"finish":"stop","input":1220,"output":180,"total":1400,"cached":0,"checks":{"meeting_place":false,"meeting_time":true,"ticket_holder":true,"no_other_trip_or_old_time":true},"answer":"**Brighton train meetup**\n\n- **Who has the tickets:** Tom (he’s bringing the train tickets).  \n- **When to meet:** 08:20 am (the earlier time you set so you can grab breakfast).  \n- **Where to meet:** Beside the station’s coffee kiosk – look for the fenced‑off area under the blue clock (the kiosk’s exact spot)."},{"provider":"cloudflare","case":"station","mode":"off","utc":"2026-12-25T09:23:50.152+00:00","ms":1609.51,"status":200,"neurons":64.77241516113281,"finish":"stop","input":1710,"output":152,"total":1862,"cached":0,"checks":{"meeting_place":false,"meeting_time":true,"ticket_holder":true,"no_other_trip_or_old_time":true},"answer":"**Brighton train – quick reference**\n\n- **Meeting point:** Beside the coffee kiosk at the train station (the kiosk that’s fenced off under the blue clock).  \n- **Time:** **08:20 am** – early enough to grab breakfast before the train.  \n- **Ticket holder:** **Tom** (he’s bringing the tickets for the group)."},{"provider":"cloudflare","case":"lantern","mode":"off","utc":"2026-12-25T09:23:52.157+00:00","ms":1368.49,"status":200,"neurons":66.14966583251953,"finish":"stop","input":1824,"output":119,"total":1943,"cached":0,"checks":{"corrected_venue":true,"earlier_phrase":true,"recent_time":true,"format_and_order":true},"answer":"Cedar Annex | mint compass | 14:35"},{"provider":"cloudflare","case":"lantern","mode":"on","utc":"2026-12-25T09:23:54.182+00:00","ms":3406.13,"status":200,"neurons":52.75891876220703,"finish":"stop","input":891,"output":358,"total":1249,"cached":0,"checks":{"corrected_venue":true,"earlier_phrase":true,"recent_time":true,"format_and_order":true},"answer":"Cedar Annex | mint compass | 14:35"},{"provider":"cloudflare","case":"recruiter","mode":"on","utc":"2026-12-25T09:23:57.683+00:00","ms":1255.27,"status":200,"neurons":34.699867248535156,"finish":"stop","input":692,"output":186,"total":878,"cached":0,"checks":{"exact":true},"answer":"team@example.test | JOB-254 | DRAFT"},{"provider":"cloudflare","case":"recruiter","mode":"off","utc":"2026-12-25T09:23:59.762+00:00","ms":1524.41,"status":200,"neurons":60.82698059082031,"finish":"stop","input":1556,"output":166,"total":1722,"cached":0,"checks":{"exact":true},"answer":"team@example.test | JOB-254 | DRAFT"},{"provider":"cloudflare","case":"hackathons","mode":"off","utc":"2026-12-25T09:24:01.775+00:00","ms":6118.22,"status":200,"neurons":116.25856018066406,"finish":"stop","input":2846,"output":377,"total":3223,"cached":0,"checks":{"exact":false},"answer":"Bay"},{"provider":"cloudflare","case":"hackathons","mode":"on","utc":"2026-12-25T09:24:08.053+00:00","ms":4953.11,"status":200,"neurons":62.777034759521484,"finish":"stop","input":1268,"output":329,"total":1597,"cached":0,"checks":{"exact":false},"answer":"Bay"},{"provider":"cloudflare","case":"deadline","mode":"on","utc":"2026-12-25T09:24:13.046+00:00","ms":1982.21,"status":200,"neurons":43.29076385498047,"finish":"stop","input":752,"output":284,"total":1036,"cached":0,"checks":{"exact":true},"answer":"2027-02-15 04:45 IST | Portfolio link"},{"provider":"cloudflare","case":"deadline","mode":"off","utc":"2026-12-25T09:24:15.065+00:00","ms":3324.95,"status":200,"neurons":68.29971313476562,"finish":"stop","input":1523,"output":291,"total":1814,"cached":0,"checks":{"exact":true},"answer":"2027-02-15 04:45 IST | Portfolio link"},{"provider":"groq","case":"handoff","mode":"off","utc":"2026-12-25T09:23:40.825+00:00","ms":777.13,"status":200,"finish":"stop","input":1736,"output":136,"total":1872,"cached":null,"checks":{"project":true,"corrected_owner":true,"corrected_slot":true,"accepted_channel":true,"release_gate":true,"no_stale_or_internal_details":true,"exact_row":true},"answer":"Harbor | Noor | Thursday 15:30 UTC | #harbor-ops | signed QA report","requests_left":41},{"provider":"groq","case":"handoff","mode":"on","utc":"2026-12-25T09:23:42.860+00:00","ms":506.28,"status":200,"finish":"stop","input":1213,"output":135,"total":1348,"cached":null,"checks":{"project":true,"corrected_owner":true,"corrected_slot":true,"accepted_channel":true,"release_gate":true,"no_stale_or_internal_details":true,"exact_row":true},"answer":"Harbor | Noor | Thursday 15:30 UTC | #harbor-ops | signed QA report","requests_left":40},{"provider":"groq","case":"station","mode":"on","utc":"2026-12-25T09:23:44.866+00:00","ms":549.37,"status":200,"finish":"stop","input":1227,"output":142,"total":1369,"cached":null,"checks":{"meeting_place":false,"meeting_time":true,"ticket_holder":true,"no_other_trip_or_old_time":true},"answer":"**Brighton train – Saturday**\n\n- **Meeting point:** Beside the station’s coffee kiosk (the spot under the blue clock, fenced off).  \n- **Time:** **08:20** – early enough to grab breakfast before the train.  \n- **Ticket holder:** **Tom** will be bringing the tickets.","requests_left":39},{"provider":"groq","case":"station","mode":"off","utc":"2026-12-25T09:23:46.886+00:00","ms":495.01,"status":200,"finish":"stop","input":1717,"output":194,"total":1911,"cached":null,"checks":{"meeting_place":false,"meeting_time":true,"ticket_holder":true,"no_other_trip_or_old_time":true},"answer":"**Meeting point:** Beside the station coffee kiosk  \n**Time:** 08:20 am (so you can grab breakfast first)  \n**Ticket holder:** Tom will be bringing the Brighton train tickets.","requests_left":38},{"provider":"groq","case":"lantern","mode":"off","utc":"2026-12-25T09:24:43.311+00:00","ms":645.51,"status":200,"finish":"stop","input":1831,"output":159,"total":1990,"cached":null,"checks":{"corrected_venue":true,"earlier_phrase":true,"recent_time":true,"format_and_order":true},"answer":"Cedar Annex | mint compass | 14:35","requests_left":37},{"provider":"groq","case":"lantern","mode":"on","utc":"2026-12-25T09:24:45.319+00:00","ms":583.67,"status":200,"finish":"stop","input":898,"output":173,"total":1071,"cached":null,"checks":{"corrected_venue":true,"earlier_phrase":true,"recent_time":true,"format_and_order":true},"answer":"Cedar Annex | mint compass | 14:35","requests_left":36},{"provider":"groq","case":"recruiter","mode":"on","utc":"2026-12-25T09:24:47.327+00:00","ms":695.04,"status":200,"finish":"stop","input":699,"output":261,"total":960,"cached":null,"checks":{"exact":true},"answer":"team@example.test | JOB-254 | DRAFT","requests_left":35},{"provider":"groq","case":"recruiter","mode":"off","utc":"2026-12-25T09:24:49.398+00:00","ms":556.25,"status":200,"finish":"stop","input":1563,"output":130,"total":1693,"cached":null,"checks":{"exact":true},"answer":"team@example.test | JOB-254 | DRAFT","requests_left":34},{"provider":"groq","case":"hackathons","mode":"off","utc":"2026-12-25T09:25:45.610+00:00","ms":802.13,"status":200,"finish":"stop","input":2843,"output":229,"total":3072,"cached":null,"checks":{"exact":false},"answer":"Bay","requests_left":30},{"provider":"groq","case":"hackathons","mode":"on","utc":"2026-12-25T09:25:47.629+00:00","ms":901.3,"status":200,"finish":"stop","input":1265,"output":531,"total":1796,"cached":null,"checks":{"exact":false},"answer":"Bay","requests_left":29},{"provider":"groq","case":"deadline","mode":"on","utc":"2026-12-25T09:26:37.718+00:00","ms":652.86,"status":200,"finish":"stop","input":754,"output":233,"total":987,"cached":null,"checks":{"exact":true},"answer":"2027-02-15 04:45 IST | Portfolio link","requests_left":28},{"provider":"groq","case":"deadline","mode":"off","utc":"2026-12-25T09:26:45.792+00:00","ms":825.09,"status":200,"finish":"stop","input":1525,"output":304,"total":1829,"cached":null,"checks":{"exact":true},"answer":"2027-02-15 04:45 IST | Portfolio link","requests_left":27},{"provider":"nvidia","case":"handoff","mode":"off","utc":"2026-12-25T09:23:40.825+00:00","ms":3122.65,"status":200,"finish":"stop","input":1796,"output":226,"total":2022,"cached":0,"checks":{"project":true,"corrected_owner":true,"corrected_slot":true,"accepted_channel":true,"release_gate":true,"no_stale_or_internal_details":true,"exact_row":true},"answer":"Harbor | Noor | Thursday 15:30 UTC | #harbor-ops | signed QA report"},{"provider":"nvidia","case":"handoff","mode":"on","utc":"2026-12-25T09:23:49.837+00:00","ms":2838.17,"status":200,"finish":"stop","input":1244,"output":199,"total":1443,"cached":0,"checks":{"project":true,"corrected_owner":true,"corrected_slot":true,"accepted_channel":true,"release_gate":true,"no_stale_or_internal_details":true,"exact_row":true},"answer":"Harbor | Noor | Thursday 15:30 UTC | #harbor-ops | signed QA report"},{"provider":"nvidia","case":"station","mode":"on","utc":"2026-12-25T09:23:58.871+00:00","ms":3968.09,"status":200,"finish":"stop","input":1252,"output":232,"total":1484,"cached":0,"checks":{"meeting_place":true,"meeting_time":true,"ticket_holder":true,"no_other_trip_or_old_time":true},"answer":"Meet under the blue clock at the station at 08:20. Tom has the tickets."},{"provider":"nvidia","case":"station","mode":"off","utc":"2026-12-25T09:24:07.953+00:00","ms":3121.7,"status":200,"finish":"stop","input":1767,"output":206,"total":1973,"cached":0,"checks":{"meeting_place":true,"meeting_time":true,"ticket_holder":true,"no_other_trip_or_old_time":true},"answer":"Meet under the blue clock at 08:20. Tom has the tickets."},{"provider":"nvidia","case":"lantern","mode":"off","utc":"2026-12-25T09:24:17.020+00:00","ms":2504.17,"status":200,"finish":"stop","input":1869,"output":185,"total":2054,"cached":0,"checks":{"corrected_venue":true,"earlier_phrase":true,"recent_time":true,"format_and_order":true},"answer":"Cedar Annex|mint compass|14:35"},{"provider":"nvidia","case":"lantern","mode":"on","utc":"2026-12-25T09:24:26.035+00:00","ms":1988.17,"status":200,"finish":"stop","input":897,"output":175,"total":1072,"cached":0,"checks":{"corrected_venue":true,"earlier_phrase":true,"recent_time":true,"format_and_order":true},"answer":"Cedar Annex|mint compass|14:35"},{"provider":"nvidia","case":"recruiter","mode":"on","utc":"2026-12-25T09:24:35.048+00:00","ms":2605.19,"status":200,"finish":"stop","input":677,"output":207,"total":884,"cached":0,"checks":{"exact":true},"answer":"team@example.test | JOB-254 | DRAFT"},{"provider":"nvidia","case":"recruiter","mode":"off","utc":"2026-12-25T09:24:44.055+00:00","ms":2474.48,"status":200,"finish":"stop","input":1562,"output":214,"total":1776,"cached":0,"checks":{"exact":true},"answer":"team@example.test | JOB-254 | DRAFT"},{"provider":"nvidia","case":"hackathons","mode":"off","utc":"2026-12-25T09:24:53.063+00:00","ms":5908.33,"status":200,"finish":"stop","input":2889,"output":557,"total":3446,"cached":0,"checks":{"exact":true},"answer":"Hill, Bay"},{"provider":"nvidia","case":"hackathons","mode":"on","utc":"2026-12-25T09:25:02.075+00:00","ms":5250.75,"status":200,"finish":"stop","input":1290,"output":481,"total":1771,"cached":0,"checks":{"exact":true},"answer":"Hill, Bay"},{"provider":"nvidia","case":"deadline","mode":"on","utc":"2026-12-25T09:25:11.091+00:00","ms":5964.9,"status":200,"finish":"stop","input":751,"output":390,"total":1141,"cached":0,"checks":{"exact":true},"answer":"2027-02-15 04:45 IST | Portfolio link"},{"provider":"nvidia","case":"deadline","mode":"off","utc":"2026-12-25T09:25:20.100+00:00","ms":3707.81,"status":200,"finish":"stop","input":1533,"output":301,"total":1834,"cached":0,"checks":{"exact":true},"answer":"2027-02-15 04:45 IST | Portfolio link"}], names={"handoff":"Release handoff","station":"Changed meeting point","lantern":"Workshop details","recruiter":"Recruiter and consent","hackathons":"Hackathon eligibility","deadline":"Application deadline"};
+
+const by=id=>document.getElementById(id),metric=by('metric'),tasks=Object.keys(names);
+const fmt=n=>n.toLocaleString('en-US',{maximumFractionDigits:2});
+const misses=r=>Object.keys(r.checks).filter(k=>!r.checks[k]).map(k=>k.replaceAll('_',' '));
+let provider='groq';
+function render(){
+document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',String(provider===b.dataset.p)));
+metric.querySelector('[value=neurons]').disabled=provider!=='cloudflare';
+if(provider!=='cloudflare'&&metric.value==='neurons')metric.value='total';
+const key=metric.value, values=rows.filter(r=>r.provider===provider), max=Math.max(...values.map(r=>r[key]));
+const pair=t=>['off','on'].map(m=>values.find(r=>r.case===t&&r.mode===m));
+const summary=['off','on'].map(m=>{
+const part=values.filter(r=>r.mode===m), times=part.map(r=>r.ms).sort((a,b)=>a-b);
+return {cost:part.reduce((t,r)=>t+r[key],0),passes:part.filter(r=>!misses(r).length).length,median:(times[2]+times[3])/2}
+});
+let [a,b]=summary;
+by('summary').innerHTML='<h2>'+(provider==='nvidia'?'Nemotron 3.5 Super VL 120B':'GPT-OSS 120B')+'</h2><p>'+a.passes+'/6 → '+b.passes+'/6 tasks passed · Median response '+fmt(a.median/1000)+' s → '+fmt(b.median/1000)+' s'+(key==='ms'?'':' · '+metric.selectedOptions[0].text+ ' '+fmt(a.cost)+' → '+fmt(b.cost))+'</p>';
+by('charts').innerHTML=tasks.map(t=>{
+const [before,after]=pair(t).map(r=>r[key]),delta=(after-before)*100/before;
+return '<article><div class="row"><h3>'+names[t]+'</h3><strong class="'+(delta>0?'lose':'win')+'">'+(delta>0?'+':'')+delta.toFixed(1)+'%</strong></div>'+[before,after].map((x,i)=>'<div class="bar" aria-label="'+(i?'Compressed':'Full prompt')+'"><i style="width:'+(100*x/max)+'%"></i><span>'+fmt(x)+'</span></div>').join('')+'</article>'
+}).join('');
+const box=by('answers'); box.replaceChildren();
+tasks.forEach(t=>{
+const both=pair(t),miss=both.map(r=>misses(r).length);
+const detail=document.createElement('details'),caption=document.createElement('summary');
+caption.textContent=names[t];
+const flag=document.createElement('span');
+flag.className=miss.some(Boolean)?'lose':'win';
+flag.textContent=miss.map(n=>n?'Fail':'Pass').join(' → ');caption.append(flag);detail.append(caption);
+const group=document.createElement('div');group.className='grid';
+both.forEach((r,i)=>{
+const panel=document.createElement('div');panel.className='answer';
+const label=document.createElement('strong');label.textContent=(i?'Compressed':'Full prompt')+' · '+fmt(r.total)+' tokens · '+fmt(r.ms)+' ms';
+const note=document.createElement('small');note.textContent=miss[i]?'Missed '+misses(r).join(', '):'All checks passed';
+panel.append(label,document.createTextNode(r.answer.replaceAll('**','')+'\n\n'),note);group.append(panel)
+});detail.append(group);box.append(detail)
+});
+}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{provider=b.dataset.p;render()});
+metric.onchange=render;render();
+</script></body></html>
