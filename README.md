@@ -73,6 +73,17 @@ Open [Friday](http://localhost:5173/) and select **Get started** to enter the ap
 
 If you changed the backend port, set `FRIDAY_VITE_PROXY_TARGET` to its full URL before running `npm run dev`. Run `npm run build` to bundle the homepage and app into `src/friday/server/static/`.
 
+### Optional Google Antigravity research
+
+Install the [official Antigravity CLI](https://antigravity.google/docs/cli/headless/) on the computer running Friday. Run `agy` once, sign in with your personal Google AI Pro account and confirm `agy usage` works. Restart Friday if the CLI was just added to PATH. The desktop app can stay closed. No Gemini API key is needed.
+
+In Chat, select **Antigravity** or type `/agy Find upcoming student hackathons in India`. The long form `/antigravity` works too. Each request uses one headless session. Friday displays the final answer in Chat. Use **Stop** to cancel. Ask a fresh, self-contained question each time.
+
+- Use short public questions only. Friday applies the public question filter (up to 400 ASCII characters, no links or private workflows). The filter cannot detect every sensitive detail.
+- Friday sends the question with fixed research instructions. It omits chat history, projects, attachments, private lookups and Friday API keys. Both sides of the exchange stay out of subsequent model requests. The chat is still saved locally and Google's own CLI settings and history apply.
+- Friday uses a temporary folder, asks for public search and denies command, file, MCP and direct URL permissions. It runs one request at a time on the local server. Groq stays primary and automatic routing never selects Antigravity.
+- In **Model quotas**, select **Check Antigravity** for plan usage and local reset times. This runs `agy usage --json` on demand. Friday disables [AI credit overages](https://antigravity.google/docs/cli/credits/) for research sessions. It never retries or switches providers on failure.
+
 <details>
 <summary>Optional voice capture, reminders and Telegram setup</summary>
 
