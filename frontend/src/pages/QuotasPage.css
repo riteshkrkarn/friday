@@ -7,6 +7,7 @@
 .quota-page [data-provider=groq], .quota-page[data-provider=groq] { --gateway: var(--line-local); }
 .quota-page [data-provider=cloudflare], .quota-page[data-provider=cloudflare] { --gateway: var(--line-cloud); }
 .quota-page [data-provider=nvidia], .quota-page[data-provider=nvidia] { --gateway: var(--line-data); }
+.quota-page [data-provider=vaaya], .quota-page[data-provider=vaaya] { --gateway: var(--line-tools); }
 .quota-page button { cursor: pointer; }
 .quota-page button:focus-visible, .quota-search:focus-within {
   outline: 2px solid var(--action);
@@ -30,7 +31,8 @@
 .quota-status[data-stale=true]::before { background: var(--fail); }
 .quota-gateways {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   background: var(--color-surface);
@@ -189,7 +191,9 @@
   .quota-row { padding-inline: 4px; gap: 14px; }
 }
 @container (max-width: 670px) {
-  .quota-gateways { margin-bottom: 25px; }
+  .quota-gateways { margin-bottom: 25px; grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .quota-gateway:nth-child(odd) { border-left: 0; }
+  .quota-gateway:nth-child(n+3) { border-top: 1px solid var(--color-border); }
   .quota-gateway { padding: 13px 9px 17px; font-size: 12px; gap: 8px; }
   .quota-gateway strong { font-size: 20px; overflow-wrap: anywhere; }
   .quota-name { font-size: 14px; gap: 5px; }

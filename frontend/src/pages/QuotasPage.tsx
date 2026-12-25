@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { ChevronDown, Cloud, Cpu, Gauge, RefreshCw, Search, Zap } from 'lucide-react';
+import { ChevronDown, Cloud, Cpu, Gauge, Layers, RefreshCw, Search, Zap } from 'lucide-react';
 import { PageHeader } from '../components/transit';
 import { modelDisplayName } from '../lib/model-catalogue';
 import { useQuotas, type Compression, type Metric, type Model, type Provider,
@@ -10,11 +10,12 @@ const providers = {
   groq: { title: 'Groq', icon: Zap },
   cloudflare: { title: 'Cloudflare', icon: Cloud },
   nvidia: { title: 'NVIDIA NIM', icon: Cpu },
+  vaaya: { title: 'Vaaya', icon: Layers },
 };
 const fmt = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
 const number = (n: number) => n > 0 && n < 0.001 ? '<0.001' : fmt.format(n);
 const localTime = (at: number) => new Date(at * 1000).toLocaleTimeString();
-const label = (id: string) => modelDisplayName(id).replace(' (Cloudflare)', '');
+const label = (id: string) => modelDisplayName(id).replace(' (Cloudflare)', '').replace(' (Vaaya)', '');
 
 function waitTime(seconds: number) {
   const n = Math.ceil(seconds);
@@ -92,8 +93,8 @@ function Name({ model }: { model: Model }) {
 
 const units = { rpd: 'Requests · 24h', tpd: 'Tokens · 24h', rpm: 'Requests · 1m', tpm: 'Tokens · 1m' };
 
-function RollingRow({ model, minute, now, shared = false }: {
-  model: RollingModel; minute: boolean; now: number; shared?: boolean;
+function RollingRow({ model, minute, now, shared = false, fixedDay }: {
+  model: RollingModel; minute: boolean; now: number; shared?: boolean; fixedDay?: boolean;
 }) {
   const m = model.metrics;
   const requests = minute ? m.rpm : m.rpd;
@@ -111,7 +112,8 @@ function RollingRow({ model, minute, now, shared = false }: {
       <span className="quota-reset" data-paused={!!until}>
         {until ? <>Cooling down <Clock at={until} now={now} /></> :
           reset ? <>Provider reset <Clock at={reset} now={now} /></> :
-          !hasLimit ? 'No model limit reported' :
+          fixedDay && !minute && release ? <>Daily reset <Clock at={release} now={now} /></> :
+          !hasLimit ? (fixedDay ? 'Shared pool' : 'No model limit reported') :
           release ? <>Local release <Clock at={release} now={now} /></> : 'No pending reset'}
       </span>
       <ChevronDown className="quota-chevron" size={16} aria-hidden />
@@ -120,7 +122,7 @@ function RollingRow({ model, minute, now, shared = false }: {
       {!shared && <code>{model.id}</code>}
       {(Object.keys(units) as (keyof typeof units)[]).map(key =>
         <div key={key}>
-          <b>{units[key]}</b>
+          <b>{fixedDay ? units[key].replace('24h', 'Today IST') : units[key]}</b>
           <span>{number(m[key].used)} in Friday{m[key].limit == null ? ' · No local limit' : ' · Limit ' + number(m[key].limit)}</span>
           <Timing metric={m[key]} now={now} />
         </div>
@@ -129,8 +131,8 @@ function RollingRow({ model, minute, now, shared = false }: {
   </div>;
 }
 
-function RollingList({ data, minute, now, query }: {
-  data: Rolling; minute: boolean; now: number; query: string;
+function RollingList({ data, minute, now, query, fixedDay }: {
+  data: Rolling; minute: boolean; now: number; query: string; fixedDay?: boolean;
 }) {
   const shared = data.shared;
   const pool = shared && Object.keys(units).some(k => shared[k as keyof typeof units].limit != null);
@@ -142,8 +144,8 @@ function RollingList({ data, minute, now, query }: {
       return forecast && <p key={unit} className="quota-note">Gateway estimate · {number(forecast.remaining)} {unit} left · resets <Clock at={forecast.reset_at} now={now} /></p>;
     })}
     <div className="quota-row quota-columns"><span>Model</span><span>Requests</span><span>Tokens</span><span>Reset / release</span></div>
-    {pool && <RollingRow shared model={{ id: '', role: '', metrics: shared, cooldown_until: data.cooldown_until ?? null }} minute={minute} now={now} />}
-    {models.map(model => <RollingRow key={model.id} model={model} minute={minute} now={now} />)}
+    {pool && <RollingRow fixedDay={fixedDay} shared model={{ id: '', role: '', metrics: shared, cooldown_until: data.cooldown_until ?? null }} minute={minute} now={now} />}
+    {models.map(model => <RollingRow fixedDay={fixedDay} key={model.id} model={model} minute={minute} now={now} />)}
     {!models.length && <NoResults query={query} />}
   </>;
 }
@@ -221,6 +223,7 @@ export function QuotasPage() {
   const data = snapshot?.enabled ? snapshot : null;
   const group = data?.[provider];
   const worker = provider === 'cloudflare';
+  const vaaya = provider === 'vaaya';
   return <div className="flex-1 overflow-y-auto">
     <div className="tn-page">
       <div className="tn-page-inner quota-page" data-provider={provider}>
@@ -238,11 +241,13 @@ export function QuotasPage() {
         {snapshot && !snapshot.enabled && <p className="quota-notice">Quota tracking is off. Configure provider limits in your Friday profile.</p>}
         {data && group && <>
           <div className="quota-gateways" role="group" aria-label="Select a gateway">
-            {(Object.keys(providers) as Provider[]).map(id =>
+            {(Object.keys(providers) as Provider[]).filter(id => data[id]).map(id =>
               <Gateway id={id} key={id} selected={provider === id} select={() => { setProvider(id); setQuery(''); }}>
                 {id === 'cloudflare'
                   ? (data.cloudflare.shared ? <span><strong>{number(data.cloudflare.shared.remaining)}</strong> Neurons left</span> : <span>Tracking off</span>)
-                  : <Summary data={data[id]} />}
+                  : id === 'vaaya' && data.vaaya?.shared
+                    ? <span><strong>{number(data.vaaya.shared.tpd.remaining!)}</strong> tokens left</span>
+                    : <Summary data={data[id]!} />}
               </Gateway>
             )}
           </div>
@@ -255,7 +260,7 @@ export function QuotasPage() {
                     value={query} onChange={e => setQuery(e.target.value)} />
                 </label>
                 {!worker && <div className="quota-windows" role="group" aria-label="Usage window">
-                  <button type="button" aria-pressed={!minute} onClick={() => setMinute(false)}>24 hours</button>
+                  <button type="button" aria-pressed={!minute} onClick={() => setMinute(false)}>{vaaya ? 'Today (IST)' : '24 hours'}</button>
                   <button type="button" aria-pressed={minute} onClick={() => setMinute(true)}>1 minute</button>
                 </div>}
               </div>}
@@ -264,11 +269,13 @@ export function QuotasPage() {
               <>
                 <p className="quota-note">{worker
                   ? 'All models share one UTC-day budget. Reservations count until Cloudflare reports a final cost.'
+                  : vaaya
+                    ? 'All four free models share one token budget. It resets at midnight IST. The request limit rolls over one minute.'
                   : provider === 'groq'
                     ? 'Each balance uses the lower of Friday’s rolling allowance and Groq’s latest estimate. Select a row for local usage and reset times.'
                     : 'NVIDIA limits can vary. Friday shows recorded usage and any reported limits or cooldowns. Select a row for details.'}</p>
                 {worker ? <WorkerList data={data.cloudflare} query={query} now={now} /> :
-                  <RollingList key={provider} data={data[provider]} query={query} minute={minute} now={now} />}
+                  <RollingList fixedDay={vaaya} key={provider} data={data[provider]!} query={query} minute={minute} now={now} />}
               </>}
           </section>
           <ContextUsage key={provider} rows={data.compression} provider={provider} />

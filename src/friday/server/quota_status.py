@@ -12,6 +12,8 @@ from friday.core.ai_metering import _label
 from friday.engine.cloudflare import _DAY, _MICRO, NeuronBudget
 from friday.engine.cloudflare_models import CHAT_MODELS
 from friday.engine.multi import fallback_router
+from friday.engine.quotas import vaaya_day_start
+from friday.engine.vaaya import CHAT_MODELS as VAAYA_MODELS
 
 
 def _models(ai, provider, router):
@@ -20,6 +22,8 @@ def _models(ai, provider, router):
     roles = {name: "Fallback" for name in names}
     if provider == "cloudflare":
         names.extend(CHAT_MODELS)
+    elif provider == "vaaya":
+        names.extend(VAAYA_MODELS)
     elif router:
         if provider == "groq":
             names.extend(
@@ -43,14 +47,16 @@ def _models(ai, provider, router):
     return {m: roles.get(m, "Manual") for m in ordered if _label(m, "")}
 
 
-def _windows(rows, rule):
-    """Rolling limits replenish incrementally, with no midnight reset."""
+def _windows(rows, rule, day_start=None):
+    """Minute windows always roll. Vaaya daily counters use the IST date."""
     metrics = {}
     for key, seconds in (("rpm", 60), ("tpm", 60), ("rpd", _DAY), ("tpd", _DAY)):
+        fixed = seconds == _DAY and day_start is not None
         entries = [
             (age, at, 1 if key.startswith("r") else tokens)
             for age, at, tokens in rows
-            if age < seconds and (key.startswith("r") or tokens)
+            if (at >= day_start if fixed else age < seconds)
+            and (key.startswith("r") or tokens)
         ]
         used = sum(n for _, _, n in entries)
         limit = rule.get(key) or None
@@ -61,6 +67,8 @@ def _windows(rows, rule):
             "next_at": entries[0][1] + seconds if entries else None,
             "reset_at": entries[-1][1] + seconds if entries else None,
         }
+        if fixed and (limit or entries):
+            metrics[key]["reset_at"] = metrics[key]["next_at"] = day_start + _DAY
     return metrics
 
 
@@ -89,8 +97,10 @@ def _rolling(db, tables, now, quotas, provider, names):
             )
         )
 
+    day_start = vaaya_day_start(now) if provider == "vaaya" else None
+
     def counters(name, rule):
-        data = _windows(rows[name], rule)
+        data = _windows(rows[name], rule, day_start)
         if "balances" in tables and bool(name) == per_model:
             for unit, remaining, until in quotas.forecasts(db, account, name, now):
                 # Only Groq documents these window lengths. Leave NIM
@@ -195,7 +205,15 @@ def quota_snapshot(quotas, ai, engine):
         }
         now = quotas.clock()
         data = {"enabled": True, "as_of": now}
-        for provider in ("groq", "cloudflare", "nvidia"):
+        for provider in ("groq", "cloudflare", "nvidia", "vaaya"):
+            if provider == "vaaya":
+                rule = quotas.limits.get(provider, {})
+                if not (
+                    rule.get("tpd") and rule.get("rpm")
+                    and os.getenv("VAAYA_API_KEY", "").strip()
+                ):
+                    data[provider] = {"enabled": False, "models": []}
+                    continue
             names = _models(ai, provider, router)
             if provider == "cloudflare":
                 data[provider] = _workers(db, tables, now, quotas, names)

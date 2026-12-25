@@ -55,12 +55,13 @@ const CLOUD_ENGINES = new Set([
   'google',
   'groq',
   'cloudflare',
+  'vaaya',
   'openrouter',
   'atlascloud',
 ]);
 
-const CLOUD_OWNERS = new Set(['litellm', 'nim', 'cloudflare']);
-const CLOUD_ID_PREFIXES = ['groq/', 'cloudflare/', '@cf/', 'atlascloud/', 'openrouter/'];
+const CLOUD_OWNERS = new Set(['litellm', 'nim', 'cloudflare', 'vaaya']);
+const CLOUD_ID_PREFIXES = ['groq/', 'cloudflare/', 'vaaya/', '@cf/', 'atlascloud/', 'openrouter/'];
 const CLOUD_MODEL_IDS = new Set(
   CLOUD_PROVIDERS.flatMap((provider) => provider.models.map((model) => model.id)),
 );

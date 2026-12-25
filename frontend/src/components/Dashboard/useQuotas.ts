@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch } from '../../lib/api';
 
-export type Provider = 'groq' | 'cloudflare' | 'nvidia';
+export type Provider = 'groq' | 'cloudflare' | 'nvidia' | 'vaaya';
 export interface Metric {
   used: number;
   limit: number | null;
@@ -48,6 +48,7 @@ export type Snapshot = { enabled: false } | {
   compression?: Compression[] | null;
   groq: Rolling;
   nvidia: Rolling;
+  vaaya?: Rolling;
   cloudflare: Workers;
 };
 

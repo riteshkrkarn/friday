@@ -119,6 +119,17 @@ for (const [id, name] of Object.entries(workersAI)) {
   modelNames.set(`cloudflare/${id}`, `${name} (Cloudflare)`);
 }
 
+// Vaaya's free tier shares a backend ledger. Never strip the :free suffix.
+const vaaya = {
+  'openai/gpt-oss-120b:free': 'GPT-OSS 120B',
+  'openai/gpt-oss-20b:free': 'GPT-OSS 20B',
+  'deepseek/deepseek-v4.1-flash:free': 'DeepSeek V4.1 Flash',
+  'google/gemma-4-26b-a4b-it:free': 'Gemma 4 26B A4B',
+};
+for (const [id, name] of Object.entries(vaaya)) {
+  modelNames.set('vaaya/' + id, name + ' (Vaaya)');
+}
+
 /** Display only. Keep provider-qualified IDs for selection and routing. */
 export function modelDisplayName(id: string): string {
   if (!id) return 'Choose a model';

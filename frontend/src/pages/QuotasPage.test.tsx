@@ -25,6 +25,12 @@ function snapshot() {
         { id: 'cloudflare/openai/gpt-oss-20b', role: 'Background', used: 35, held: 15, requests: 3 },
       ],
     },
+    vaaya: { enabled: true,
+      shared: { tpd: { ...metric, limit: 200000, remaining: 199980 }, rpd: unknown,
+        tpm: unknown, rpm: { ...metric, used: 1, limit: 30, remaining: 29 } },
+      models: [{ id: 'vaaya/openai/gpt-oss-120b:free', role: 'Manual',
+        metrics: { tpd: unknown, rpd: unknown, tpm: unknown, rpm: unknown } }],
+    },
     nvidia: { enabled: true, cooldown_until: at + 32, models: [{
       id: 'nvidia/idle', role: 'Manual', metrics: { rpd: unknown, tpd: unknown, tpm: unknown, rpm: unknown },
     }] },
@@ -81,6 +87,20 @@ it('distinguishes local releases, provider forecasts, holds and unknown limits',
   await act(async () => vi.advanceTimersByTimeAsync(1000));
   expect(view.textContent).toContain('Gateway cooldown ends 31s');
   expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it('shows one shared Vaaya balance and the IST reset separately from minute limits', async () => {
+  fetch.mockResolvedValueOnce(Response.json(snapshot()));
+  await act(async () => root.render(<QuotasPage />));
+  await click('Vaaya');
+  expect(view.textContent).toContain('Today (IST)');
+  expect(view.textContent).toContain('midnight IST');
+  expect(view.textContent).toContain('GPT-OSS 120B');
+  expect(view.textContent).toContain('Daily reset');
+  expect(view.querySelectorAll('.quota-meter')).toHaveLength(1);
+  await click('1 minute');
+  expect(view.textContent).toContain('29 left');
+  expect(view.textContent).not.toContain('Daily reset');
 });
 
 it('refreshes, flags stale data and recovers on manual refresh', async () => {

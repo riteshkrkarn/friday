@@ -23,6 +23,12 @@ describe('line classification', () => {
     expect(lineForModel('groq/openai/gpt-oss-20b')).toBe('cloud');
   });
 
+  it('identifies Vaaya from the engine, owner or model route', () => {
+    expect(lineForEngine('vaaya')).toBe('cloud');
+    expect(lineForModel('openai/gpt-oss-120b:free', 'vaaya')).toBe('cloud');
+    expect(lineForModel('vaaya/openai/gpt-oss-120b:free')).toBe('cloud');
+  });
+
   it('identifies Cloudflare from the engine, owner or model route', () => {
     expect(lineForEngine('cloudflare')).toBe('cloud');
     expect(lineForModel('openai/gpt-oss-120b', 'cloudflare')).toBe('cloud');
