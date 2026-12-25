@@ -34,9 +34,18 @@ export interface Workers {
   models: (Model & { requests: number; held: number; used: number })[];
   shared?: { limit: number; remaining: number; used: number; reset_at: number; unattributed: number };
 }
+export interface Compression {
+  provider: string;
+  model: string;
+  steps: number;
+  original: number;
+  optimized: number;
+  recoveries: number;
+}
 export type Snapshot = { enabled: false } | {
   enabled: true;
   as_of: number;
+  compression?: Compression[] | null;
   groq: Rolling;
   nvidia: Rolling;
   cloudflare: Workers;

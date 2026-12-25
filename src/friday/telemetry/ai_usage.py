@@ -59,6 +59,7 @@ class UsageMonitor:
         started=None,
         outcome=None,
         timing=None,
+        compression=None,
     ):
         if self.exporter:
             self.exporter.put(event)
@@ -96,6 +97,13 @@ class UsageMonitor:
                 # event sent to the optional exporter.
                 if timing:
                     data["timing"] = timing
+                if compression and event.get("success") and kind != "report":
+                    before, after, recoveries = compression
+                    data["compression"] = dict(
+                        before=before,
+                        after=after,
+                        recoveries=recoveries,
+                    )
                 extra = event["extra"]
                 data["extra"] = {
                     k: extra[k]
@@ -232,6 +240,37 @@ class UsageMonitor:
             except (OSError, sqlite3.Error, ValueError):
                 status["local_error"] = True
         return status
+
+    def compression(self):
+        """Successful native Chat steps, including tools. Local estimates only."""
+        if not self.path:
+            return None
+        with self.lock:
+            try:
+                if self.closed:
+                    return None
+                if self.db is None and not self.path.exists():
+                    return []
+                return [
+                    dict(row)
+                    for row in self._database().execute(
+                        """
+                    SELECT json_extract(body, '$.provider') AS provider,
+                           json_extract(body, '$.model') AS model,
+                           count(*) AS steps,
+                           sum(json_extract(body, '$.compression.before')) AS original,
+                           sum(json_extract(body, '$.compression.after')) AS optimized,
+                           sum(json_extract(body, '$.compression.recoveries'))
+                               AS recoveries
+                      FROM ai_attempts
+                     WHERE at >= ? AND json_type(body, '$.compression') = 'object'
+                     GROUP BY provider, model ORDER BY steps DESC, model
+                    """,
+                        (time.time() - 86400,),
+                    )
+                ]
+            except (OSError, sqlite3.Error):
+                return None
 
     def clear_local(self):
         if not self.path:

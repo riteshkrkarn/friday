@@ -106,3 +106,17 @@ it('never overlaps polls and cancels pending work on navigation', async () => {
   await act(async () => root.render(null));
   expect(signal?.aborted).toBe(true);
 });
+
+it('shows successful Chat estimates separately for each gateway', async () => {
+  fetch.mockResolvedValueOnce(Response.json({ ...snapshot(), compression: [
+    { provider: 'groq', model: 'test-one', original: 400, optimized: 300, steps: 2, recoveries: 1 },
+    { provider: 'groq', model: 'test-two', original: 600, optimized: 400, steps: 3, recoveries: 1 },
+  ] }));
+  await act(async () => root.render(<QuotasPage />));
+  const panel = () => view.querySelector('.quota-compression')!;
+  expect(panel().textContent).toContain('300 estimated input tokens saved (30%)');
+  expect(panel().textContent).toContain('5 successful model steps');
+  expect(panel().textContent).toContain('2 excerpt lookups');
+  await click('Cloudflare');
+  expect(panel().textContent).toContain('No measured Chat steps');
+});

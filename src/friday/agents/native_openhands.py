@@ -212,7 +212,7 @@ class _SourceExcerptTool(BaseTool):
         if query:
             match = re.search(re.escape(query), text[offset:], re.I)
             if not match:
-                return ToolResult(self.tool_id, "No matching source text.")
+                return ToolResult(self.tool_id, "No matching source text.", metadata={"match_found": False})
             offset += max(0, match.start() - 500)
         body = text[offset:offset + 1600]
         return ToolResult(
@@ -532,7 +532,8 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 break
         return messages
 
-    def _generate_planned(self, messages, request, options):
+    @meter.measuring_prompts()
+    def _generate_planned(self, messages, request, options, original, recoveries):
         from friday.engine._base import EngineContextLengthError
         from friday.engine.multi import fallback_router
         from friday.engine.quotas import Limited
@@ -548,6 +549,8 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 if budget.window and total + output > budget.window:
                     raise EngineContextLengthError("Protected context exceeds window")
                 raise Limited(None)
+            if getattr(meter.current(), "path", None):
+                meter.prompt_sizes(count(model, original, tools), total, recoveries)
             return view
 
         if fallback_router(self._engine) is not None:
@@ -1023,6 +1026,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 messages.insert(-1, Message(role=Role.USER, content=ex["input"]))
                 messages.insert(-1, Message(role=Role.ASSISTANT, content=ex["output"]))
 
+        original_prefix = list(messages[:-1])
         reduced_history = False
         if (
             self._history_positions and not override and not self._executor._is_retry
@@ -1036,6 +1040,8 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 messages = history_view
             messages = focused_answers(messages, self._history_positions, input)
 
+        prompt_start = len(messages) - 1
+        measured_results = 0
         # Inspect a temporary view for automatic lookup. Keep the originals
         # to re-fit after each tool call, including the final answer.
         preview = self._prompt_view(messages, input, self._model, ())
@@ -1343,7 +1349,16 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 gen_kwargs["tools"] = functions
 
             try:
-                result = self._generate_planned(messages, input, gen_kwargs)
+                recoveries = sum(
+                    r.success and r.tool_name in ("conversation_history", "source_excerpt")
+                    and r.metadata.get("match_found", True)
+                    for r in all_tool_results[measured_results:]
+                )
+                measured_results = len(all_tool_results)
+                result = self._generate_planned(
+                    messages, input, gen_kwargs,
+                    original_prefix + messages[prompt_start:], recoveries,
+                )
             except Exception:
                 # Propagate so the eval runner records a real error rather
                 # than a fake "input too long" string that silently scores 0.

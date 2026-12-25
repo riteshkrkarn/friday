@@ -221,3 +221,35 @@
   .quota-gateway > span:last-child { text-align: right; }
   .quota-name { flex-shrink: 0; }
 }
+
+.quota-compression {
+  margin-top: 26px;
+  padding: 18px 0;
+  border-block: 1px solid var(--color-border);
+}
+.quota-context-head, .quota-context-model, .quota-compression summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.quota-context-head h3 { margin: 0; font-size: 16px; font-weight: 600; }
+.quota-context-head > span, .quota-context-model { color: var(--color-text-secondary); font-size: 13px; }
+.quota-compression summary { cursor: pointer; margin-top: 12px; list-style: none; }
+.quota-compression summary:focus-visible { outline: 2px solid var(--action); outline-offset: 4px; }
+.quota-compression summary > span:last-child { display: flex; align-items: center; gap: 8px; }
+.quota-compression details[open] summary svg { transform: rotate(180deg); }
+.quota-context-track {
+  flex: 1 1 8rem;
+  overflow: hidden;
+  height: 7px;
+  border-radius: 4px;
+  background: repeating-linear-gradient(115deg, var(--color-border) 0 2px, transparent 2px 4px);
+}
+.quota-context-track i { display: block; height: 100%; background: var(--gateway); }
+.quota-context-model { margin-top: 12px; overflow-wrap: anywhere; }
+.quota-compression .quota-note { margin: 12px 0 0; }
+@container (max-width: 670px) {
+  .quota-context-track { order: 3; flex-basis: 100%; }
+}

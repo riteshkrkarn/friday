@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { ChevronDown, Cloud, Cpu, Gauge, RefreshCw, Search, Zap } from 'lucide-react';
 import { PageHeader } from '../components/transit';
 import { modelDisplayName } from '../lib/model-catalogue';
-import { useQuotas, type Metric, type Model, type Provider,
+import { useQuotas, type Compression, type Metric, type Model, type Provider,
   type Rolling, type RollingModel, type Workers } from '../components/Dashboard/useQuotas';
 import './QuotasPage.css';
 
@@ -181,6 +181,38 @@ function WorkerList({ data, now, query }: { data: Workers; now: number; query: s
   </>;
 }
 
+function ContextUsage({ rows, provider }: { rows?: Compression[] | null; provider: Provider }) {
+  const entries = rows?.filter(row => row.provider === provider) ?? [];
+  const total = (field: 'original' | 'optimized' | 'recoveries' | 'steps') =>
+    entries.reduce((sum, row) => sum + row[field], 0);
+  const original = total('original');
+  const optimized = total('optimized');
+  const delta = original - optimized;
+  const percent = original ? Math.round(1000 * Math.abs(delta) / original) / 10 : 0;
+  return <section className="quota-compression" aria-label="Chat compression">
+    <div className="quota-context-head">
+      <h3>Chat compression</h3><span>{providers[provider].title} · Last 24 hours</span>
+    </div>
+    {!rows ? <p className="quota-note">Compression estimates require local AI usage tracking.</p> :
+      !entries.length ? <p className="quota-note">No measured Chat steps on this gateway yet.</p> :
+        <details>
+          <summary>
+            <span><strong>{number(Math.abs(delta))}</strong> estimated input tokens {delta >= 0 ? 'saved' : 'added'} ({percent}%)</span>
+            <span className="quota-context-track" aria-hidden>
+              <i style={{ width: Math.min(100, optimized / Math.max(1, original) * 100) + '%' }} />
+            </span>
+            <span>{number(original)} → {number(optimized)} <ChevronDown size={15} aria-hidden /></span>
+          </summary>
+          {entries.map(row => <div key={row.model} className="quota-context-model">
+            <span>{label(row.model)}</span>
+            <span>{number(row.original)} → {number(row.optimized)} tokens</span>
+          </div>)}
+          <p className="quota-note">{number(total('steps'))} successful model steps · {number(total('recoveries'))} excerpt lookups.
+            {' '}Estimates compare full and prepared prompts, including tools. Provider counters use separate measurements.</p>
+        </details>}
+  </section>;
+}
+
 export function QuotasPage() {
   const { snapshot, error, busy, refresh, now } = useQuotas();
   const [provider, setProvider] = useState<Provider>('groq');
@@ -239,6 +271,7 @@ export function QuotasPage() {
                   <RollingList key={provider} data={data[provider]} query={query} minute={minute} now={now} />}
               </>}
           </section>
+          <ContextUsage key={provider} rows={data.compression} provider={provider} />
           <footer><Gauge size={16} aria-hidden /><span>Refreshes every 15 seconds · Times shown in {Intl.DateTimeFormat().resolvedOptions().timeZone}.
             Usage includes reservations in this profile. Other clients may use the same account.</span></footer>
         </>}

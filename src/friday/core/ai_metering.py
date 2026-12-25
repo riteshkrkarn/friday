@@ -27,6 +27,22 @@ _role = ContextVar("ai_role", default="friday")
 _step = ContextVar("ai_step", default=None)
 _tool = ContextVar("ai_tool", default=None)
 _kind = ContextVar("ai_attempt_kind", default="initial")
+_prompt_sizes = ContextVar("native_chat_prompt_sizes", default=None)
+
+
+@contextmanager
+def measuring_prompts():
+    token = _prompt_sizes.set(None)
+    try:
+        yield
+    finally:
+        _prompt_sizes.reset(token)
+
+
+def prompt_sizes(before: int, after: int, recoveries: int):
+    _prompt_sizes.set((before, after, recoveries))
+
+
 _foreground = ContextVar("interactive_chat", default=False)
 _background: ContextVar[str | None] = ContextVar("background_inference", default=None)
 
@@ -419,6 +435,7 @@ class Attempt:
         self._timer = None
         self._request_start = None
         self.timing = {}
+        self.compression = _prompt_sizes.get()
         self.sink = run.sink if run else current()
         self.started = time.monotonic()
         self.started_at = time.time()
@@ -575,6 +592,7 @@ class Attempt:
                     estimated=self.estimated,
                     started=self.started_at,
                     timing=self.timing,
+                    **({"compression": self.compression} if self.compression else {}),
                 )
             else:
                 self.sink.put(event)

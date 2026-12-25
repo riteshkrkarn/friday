@@ -610,6 +610,8 @@ def create_app(
             return JSONResponse(
                 {"error": "Quota data unavailable"}, status_code=503, headers=headers
             )
+        if snapshot["enabled"] and app.state.ai_meter is not None:
+            snapshot["compression"] = app.state.ai_meter.compression()
         return JSONResponse(snapshot, headers=headers)
 
     @app.get("/v1/telemetry/ai")
