@@ -19,6 +19,26 @@ The [timer](../../src/friday/core/chat_latency.py) shares one clock across reque
 
 Timings follow local AI usage settings. The [monitor](../../src/friday/telemetry/ai_usage.py) stores numeric timings, counts, transport flags, timestamps and generated run IDs for seven days. It returns the latest 20, clears them through the existing telemetry reset and excludes them from MetricAI export. No prompts, tool arguments or answer text are stored in the timing rows.
 
+## Per-request timings
+
+Open **AI usage** and read **Duration** for each provider attempt. Friday measures the full request locally. Additional lines appear when the provider returns phase timings. A reported zero is shown as zero. Missing phases stay absent, including for failed requests and older records.
+
+In `GET /v1/telemetry/ai`, join each `calls[]` entry to its Chat row by `session_id`. The optional `timing` object holds these fields in milliseconds.
+
+| Field | Source |
+| --- | --- |
+| `request_ms` | Friday's monotonic clock from entry into the admitted HTTP or SDK operation through processing the response, interruption or stream termination. This excludes quota admission and final accounting. |
+| `queue_ms` | Provider-reported time waiting in its queue. |
+| `prompt_ms` | Provider-reported time processing the input. |
+| `generation_ms` | Provider-reported time generating the output. |
+| `provider_total_ms` | Total as reported by the provider. Queue time may be separate. |
+
+The existing `latency_ms` covers the wider attempt lifecycle in whole milliseconds. `first_token_latency_ms` is available for observed streaming output. A streamed Chat reply can use a non-streaming upstream request. Reported phases are already inside the observed request and must not be added to it. Subtracting provider time from a request does not isolate network time. SDK overhead, buffering and waits inside an open attempt can also contribute.
+
+Friday reads numeric `queue_time`, `prompt_time`, `completion_time` and `total_time` from compatible `usage` or `x_groq.usage` payloads in [seconds](https://console.groq.com/docs/responses-api#detailed-usage-metrics). It converts [Ollama durations](https://docs.ollama.com/api/chat) from nanoseconds. Later stream snapshots update only the fields they supply. The new fields stay local and expire with the attempt after seven days.
+
+The release runner saves Chat rows in `timings[]` and the long-chat benchmark saves its row in `latency`. Each includes an `attempts` list grouped by Chat request before the temporary profile is removed. The report omits session IDs, prompts, responses and headers. See the [single-request verification](request-latency.md).
+
 ## Measurements
 
 The [six samples](chat-latency.csv) include the recorded Groq travel reply and a local calculator request in both JSON and streaming Chat, followed by one live JSON request per provider. The offline travel test substituted the recorded response at the engine boundary. It used no provider and ran both local checks. The calculator required one tool call and no model. The first offline request includes cold initialization. Differences between these individual samples cannot establish typical latency or a streaming advantage.

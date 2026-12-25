@@ -1,0 +1,4 @@
+utc,provider,model,case,transport,requests,kind,http,input_tokens,output_tokens,total_tokens,request_ms,queue_ms,prompt_ms,generation_ms,provider_total_ms,first_token_latency_ms,preprocessing_ms,provider_ms,tool_ms,validation_ms,other_ms,server_ms,client_ms,quality_passed,quality_total,matched_prior
+2026-12-25T07:54:49.190431+00:00,offline,mock,add,sse,0,,,,,0,,,,,,,324.489,0,21.899,0.309,93.425,440.122,497.9,3,3,true
+2026-12-25T07:56:38.394592+00:00,groq,groq/openai/gpt-oss-120b,add,sse,1,initial,200,1428,77,1505,594.802,315.992,35.661,97.872,133.533,,106.735,594.805,31.071,0.155,62.157,794.923,801.33,3,3,true
+2026-12-25T07:56:50.168343+00:00,nim,nvidia/nemotron-3.5-super-vl-120b-a12b,add,sse,1,initial,200,1918,85,2003,1652.884,,,,,,184.765,1652.891,22.727,0.138,49.099,1909.619,1918.5,3,3,true

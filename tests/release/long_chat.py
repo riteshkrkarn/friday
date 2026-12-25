@@ -228,12 +228,9 @@ def run(home, provider, stream=False, case="lantern", *, replay=None):
                 },
             )
             stats["ms"] = round((perf_counter() - start) * 1000, 2)
-            monitor = app.state.ai_meter
-            timings = monitor.status().get("chat_latency") if monitor else None
+            timings = r.recorded_timings(app.state.ai_meter)
             if timings:
-                stats["latency"] = {
-                    k: v for k, v in timings[0].items() if k not in ("session_id", "at")
-                }
+                stats["latency"] = timings[-1]
             stats["requests"] = network.sent
             stats["statuses"] = network.statuses
             stats["blocked"] = network.exhausted or bool(network.violations)

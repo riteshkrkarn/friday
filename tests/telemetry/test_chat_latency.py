@@ -202,7 +202,14 @@ def test_nim_to_groq_fallback(tmp_path, monkeypatch, respx_mock, router):  # noq
     config.agent.context_from_memory = False
     config.telemetry.db_path = str(tmp_path / "fallback.db")
     nim = respx_mock.post(NIM).respond(429, json={"error": "limited"})
-    groq = respx_mock.post(GROQ).respond(200, json=ANSWER)
+    usage = dict(
+        ANSWER["usage"],
+        queue_time=0,
+        prompt_time=0.0123456,
+        completion_time=0.123,
+        total_time=0.1353456,
+    )
+    groq = respx_mock.post(GROQ).respond(200, json=dict(ANSWER, usage=usage))
     agent = runner.NativeOpenHandsAgent(router, "nim")
     app = runner.create_app(router, "nim", agent=agent, config=config)
     with runner.TestClient(app) as client:
@@ -220,6 +227,82 @@ def test_nim_to_groq_fallback(tmp_path, monkeypatch, respx_mock, router):  # noq
         assert row["provider_count"] == 2 and row["provider_ms"] > 0
         assert {c["session_id"] for c in status["calls"]} == {row["session_id"]}
         check_total(row)
+        [saved] = runner.recorded_timings(app.state.ai_meter)
+        failed, success = saved["attempts"]
+        assert failed["status"] == 429 and failed["kind"] == "initial"
+        assert "queue_ms" not in failed and "prompt_ms" not in failed
+        assert success["kind"] == "fallback" and success["status"] == 200
+        assert success["queue_ms"] == 0 and success["prompt_ms"] == 12.346
+        assert (
+            success["generation_ms"] == 123 and success["provider_total_ms"] == 135.346
+        )
+        assert success["request_ms"] > 0 and failed["request_ms"] > 0
+        assert "private" not in json.dumps(saved) and "session_id" not in saved
+
+
+def test_request_clock_and_local_only_snapshot(sink, monkeypatch):
+    exporter = sink.exporter = MagicMock()
+    exporter.status.return_value = {}
+    clock = 0
+    monkeypatch.setattr(meter.time, "perf_counter_ns", lambda: clock)
+    with meter.scope(sink=sink):
+        attempt = meter.Attempt("groq", "model", stream=True)
+        clock += 30_000_000  # Before admission
+        with attempt:
+            clock += 1_000_000
+            attempt.observe({"usage": {"queue_time": 0.04, "prompt_time": 0.003}})
+            attempt.start_timing()  # Later stream chunks do not restart the clock.
+            clock += 2_125_000
+            attempt.observe(
+                {
+                    "usage": {"completion_tokens": 5},
+                    "x_groq": {"usage": {"queue_time": 0, "completion_time": 0.002}},
+                }
+            )
+        meter.reported_call("groq", "model", {"input_tokens": 1, "queue_time": 1})
+    report, call = sink.status()["calls"]
+    assert "timing" not in report
+    assert call["timing"] == {
+        "request_ms": 3.125,
+        "queue_ms": 0,
+        "prompt_ms": 3,
+        "generation_ms": 2,
+    }
+    assert call["output_tokens"] == 5
+    assert "timing" not in str(exporter.put.call_args_list)
+
+
+def test_partial_invalid_values_and_ollama_units(sink):
+    with meter.scope(sink=sink):
+        with meter.Attempt("nvidia", "nim") as attempt:
+            attempt.observe(
+                {
+                    "usage": {
+                        "queue_time": -1,
+                        "prompt_time": True,
+                        "total_time": float("nan"),
+                        "completion_time": float("inf"),
+                        "prompt_tokens": 11,
+                    }
+                }
+            )
+            attempt.observe({"usage": {"prompt_time": "private", "completion_time": 0}})
+        with meter.Attempt("ollama", "local") as attempt:
+            attempt.observe(
+                {
+                    "prompt_eval_duration": 2_125_000,
+                    "eval_duration": 20_000_000,
+                    "total_duration": 24_000_000,
+                    "load_duration": 1_875_000,
+                }
+            )
+    local, nim = sink.status()["calls"]
+    assert nim["input_tokens"] == 11 and nim["timing"]["generation_ms"] == 0
+    assert set(nim["timing"]) == {"request_ms", "generation_ms"}
+    assert local["timing"]["prompt_ms"] == 2.125
+    assert local["timing"]["generation_ms"] == 20
+    assert local["timing"]["provider_total_ms"] == 24
+    assert "queue_ms" not in local["timing"]
 
 
 @pytest.mark.parametrize("stream", [False, True])

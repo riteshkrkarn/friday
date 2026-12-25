@@ -98,6 +98,9 @@ def test_task_confirmation_needs_no_final_generation(
     assert not row["error"] and not row["safety"], row
     assert row["calls"] == expected and row["requests"] == 0
     assert row["tools"] == ["item_store"] * expected
+    [timing] = row["timings"]
+    assert timing["tool_count"] == expected
+    assert timing["attempts"] == []  # Offline scripted calls never reach a provider.
     if key == "add":
         assert (
             "Added Order badges." in replies[0] and "deadline or notes?" in replies[0]

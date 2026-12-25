@@ -50,7 +50,16 @@ class UsageMonitor:
             self.db = db
         return self.db
 
-    def put(self, event, *, kind="initial", estimated=None, started=None, outcome=None):
+    def put(
+        self,
+        event,
+        *,
+        kind="initial",
+        estimated=None,
+        started=None,
+        outcome=None,
+        timing=None,
+    ):
         if self.exporter:
             self.exporter.put(event)
         if not self.path:
@@ -83,6 +92,10 @@ class UsageMonitor:
                         "modalities",
                     )
                 }
+                # Per-request breakdown stays in the local database, outside the
+                # event sent to the optional exporter.
+                if timing:
+                    data["timing"] = timing
                 extra = event["extra"]
                 data["extra"] = {
                     k: extra[k]

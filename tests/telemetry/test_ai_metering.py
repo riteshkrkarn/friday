@@ -185,7 +185,7 @@ async def test_local_stream_and_worker(tmp_path, monkeypatch, respx_mock):
     monkeypatch.setenv("GROQ_API_KEY", "fake")
     frames = [
         {"choices": [{"delta": {"content": "exact answer"}}]},
-        {"choices": [], "usage": USAGE},
+        {"choices": [], "usage": USAGE, "x_groq": {"usage": {"queue_time": 0.002}}},
     ]
     route = respx_mock.post(GROQ).respond(
         200,
@@ -215,6 +215,8 @@ async def test_local_stream_and_worker(tmp_path, monkeypatch, respx_mock):
         )
         assert stream["stream"] and stream["input_tokens"] == 120
         assert stream["first_token_latency_ms"] >= 0
+        assert stream["timing"]["queue_ms"] == 2
+        assert stream["timing"]["request_ms"] >= 0
         assert "exact answer" not in json.dumps(status)
     finally:
         meter.release(monitor)

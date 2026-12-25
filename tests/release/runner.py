@@ -228,6 +228,30 @@ def _items(client):
     return {row["id"]: row for row in rows}
 
 
+def recorded_timings(monitor):
+    """Save Chat stages and their attempts before the disposable profile closes."""
+    status = monitor.status() if monitor else {}
+    rows = []
+    for chat in reversed(status.get("chat_latency", [])):
+        row = {k: v for k, v in chat.items() if k not in ("session_id", "at")}
+        row["attempts"] = [
+            {
+                "provider": call["provider"],
+                "kind": call["kind"],
+                "success": call["success"],
+                "status": call["extra"].get("provider_status"),
+                "input_tokens": call["input_tokens"],
+                "output_tokens": call["output_tokens"],
+                "first_token_latency_ms": call["first_token_latency_ms"],
+                **call.get("timing", {}),
+            }
+            for call in reversed(status["calls"])
+            if call["session_id"] == chat["session_id"] and call["kind"] != "report"
+        ]
+        rows.append(row)
+    return rows
+
+
 def run_case(root, case, stream, engine, network):
     folder = root / case.key
     folder.mkdir(parents=True)
@@ -236,6 +260,7 @@ def run_case(root, case, stream, engine, network):
         config = JarvisConfig()
         config.skills.skills_dir = str(folder / "skills")
         config.traces.db_path = str(folder / "traces.db")
+        config.telemetry.db_path = str(folder / "telemetry.db")
         config.capture.enabled = config.reminders.enabled = False
         config.agent.context_from_memory = False
         config.server.connected_sources = config.server.planning_interpreter = True
@@ -367,6 +392,7 @@ def run_case(root, case, stream, engine, network):
                 failure = "tracking"
             if failure and 429 in network.statuses:
                 failure = "rate-limit"
+            timings = recorded_timings(app.state.ai_meter)
         for store in (app.state.trace_store, app.state.audit_logger):
             if store:
                 store.close()
@@ -382,6 +408,7 @@ def run_case(root, case, stream, engine, network):
             tools=tools,
             sources=sources,
             ms=round(elapsed * 1000, 2),
+            timings=timings,
             calls=len(usage),
             requests=network.sent - sent,
             tokens=[sum(col) for col in zip(*usage)] if usage and known else None,

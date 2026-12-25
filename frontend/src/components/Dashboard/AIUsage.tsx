@@ -8,6 +8,14 @@ interface Call {
   provider: string;
   model: string;
   latency_ms: number | null;
+  first_token_latency_ms?: number | null;
+  timing?: {
+    request_ms: number;
+    queue_ms?: number;
+    prompt_ms?: number;
+    generation_ms?: number;
+    provider_total_ms?: number;
+  };
   input_tokens: number | null;
   output_tokens: number | null;
   estimated_input_tokens?: number;
@@ -71,6 +79,29 @@ function units(call: Call) {
 
 function ms(value: number) {
   return value > 0 && value < 0.01 ? '<0.01' : value.toLocaleString(undefined, { maximumFractionDigits: 2 });
+}
+
+function RequestTiming({ call }: { call: Call }) {
+  const duration = call.timing?.request_ms ?? call.latency_ms;
+  const phases = [
+    ['Queue', call.timing?.queue_ms],
+    ['Prompt', call.timing?.prompt_ms],
+    ['Generation', call.timing?.generation_ms],
+    ['Provider total', call.timing?.provider_total_ms],
+  ] as const;
+  return (
+    <td className="py-3 pr-5 tabular-nums">
+      {duration == null ? '—' : `${ms(duration)} ms`}
+      {call.first_token_latency_ms != null && (
+        <span className="ml-2 text-xs">First token {ms(call.first_token_latency_ms)} ms</span>
+      )}
+      {phases.map(([label, value]) => value == null ? null : (
+        <div key={label} className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
+          {label} {ms(value)} ms
+        </div>
+      ))}
+    </td>
+  );
 }
 
 function ChatTimings({ rows }: { rows: ChatLatency[] }) {
@@ -208,7 +239,7 @@ export function AIUsage() {
                       </td>
                       <td className="pr-5">{call.provider}<span className="block text-xs">{call.model}</span></td>
                       <td className="pr-5">{units(call)}</td>
-                      <td className="pr-5">{call.latency_ms == null ? '—' : `${call.latency_ms} ms`}</td>
+                      <RequestTiming call={call} />
                       <td className="pr-5">{call.success ? 'OK' : 'Failed'} {call.extra.provider_status}
                         {call.kind && call.kind !== 'initial' && <span className="block text-xs capitalize">{call.kind}</span>}
                       </td>

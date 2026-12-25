@@ -369,6 +369,35 @@ def _number(obj, *keys):
     return None
 
 
+def _provider_times(provider, data, timing):
+    """Merge reported snapshots in milliseconds. Never infer a missing phase."""
+    if provider == "ollama":
+        sources = (data,)
+        scale = 1e-6  # Ollama durations are nanoseconds.
+        fields = (
+            ("prompt_eval_duration", "prompt_ms"),
+            ("eval_duration", "generation_ms"),
+            ("total_duration", "provider_total_ms"),
+        )
+    else:
+        # Groq can send timings under x_groq.usage alongside ordinary usage.
+        sources = (_get(_get(data, "x_groq"), "usage"), _get(data, "usage"))
+        scale = 1000
+        fields = (
+            ("queue_time", "queue_ms"),
+            ("prompt_time", "prompt_ms"),
+            ("completion_time", "generation_ms"),
+            ("total_time", "provider_total_ms"),
+        )
+    for source in sources:
+        if source is None:
+            continue
+        for key, name in fields:
+            value = _number(source, key)
+            if value is not None:
+                timing[name] = round(value * scale, 3)
+
+
 class Attempt:
     """A single provider attempt, including the complete lifetime of its stream."""
 
@@ -388,6 +417,8 @@ class Attempt:
         self.characters = characters
         self.reported = reported
         self._timer = None
+        self._request_start = None
+        self.timing = {}
         self.sink = run.sink if run else current()
         self.started = time.monotonic()
         self.started_at = time.time()
@@ -417,7 +448,8 @@ class Attempt:
         self.key = uuid4().hex
 
     def start_timing(self):
-        if self._timer is None and not self.reported:
+        if self._request_start is None and not self.reported:
+            self._request_start = time.perf_counter_ns()
             self._timer = chat_latency.begin("provider")
 
     def __enter__(self):
@@ -470,6 +502,11 @@ class Attempt:
         self.finish(exc)
 
     def finish(self, exc=None):
+        if self._request_start is not None:
+            # Match the Chat provider interval, excluding admission and accounting.
+            self.timing["request_ms"] = round(
+                (time.perf_counter_ns() - self._request_start) / 1e6, 3
+            )
         if self._timer is not None:
             self._timer.leave("provider")
             self._timer = None
@@ -537,6 +574,7 @@ class Attempt:
                     kind=self.kind,
                     estimated=self.estimated,
                     started=self.started_at,
+                    timing=self.timing,
                 )
             else:
                 self.sink.put(event)
@@ -647,6 +685,8 @@ class Attempt:
         ):
             if value is not None:
                 self.extra[name] = value
+        if not self.reported and getattr(self.sink, "path", None):
+            _provider_times(self.provider, data, self.timing)
 
 
 def reported_call(provider, model, usage, *, failed=False):

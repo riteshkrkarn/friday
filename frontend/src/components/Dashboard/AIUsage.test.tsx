@@ -8,6 +8,28 @@ vi.mock('../../lib/api', () => ({ apiFetch: vi.fn() }));
 import { apiFetch } from '../../lib/api';
 import { AIUsage } from './AIUsage';
 
+it('keeps measured duration separate from optional provider timings and zero queue time', async () => {
+  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+  const container = document.createElement('div');
+  const root = createRoot(container);
+  vi.mocked(apiFetch).mockResolvedValueOnce(Response.json({
+    enabled: true, exporting: false, calls: [
+      { provider: 'groq', extra: {}, success: true, first_token_latency_ms: 12,
+        latency_ms: 110, timing: { request_ms: 101, queue_ms: 0, prompt_ms: 0.003,
+          generation_ms: 60, provider_total_ms: 61 } },
+      { provider: 'nvidia', extra: {}, success: true, timing: { request_ms: 82 } },
+      { provider: 'old', extra: {}, success: false, latency_ms: 15 },
+    ],
+  }));
+  await act(async () => root.render(<AIUsage />));
+  const [groq, nim, old] = Array.from(container.querySelectorAll('tbody td:nth-child(4)'), cell => cell.textContent);
+  for (const value of ['101 ms', 'First token 12 ms', 'Queue 0 ms', 'Prompt <0.01 ms',
+    'Generation 60 ms', 'Provider total 61 ms']) expect(groq).toContain(value);
+  expect(nim).toBe('82 ms');
+  expect(old).toBe('15 ms');
+  await act(async () => root.unmount());
+});
+
 it('shows sub-millisecond validation and tool timing even for a local Chat', async () => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   const container = document.createElement('div');
