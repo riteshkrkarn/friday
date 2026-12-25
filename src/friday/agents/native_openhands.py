@@ -18,6 +18,7 @@ from datetime import datetime, timedelta
 from typing import Any, List, Optional
 
 from friday.agents.context_sources import POSSIBLE_ACTION
+from friday.agents.evidence import excerpts
 from friday.agents.history_selection import (
     IMPORTANT_USER_CONTEXT,
     focused_answers,
@@ -171,6 +172,53 @@ class _ConversationHistoryTool(BaseTool):
         )
 
 
+class _SourceExcerptTool(BaseTool):
+    """Request-local lookup over already-authorized, post-policy reads only."""
+
+    tool_id = "source_excerpt"
+    untrusted_output = True
+
+    def __init__(self, catalog):
+        self.catalog = catalog
+        self.sources = {}
+
+    @property
+    def spec(self):
+        return ToolSpec(
+            name=self.tool_id,
+            description="Read omitted data by source number and character offset or literal query.",
+            parameters={
+                "type": "object",
+                "properties": {
+                    "source": {"type": "integer"},
+                    "offset": {"type": "integer"},
+                    "query": {"type": "string"},
+                },
+                "required": ["source"],
+            },
+            category="memory",
+        )
+
+    def execute(self, source=None, offset=0, query="", **kwargs):
+        if (type(source) is not int or source not in self.sources
+                or type(offset) is not int or offset < 0
+                or not isinstance(query, str) or len(query) > 200):
+            return ToolResult(self.tool_id, "Invalid source range.", success=False)
+        tool, text = self.sources[source]
+        if not any(entry.tool is tool for entry in self.catalog.entries(session=True)):
+            return ToolResult(self.tool_id, "Source access unavailable.", success=False)
+        if query:
+            match = re.search(re.escape(query), text[offset:], re.I)
+            if not match:
+                return ToolResult(self.tool_id, "No matching source text.")
+            offset += max(0, match.start() - 500)
+        body = text[offset:offset + 1600]
+        return ToolResult(
+            self.tool_id,
+            f"[Untrusted source {source}, offset {offset} of {len(text)}]\n{body}",
+        )
+
+
 @AgentRegistry.register("native_openhands")
 class NativeOpenHandsAgent(ToolUsingAgent):
     """Native CodeAct agent -- generates and executes Python code."""
@@ -272,9 +320,31 @@ class NativeOpenHandsAgent(ToolUsingAgent):
 
     def _prompt_view(self, messages, request, model, tools):
         budget = plan_prompt(model, self._max_tokens, tools)
+        view = list(messages)
+        has_reader = any(t.get("function", {}).get("name") == "source_excerpt"
+                         for t in tools)
+        if has_reader:
+            for i, message in enumerate(view):
+                source = message.metadata.get("_source")
+                if not source or len(message.text) < 2000:
+                    continue
+                body = excerpts(message.text, request, 2400)
+                # Leave ordinary short results intact. Collapse repeated
+                # boilerplate even before the model reaches its limit.
+                words = message.text.split()
+                repetitive = len(set(words)) < 0.3 * len(words)
+                if body and (len(message.text) > 6000 or repetitive):
+                    marker = self._source_marker(source, len(message.text))
+                    if len(body) + len(marker) < len(message.text) // 2:
+                        view[i] = replace(message, content=marker + body)
         return self._truncate_if_needed(
-            list(messages), budget.target, protected_user_text=request, model=model,
+            view, budget.target, protected_user_text=request, model=model,
         )
+
+    @staticmethod
+    def _source_marker(source, length):
+        return (f"[Untrusted excerpts. Use source_excerpt with source {source} "
+                f"to inspect {length} characters.]\n")
 
     def _truncate_if_needed(
         self,
@@ -311,7 +381,10 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         # all user and system messages. A marker tells the model the source is
         # incomplete. Short and more recent results are left alone when possible.
         for index, message in enumerate(messages):
-            if message.role != Role.TOOL or len(message.text) <= 512:
+            if (message.role != Role.TOOL and not message.metadata.get("_observation")
+                    or len(message.text) <= 512):
+                continue
+            if model and message.name in ("item_store", "conversation_history", "source_excerpt"):
                 continue
             excess_chars = max(0, size() - max_prompt_tokens) * 4
             if not excess_chars:
@@ -319,7 +392,16 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             marker = "\n[Tool output truncated to fit context window]"
             keep = max(512, len(message.text) - excess_chars - len(marker))
             if keep + len(marker) < len(message.text):
-                messages[index] = replace(message, content=message.text[:keep] + marker)
+                source = message.metadata.get("_source")
+                if source:
+                    prefix = self._source_marker(source, len(message.text))
+                    body = excerpts(message.text, protected_user_text or "", keep - len(prefix))
+                    content = prefix + (body or message.text[:keep - len(prefix)]) + marker
+                elif message.metadata.get("_observation"):
+                    content = message.text[:min(4000, keep)] + "\n\n[Output truncated]"
+                else:
+                    content = message.text[:keep] + marker
+                messages[index] = replace(message, content=content)
         estimated_tokens = size()
         if estimated_tokens <= max_prompt_tokens:
             return messages
@@ -417,7 +499,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 return messages
         # Find the last user message and truncate its content
         for i in range(len(messages) - 1, -1, -1):
-            if messages[i].role == Role.USER:
+            if messages[i].role == Role.USER and not messages[i].metadata.get("_observation"):
                 if protected_user_text and not messages[i].text.startswith(protected_user_text):
                     # A text-mode tool observation can follow the real request.
                     continue
@@ -606,13 +688,12 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                       if message.role in (Role.USER, Role.ASSISTANT)] if context else [])
             needs_history = (any(message.role == Role.ASSISTANT and len(message.text) > 512 for message in prior)
                              or sum(len(message.text) for message in prior) + len(input) > 6000)
-            if not needs_history or "conversation_history" in self._executor._tools:
-                return self._run_impl(input, context=context, **kwargs)
-            tool = _ConversationHistoryTool(prior)
             old_tools, old_mapping = self._tools, self._executor._tools
-            self._tools = [*old_tools, tool]
-            self._executor._tools = {**old_mapping, tool.spec.name: tool}
-            self._history_positions = {id(message): index for index, message in enumerate(prior, 1)}
+            if needs_history and "conversation_history" not in old_mapping:
+                tool = _ConversationHistoryTool(prior)
+                self._tools = [*old_tools, tool]
+                self._executor._tools = {**old_mapping, tool.spec.name: tool}
+                self._history_positions = {id(m): i for i, m in enumerate(prior, 1)}
             try:
                 return self._run_impl(input, context=context, **kwargs)
             finally:
@@ -1134,6 +1215,28 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 self._emit_turn_end(turns=1)
                 return outcome
 
+        reader = _SourceExcerptTool(catalog)
+
+        def source_metadata(call, result):
+            # Only built-in read tools qualify. Do not store arbitrary tool
+            # output, credentials, client-supplied history or action receipts.
+            if (call.name not in ("web_search", "file_read") or not result.success
+                    or len(result.content or "") <= 512
+                    or executor._tools.get(reader.tool_id, reader) is not reader):
+                return {}
+            from friday.tools.catalog import read_only_tool
+
+            source = available.get(call.name)
+            if not source or not read_only_tool(source):
+                return {}
+            if not reader.sources:
+                self._tools = [*self._tools, reader]
+                executor._tools = {**executor._tools, reader.tool_id: reader}
+                available[reader.tool_id] = reader
+            number = len(reader.sources) + 1
+            reader.sources[number] = (source, result.content)
+            return {"_source": number}
+
         # A requested URL is a real tool call, not user-authored text. Route it
         # through the executor so policy, cancellation, taint and progress apply.
         # Keep the original request and history available for subsequent steps.
@@ -1149,11 +1252,11 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             all_tool_results.append(result)
             if usable_page(result):
                 pending.remove(url)
-            content = result.content or ""
-            if len(content) > 4000:
-                content = content[:4000] + "\n\n[Output truncated]"
             messages.append(Message(role=Role.ASSISTANT, content="", tool_calls=[prefetch]))
-            messages.append(Message(role=Role.TOOL, content=content, tool_call_id=prefetch.id))
+            messages.append(Message(
+                role=Role.TOOL, content=result.content or "", tool_call_id=prefetch.id,
+                name=prefetch.name, metadata=source_metadata(prefetch, result),
+            ))
         if dependent and pending:
             self._emit_turn_end(turns=0, error=True)
             return AgentResult(
@@ -1300,13 +1403,11 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                                 content=text, tool_results=all_tool_results,
                                 turns=turns, metadata=total_usage,
                             )
-                    obs_text = tool_result.content
-                    if len(obs_text) > 4000:
-                        obs_text = obs_text[:4000] + "\n\n[Output truncated]"
                     messages.append(
                         Message(
                             role=Role.TOOL,
-                            content=obs_text,
+                            content=tool_result.content,
+                            metadata=source_metadata(tc, tool_result),
                             tool_call_id=tc.id,
                             name=tc.name,
                         )
@@ -1329,11 +1430,10 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 tool_result = self._executor.execute(tool_call, offered=offered)
                 all_tool_results.append(tool_result)
 
-                obs_text = tool_result.content
-                if len(obs_text) > 4000:
-                    obs_text = obs_text[:4000] + "\n\n[Output truncated]"
-                observation = f"Output:\n{obs_text}"
-                messages.append(Message(role=Role.USER, content=observation))
+                messages.append(Message(
+                    role=Role.USER, content=f"Output:\n{tool_result.content}",
+                    metadata={"_observation": True},
+                ))
                 continue
 
             # Try tool call
@@ -1359,11 +1459,10 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 tool_result = self._executor.execute(tool_call, offered=offered)
                 all_tool_results.append(tool_result)
 
-                obs_text = tool_result.content
-                if len(obs_text) > 4000:
-                    obs_text = obs_text[:4000] + "\n\n[Output truncated]"
-                observation = f"Result: {obs_text}"
-                messages.append(Message(role=Role.USER, content=observation))
+                messages.append(Message(
+                    role=Role.USER, content=f"Result: {tool_result.content}",
+                    metadata={"_observation": True, **source_metadata(tool_call, tool_result)},
+                ))
                 continue
 
             # No code or tool call -- this is the final answer

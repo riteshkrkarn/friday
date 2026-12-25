@@ -155,6 +155,10 @@ def read_only_tool(tool):
         from friday.tools.connected_search import ConnectedSearchTool
 
         return type(tool) is ConnectedSearchTool
+    if tool.spec.name == "source_excerpt":
+        from friday.agents.native_openhands import _SourceExcerptTool
+
+        return type(tool) is _SourceExcerptTool
     if tool.spec.name == "conversation_history":
         from friday.agents.native_openhands import _ConversationHistoryTool
 
@@ -255,7 +259,7 @@ class ToolCatalog:
         entries = []
         for name, tool in tuple(self.executor._tools.items()):
             if name in self.disabled or (
-                not session and name == "conversation_history"
+                not session and name in ("conversation_history", "source_excerpt")
             ):
                 continue
             if self.agent_tools is not None and not any(
