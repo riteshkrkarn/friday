@@ -17,6 +17,21 @@ _STOP = set(
 )
 
 
+def _pieces(line: str):
+    # Prefer a sentence boundary so a cutoff does not split e.g. a date from
+    # the condition it qualifies. Bound even a page without line breaks.
+    start = 0
+    while len(line) - start > 360:
+        end = max(line.rfind(p, start, start + 360) for p in (". ", "! ", "? "))
+        if end <= start:
+            end = line.rfind(" ", start, start + 360)
+        stop = end + 1 if end > start else start + 360
+        yield line[start:stop].strip()
+        start = stop
+    if tail := line[start:].strip():
+        yield tail
+
+
 def excerpts(text: str, query: str, limit: int) -> str:
     """Select whole lines or small spans in source order, showing gaps.
 
@@ -32,9 +47,8 @@ def excerpts(text: str, query: str, limit: int) -> str:
         line = line.strip()
         if not line:
             continue
-        for start in range(0, len(line), 360):
-            piece = line[start : start + 360]
-            if piece in seen:
+        for piece in _pieces(line):
+            if not piece or piece in seen:
                 continue
             seen.add(piece)
             matches = terms.intersection(_WORD.findall(piece.casefold()))

@@ -133,6 +133,14 @@ New web profiles use **Settings → Model Defaults → Max tokens → Auto**. Ex
 
 For supported NIM and Groq models, native Chat sends tool descriptions and parameter definitions in the function schemas. The system prompt retains tool names, destinations, permissions and confirmation requirements. Unknown models and custom prompts keep the original text catalog.
 
+### Conversation compression
+
+Native Chat prepares a temporary view of each conversation for every model step and fallback. It reserves space for the response and tool schemas, keeps the current question intact and gives priority to decisions and corrections. The model can inspect omitted conversation text and reopen excerpts of permitted search or file results for the current run. These local operations require no summarization API. Asking the model to read an excerpt can use an additional tool step.
+
+Friday checks rolling token headroom, including Groq balances, and estimates how much input will fit the remaining Cloudflare Neuron allowance. Existing atomic admission checks still control every send. Set an optional positive `context_window` in a provider or model table under `[intelligence.provider_limits]` to enforce a known input-plus-output limit. Otherwise Friday uses registered model metadata when available and a soft target for unregistered models.
+
+Under **Model quotas**, expand **Chat compression** to see the selected gateway's estimated before and after tokens by model for the last 24 hours. This requires local AI usage tracking and excludes unsuccessful attempts. The [offline comparison](docs/testing/context-compression.md) covers preserved evidence, token estimates and reproduction steps.
+
 ## Standalone landing page
 
 The [landing page](frontend/landing/index.html) uses local artwork and a scripted Chat preview. It runs without the backend, provider keys or connected accounts.

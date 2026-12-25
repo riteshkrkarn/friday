@@ -224,7 +224,7 @@ def focused_answers(messages, positions, question):
                 content=text,
                 metadata={**msg.metadata, "_history_index": position},
             )
-    return view
+    return view if any(a is not b for a, b in zip(view, messages)) else messages
 
 
 def select_history(messages: list[Message], positions: dict[int, int]) -> list[Message]:

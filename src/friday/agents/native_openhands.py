@@ -386,7 +386,8 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             if (message.role != Role.TOOL and not message.metadata.get("_observation")
                     or len(message.text) <= 512):
                 continue
-            if model and message.name in ("item_store", "conversation_history", "source_excerpt"):
+            if model and message.name and not message.metadata.get("_source"):
+                # Keep action receipts and already bounded history lookups intact.
                 continue
             excess_chars = max(0, size() - max_prompt_tokens) * 4
             if not excess_chars:
@@ -503,8 +504,9 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         for i in range(len(messages) - 1, -1, -1):
             if messages[i].role == Role.USER and not messages[i].metadata.get("_observation"):
                 if protected_user_text and not messages[i].text.startswith(protected_user_text):
-                    # A text-mode tool observation can follow the real request.
-                    continue
+                    # A policy wrapper may have redacted the current request.
+                    # Never fall back to shortening a different user turn.
+                    break
                 excess_tokens = estimated_tokens - max_prompt_tokens
                 excess_chars = excess_tokens * 4
                 original = messages[i].content or ""
@@ -1034,11 +1036,11 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             and self._can_direct_lookup()
         ):
             history_view = select_history(messages, self._history_positions)
+            history_view = focused_answers(history_view, self._history_positions, input)
             if history_view is not messages:
                 reduced_history = True
                 self._executor._session_read_only = True
                 messages = history_view
-            messages = focused_answers(messages, self._history_positions, input)
 
         prompt_start = len(messages) - 1
         measured_results = 0
