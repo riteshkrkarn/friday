@@ -9,6 +9,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+from friday.engine import credit_budget
 from friday.engine.cancellation import raise_if_inference_cancelled
 
 VAAYA_TPD = 200_000
@@ -68,6 +69,7 @@ class Quotas:
                 )
             ):
                 raise ValueError("Provider limits must be nonnegative integers")
+        credit_budget.validate(limits)
         vaaya = limits.get("vaaya", {})
         if vaaya.get("rpm", 0) > VAAYA_RPM or vaaya.get("tpd", 0) > VAAYA_TPD:
             raise ValueError("Vaaya free limits cannot exceed 30 RPM or 200000 TPD")
@@ -156,13 +158,15 @@ class Quotas:
                         sizes.append(max(0, limit - used))
         return min(sizes, default=None)
 
-    def reserve(self, provider, model, tokens, *, background=False):
-        if provider not in ("groq", "nvidia", "vaaya"):
+    def reserve(self, provider, model, tokens, *, background=False, output=0):
+        if provider not in ("groq", "nvidia", *credit_budget.PUBLIC_PROVIDERS):
             return None
         name = model
-        if provider in ("groq", "vaaya"):
+        if provider in ("groq", *credit_budget.PUBLIC_PROVIDERS):
             name = provider + "/" + model.removeprefix(provider + "/")
         if provider not in self.limits and name not in self.limits:
+            if provider in credit_budget.CAPS:
+                raise Limited(None)
             return None
         raise_if_inference_cancelled()
         account = self.account(provider)
@@ -226,6 +230,10 @@ class Quotas:
                 "INSERT INTO reservations(account,model,at,tokens) VALUES(?,?,?,?)",
                 (account, name, now, tokens),
             ).lastrowid
+            if provider in credit_budget.CAPS:
+                credit_budget.reserve(
+                    db, account, shared, name, now, seq, tokens - output, output
+                )
         return Reservation(self, account, name, seq, scope)
 
 
@@ -235,9 +243,19 @@ class Reservation:
         self.scope = scope
         self.reset = 0
         self.balances = {}
+        self.provider = account.partition("/")[0]
+        self.cost = self.balance = None
 
     def observe_headers(self, headers):
+        if self.provider == "nabh":
+            self.balance = credit_budget.amount(headers.get("x-balance-inr"))
         self.retry_after = headers.get("retry-after")
+        if self.provider == "freemodel":
+            # This is the plan balance. The TPM limit is separate.
+            self.balance = credit_budget.amount(
+                headers.get("x-ratelimit-remaining-tokens"), scale=1
+            )
+            return
         for unit in ("requests", "tokens"):
             value = headers.get("x-ratelimit-remaining-" + unit)
             delay = reset_seconds(headers.get("x-ratelimit-reset-" + unit))
@@ -295,6 +313,8 @@ class Reservation:
                 "WHERE id=?",
                 (tokens, int(transient), self.seq),
             )
+            if self.provider in credit_budget.CAPS:
+                credit_budget.settle(db, self, status, usage)
             if status is not None and 200 <= status < 300:
                 self._save_balances(db, now)
             elif status == 429:
@@ -303,7 +323,9 @@ class Reservation:
                 self._save_balances(db, now)
             pause = self.reset
             scope = self.scope
-            if status == 429:
+            if status == 402 and self.provider in credit_budget.CAPS:
+                pause = 3600
+            elif status == 429:
                 if delay is None and getattr(self, "retry_after", None):
                     from friday.engine.recovery import parse_delay
 

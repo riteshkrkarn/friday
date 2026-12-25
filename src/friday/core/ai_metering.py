@@ -498,7 +498,9 @@ class Attempt:
                     or 0
                 )
                 self.request_tokens = (self.estimated or 0) + cap
-                if self.provider == "vaaya":
+                from friday.engine.credit_budget import CAPS, PUBLIC_PROVIDERS
+
+                if self.provider in PUBLIC_PROVIDERS:
                     # Allow for JSON, schemas and tokenizer differences before
                     # dispatch. An interrupted stream keeps this full hold.
                     self.request_tokens = (
@@ -510,6 +512,7 @@ class Attempt:
                     self.model,
                     self.request_tokens,
                     background=not _foreground.get(),
+                    **({"output": cap} if self.provider in CAPS else {}),
                 )
             except BaseException:
                 # Admission was denied. No outbound request occurred.
@@ -647,9 +650,18 @@ class Attempt:
                 self.extra["metadata"] = {"original_model_id": reported}
             if self.model == "unknown":
                 self.model = reported
-        elif reported and self.provider != "vaaya":
-            # Vaaya can report an upstream name without the free route suffix.
+        elif reported and self.provider not in ("vaaya", "nabh", "sarvam", "freemodel"):
+            # Keep exact allowlisted public model IDs for the shared budget.
             self.model = reported
+        if self.provider == "nabh" and self.reservation:
+            from friday.engine.credit_budget import amount
+
+            cost = amount(_get(data, "cost_inr"))
+            balance = amount(_get(data, "balance_inr"))
+            if cost is not None:
+                self.reservation.cost = cost
+            if balance is not None:
+                self.reservation.balance = balance
         usage = (
             _get(data, "usage")
             or _get(_get(data, "x_groq"), "usage")
