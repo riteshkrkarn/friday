@@ -1163,6 +1163,27 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             current = [entry for entry in catalog.for_request(input)
                        if available.get(entry.spec.name) is entry.tool]
             offered = {entry.spec.name: entry for entry in current}
+            # Only a fresh, journaled Chat can create a task without a model.
+            # single_tool has checked the exact built-in binding. Refresh access
+            # above and use the normal executor for ownership and deduplication.
+            if (
+                native and turns == 1 and not all_tool_results
+                and task_to_confirm and task_to_confirm[0] == "add"
+                and executor._request_id and executor._request_scope
+                and executor._request_attempt_id and executor._request_fingerprint
+                and not executor._is_retry and selected_tool
+                and set(offered) == {"item_store"}
+                and offered["item_store"].write_allowed
+                and offered["item_store"].tool is selected_tool.tool
+            ):
+                from friday.agents.task_confirmation import create_task
+
+                text, result = create_task(executor, offered, task_to_confirm[1])
+                self._emit_turn_end(turns=turns, error=text is None)
+                return AgentResult(
+                    content=text or "I could not verify the save. Check your tasks.",
+                    tool_results=[result], turns=turns, metadata=total_usage,
+                )
             descriptions = describe(current, native=native)
             if descriptions != tool_descriptions and messages[0].role == Role.SYSTEM:
                 messages[0] = replace(messages[0], content=messages[0].text.replace(

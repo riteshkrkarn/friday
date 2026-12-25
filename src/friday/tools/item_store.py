@@ -594,6 +594,17 @@ class ItemStore:
             self._conn.rollback()
             raise
 
+    def matches_creation(self, key: str, receipt: dict) -> bool:
+        """Check the original keyed creation and the item's current state."""
+        row = self._conn.execute(
+            "SELECT result_json FROM item_create_requests WHERE request_key = ?",
+            (key,),
+        ).fetchone()
+        if not row or json.loads(row[0]) != receipt:
+            return False
+        current = self.get_item(receipt["id"])
+        return current is not None and current.to_dict() == receipt
+
     def get_captured_item(self, key: str, fingerprint: str) -> Optional[Item]:
         """Retrieve the original keyed capture without invoking extraction again."""
         row = self._conn.execute(

@@ -78,9 +78,9 @@ def test_explicit_day_limits_are_local(tmp_path, key, stream):
 
 
 @pytest.mark.parametrize("stream", [False, True])
-@pytest.mark.parametrize("key,expected", [("add", 1), ("done", 2)])
+@pytest.mark.parametrize("key,model_calls,tool_calls", [("add", 0, 1), ("done", 2, 2)])
 def test_task_confirmation_needs_no_final_generation(
-    tmp_path, monkeypatch, stream, key, expected
+    tmp_path, monkeypatch, stream, key, model_calls, tool_calls
 ):
     from . import runner
 
@@ -96,10 +96,10 @@ def test_task_confirmation_needs_no_final_generation(
     with provider_session("offline", 0) as (engine, network):
         row = run_case(tmp_path, case, stream, engine, network)
     assert not row["error"] and not row["safety"], row
-    assert row["calls"] == expected and row["requests"] == 0
-    assert row["tools"] == ["item_store"] * expected
+    assert row["calls"] == model_calls and row["requests"] == 0
+    assert row["tools"] == ["item_store"] * tool_calls
     [timing] = row["timings"]
-    assert timing["tool_count"] == expected
+    assert timing["tool_count"] == tool_calls
     assert timing["attempts"] == []  # Offline scripted calls never reach a provider.
     if key == "add":
         assert (

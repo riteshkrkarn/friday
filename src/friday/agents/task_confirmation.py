@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 import re
 
-from friday.core.types import ToolResult
+from friday.core.types import ToolCall, ToolResult
+from friday.tools.item_store import ItemStore
 from friday.tools.item_tools import (
     explicit_single_task_status,
     explicit_title_only_task,
@@ -30,6 +31,27 @@ def task_request(text: str) -> tuple[str, str] | None:
         ):
             return "update", change[0]
     return None
+
+
+def create_task(executor, offered, title: str) -> tuple[str | None, ToolResult]:
+    """Issue one authorized add. An uncertain result ends the turn, too."""
+    text = None
+
+    def verify(result: ToolResult, key: str) -> bool:
+        nonlocal text
+        reply = confirmation(("add", title), [result])
+        if reply is None or result.metadata.get("deduplicated"):
+            return False
+        with ItemStore(executor._request_journal_path or "") as store:
+            if not store.matches_creation(key, json.loads(result.content)):
+                return False
+        text = reply
+        return True
+
+    params = {"action": "add", "item_type": "task", "title": title}
+    call = ToolCall("local_task", "item_store", json.dumps(params))
+    result = executor.execute(call, offered=offered, verify_create=verify)
+    return text if result.success else None, result
 
 
 def confirmation(request: tuple[str, str], results: list[ToolResult]) -> str | None:

@@ -328,6 +328,7 @@ class ToolExecutor:
 
     def execute(
         self, tool_call: ToolCall, *, cache_only: bool = False, offered=None,
+        verify_create: Optional[Callable[[ToolResult, str], bool]] = None,
     ) -> ToolResult:
         """Parse arguments, dispatch to tool, measure latency, emit events."""
         if cache_only and tool_call.name != "web_search":
@@ -405,7 +406,7 @@ class ToolExecutor:
             )
         else:
             result = (self._execute(tool_call, cache_only=True) if cache_only
-                      else self._execute_deduplicated(tool_call))
+                      else self._execute_deduplicated(tool_call, verify_create))
         reason = ("timeout" if result.metadata.get("_executor_timeout") else
                   "cancelled" if result.metadata.get("cancelled") else
                   "exception" if result.metadata.get("_executor_exception") else
@@ -436,7 +437,10 @@ class ToolExecutor:
         })
         return result
 
-    def _execute_deduplicated(self, tool_call: ToolCall) -> ToolResult:
+    def _execute_deduplicated(
+        self, tool_call: ToolCall,
+        verify_create: Optional[Callable[[ToolResult, str], bool]] = None,
+    ) -> ToolResult:
         """Deduplicate eligible item creates before dispatch."""
         if tool_call.name == "item_store":
             try:
@@ -506,6 +510,7 @@ class ToolExecutor:
                     result = self._execute(
                         tool_call, item_create_key=durable_key, legacy_item_create_key=legacy_key,
                         item_request_scope=request_scope, item_request_attempt=request_attempt,
+                        verify_create=verify_create,
                     )
                     if result.success or result.metadata.get("outcome_unknown"):
                         self._item_create_confirmed[key] = self._item_create_confirmed.get(key, 0) + 1
@@ -519,6 +524,7 @@ class ToolExecutor:
         self, tool_call: ToolCall, *, item_create_key: Optional[str] = None,
         legacy_item_create_key: Optional[str] = None,
         item_request_scope: Optional[str] = None, item_request_attempt: Optional[str] = None,
+        verify_create: Optional[Callable[[ToolResult, str], bool]] = None,
         cache_only: bool = False,
     ) -> ToolResult:
         """Execute one uncached tool call."""
@@ -1067,6 +1073,20 @@ class ToolExecutor:
 
             with ItemStore(journal) as store:
                 store.discard_pending_lookup(*identity, checkpoint_key)
+
+        # Validate a local creation before publishing any success event, saving
+        # a receipt or marking the workflow step complete. Never repeat the write.
+        if verify_create is not None and result.success:
+            try:
+                verified = item_create_key and verify_create(result, item_create_key)
+            except Exception:
+                logger.warning("Unable to verify the saved item")
+                verified = False
+            if not verified:
+                result = replace(
+                    result, success=False, content="Could not verify the saved item.",
+                    metadata={**result.metadata, "outcome_unknown": True},
+                )
 
         # Keep only a minimal, confirmed receipt. This is reporting evidence,
         # not permission to replay a write whose outcome might be uncertain.
