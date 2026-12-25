@@ -199,6 +199,60 @@ def sse(*frames):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "model, pieces",
+    [
+        ("meta/llama-4-scout-17b-16e-instruct", [17, ":", 30]),
+        ("qwen/qwen2.5-coder-32b-instruct", [1, 7, ":", 3, 0]),
+        ("mistralai/mistral-small-3.1-24b-instruct", [1, 7, ":", 3, 0]),
+        ("mistral/mistral-7b-instruct-v0.2-lora", [1, 7, ":", 3, 0]),
+    ],
+)
+async def test_numeric_stream_deltas_keep_zero_and_settle_usage(
+    cfg, respx_mock, model, pieces
+):
+    engine = _make_engine("cloudflare", cfg)
+    model = "cloudflare/" + model
+    frames = [
+        {"choices": [{"delta": {"content": part}}]}
+        for part in (0, " at ", *pieces, " IST ", 0.5)
+    ]
+    frames.extend(
+        [
+            {"choices": [{"delta": {}, "finish_reason": "stop"}]},
+            {"choices": [], "usage": USAGE},
+        ]
+    )
+    respx_mock.post(URL).respond(200, text=sse(*frames))
+    chunks = [c async for c in engine.stream_full(MSG, model=model)]
+    assert chunks[-1].finish_reason == "stop" and chunks[-1].usage == USAGE
+    assert "".join(c.content for c in chunks[:-1]) == "0 at 17:30 IST 0.5"
+    tokens = [t async for t in engine.stream(MSG, model=model)]
+    assert "".join(tokens) == "0 at 17:30 IST 0.5"
+    assert spent(cfg.intelligence.quota_db) == 2 * USAGE["neurons"]
+
+
+@pytest.mark.asyncio
+async def test_stream_preserves_tool_arguments_and_rejects_invalid_text(
+    cfg, respx_mock
+):
+    engine = _make_engine("cloudflare", cfg)
+    call = {"index": 0, "function": {"arguments": '{"time":0}'}}
+    result = sse(
+        {"choices": [{"delta": {"content": None, "tool_calls": [call]}}]},
+        {"choices": [{"delta": {}, "finish_reason": "tool_calls"}]},
+        {"choices": [], "usage": USAGE},
+    )
+    route = respx_mock.post(URL).respond(200, text=result)
+    chunks = [c async for c in engine.stream_full(MSG, model=MODEL)]
+    assert chunks[0].tool_calls == [call]
+    route.respond(200, text=sse({"choices": [{"delta": {"content": False}}]}))
+    with pytest.raises(EngineConnectionError, match="text delta"):
+        await anext(engine.stream(MSG, model=MODEL))
+    assert spent(cfg.intelligence.quota_db) > USAGE["neurons"]
+
+
+@pytest.mark.asyncio
 async def test_streaming_usage_and_early_close(cfg, respx_mock):
     result = sse(
         {"choices": [{"delta": {"reasoning": "private"}}]},

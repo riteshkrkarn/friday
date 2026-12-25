@@ -275,9 +275,19 @@ class CloudflareEngine(InferenceEngine):
                     packet = json.loads(raw)
                     if packet.get("error") or packet.get("errors"):
                         raise EngineConnectionError("Cloudflare stream failed")
+                    # Some Workers AI models send digits as JSON numbers.
+                    # Normalize before the first-token check so zero survives.
+                    choices = packet.get("choices") or []
+                    for choice in choices:
+                        delta = choice.get("delta") or {}
+                        value = delta.get("content")
+                        if type(value) in (int, float):
+                            delta["content"] = str(value)
+                        elif value is not None and not isinstance(value, str):
+                            raise EngineConnectionError("Invalid Cloudflare text delta")
                     attempt.observe(packet)
                     usage = packet.get("usage") or usage
-                    for choice in packet.get("choices") or []:
+                    for choice in choices:
                         delta = choice.get("delta") or {}
                         finish = choice.get("finish_reason") or finish
                         if delta.get("content") or delta.get("tool_calls"):
