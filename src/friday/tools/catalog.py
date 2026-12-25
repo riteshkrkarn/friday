@@ -147,6 +147,7 @@ def read_only_tool(tool):
     """Only reviewed implementations can qualify for read-only retries."""
     from friday.skills.integrations import IntegrationTool
     from friday.tools.calculator import CalculatorTool
+    from friday.tools.delivery import DeliveryLocationTool
     from friday.tools.file_read import FileReadTool
     from friday.tools.think import ThinkTool
     from friday.tools.web_search import WebSearchTool
@@ -165,6 +166,7 @@ def read_only_tool(tool):
         return type(tool) is _ConversationHistoryTool
     return type(tool) in (
         ThinkTool, CalculatorTool, FileReadTool, WebSearchTool, IntegrationTool,
+        DeliveryLocationTool,
     )
 
 
