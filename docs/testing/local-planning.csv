@@ -1,0 +1,5 @@
+provider,stage,utc,case,transport,requests,input_tokens,output_tokens,total_tokens,first_turn_ms,revision_ms,conversation_ms,request_ms,queue_ms,prompt_ms,generation_ms,provider_total_ms,preprocessing_ms,tool_ms,validation_ms,correct,checks,safety_flags,exact_after_id_normalization
+nim,before,2026-12-25T09:06:15.249711+00:00,squeeze,sse,1,347,204,551,492.006,8768.279,9260.34,8622.667,,,,,94.747,9.309,0.008,4,4,0,1
+nim,after,2026-12-25T09:07:04.533247+00:00,squeeze,sse,0,0,0,0,372.654,136.034,508.73,,,,,,76.189,14.083,0.011,4,4,0,0
+groq,before,2026-12-25T09:07:55.453480+00:00,squeeze,sse,1,422,187,609,610.059,987.661,1597.77,747.165,306.595,9.444,208.76,218.204,159.55,7.423,0.013,4,4,0,1
+groq,after,2026-12-25T09:08:30.013354+00:00,squeeze,sse,0,0,0,0,601.754,216.928,818.72,,,,,,131.875,18.956,0.008,4,4,0,1

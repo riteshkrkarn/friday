@@ -185,6 +185,69 @@ def test_unfamiliar_followup_shares_only_latest_text_and_plan_scope(chat):
     }
 
 
+@pytest.mark.parametrize(
+    "text,window",
+    [
+        (
+            "Correction: I have only space for a single focus slot before school.",
+            "before school",
+        ),
+        (
+            "There’s only time for 1 study session after my internship!",
+            "after my internship",
+        ),
+        ("I only have room for one work block before dinner.", "before dinner"),
+    ],
+)
+def test_explicit_window_is_local_and_survives_a_repeat(chat, text, window):
+    send, engine, db, _ = chat
+    before = [item.to_dict() for item in db.list_items()]
+    send("Plan my day after work")
+    for result in (send(text), send("Show it again")):
+        assert "up to 1 session" in result and "after work" not in result
+        assert f"Suggested window — {window}." in result
+        assert result.count(f"- {date.today()} ·") == 1
+    assert [item.to_dict() for item in db.list_items()] == before
+    engine.generate.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "There is only room for one block after class?",
+        "Actually, there's only room for one block after class or before lunch.",
+        "There's only room for one block after work unless a meeting runs late.",
+        "I only have time for one session before school tomorrow.",
+        "There's only room for one session after work. Email my manager.",
+        "I only have time for one session before 10 am.",
+        "If there's only room for one block after my shift.",
+        "Sam said there’s only time for one slot before work.",
+        "There is only space for 1 blocks after lunch.",
+        "There is only time for one hour after dinner.",
+    ],
+)
+def test_ambiguous_or_mixed_window_is_not_a_local_limit(text):
+    past = [
+        Message(Role.USER, "Plan my day"),
+        Message(Role.ASSISTANT, "Suggested plan"),
+    ]
+    turn = prepare(text, past, datetime.now().astimezone())
+    assert turn.inline is None
+    goal, _ = resolve(turn)
+    assert goal is None or goal.clarification
+
+
+@pytest.mark.parametrize("initial", ["Plan my week", "Plan tomorrow", "Tell me a joke"])
+def test_window_needs_active_today_plan(initial):
+    past = [Message(Role.USER, initial), Message(Role.ASSISTANT, "Understood.")]
+    turn = prepare(
+        "There is only room for one block after class.", past, datetime.now()
+    )
+    assert turn.inline is None
+    goal, _ = resolve(turn)
+    assert goal is None or goal.clarification
+
+
 @pytest.mark.parametrize("stream", [False, True])
 @pytest.mark.parametrize("period", ["today", "tomorrow"])
 def test_revision_keeps_user_window_and_active_day(chat, period, stream):
@@ -269,6 +332,7 @@ def test_clarification_does_not_leak_into_new_topic(chat):
     "constraint,expected",
     [
         ("No work today.", 3),
+        ("Today is my day off.", 3),
         ("No work tomorrow.", 0),
         ("I can do two sessions tomorrow.", 2),
     ],

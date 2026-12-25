@@ -1,0 +1,37 @@
+test,prior_user_turn,user_turn,expected,observed,model_calls
+Chat,Today’s completely booked for travel! I have zero time to work.,Could you plan my day?,zero sessions,JSON and SSE passed,0
+Chat,Today is completely booked with travel. No time to study!,Could you plan my day?,zero sessions,JSON and SSE passed,0
+Chat,NOTHING on my schedule today please! I need the day off!,Could you plan my day?,zero sessions,JSON and SSE passed,0
+Chat,I have taken today off.,Could you plan my day?,zero sessions,JSON and SSE passed,0
+Chat,,I am taking the day off today. Would you organize my day?,zero sessions,JSON and SSE passed,0
+Chat,,Could you please structure my day? I need today off!,zero sessions,JSON and SSE passed,0
+Chat,,Please organise my day. I’m taking today off.,zero sessions,JSON and SSE passed,0
+Chat,,I’ve taken today off. How can I plan my day?,zero sessions,JSON and SSE passed,0
+Chat,Plan my day in three sessions.,There is only space for one focus block after classes.,one session after classes,JSON and SSE passed,0
+Chat,Plan my day in three sessions.,Actually I only have time for a single study slot before my shift.,one session before my shift,JSON and SSE passed,0
+Chat,Plan my day in three sessions.,I have only room for 1 work session after school.,one session after school,JSON and SSE passed,0
+Chat,Plan my day in three sessions.,There’s only room for a block before my lunch.,one session before my lunch,JSON and SSE passed,0
+day limit,,Today is my day off if the launch moves.,no inferred limit,passed,0
+day limit,,Today is my day off?,no inferred limit,passed,0
+day limit,,Could I take today off?,no inferred limit,passed,0
+day limit,,Today is fully booked for travel. I still have time to study.,no inferred limit,passed,0
+day limit,,My assistant says I need today off.,no inferred limit,passed,0
+day limit,,Today is fully booked with travel. Zero time to work until 5.,no inferred limit,passed,0
+day limit,,I need today off except for class.,no inferred limit,passed,0
+day limit,,Today is completely booked with travel. No time to study unless I get home early.,no inferred limit,passed,0
+day limit,,I am taking today off work. Can you plan study sessions?,no inferred limit,passed,0
+day limit,,I have not taken today off.,no inferred limit,passed,0
+day limit,,Tomorrow is my day off. Could you structure my day?,no inferred limit,passed,0
+day limit,,I’m taking today off. How can I plan my week?,no inferred limit,passed,0
+revision,Plan my day,"There's only time for a block before class, maybe.",no inferred window or plan,passed,0
+revision,Plan my day,I only have time for a single session after one meeting.,no inferred window or plan,passed,0
+revision,Plan my day,There's only room for one block after class on Friday.,no inferred window or plan,passed,0
+revision,Plan my day,There is only time for 1 session after class or after my shift.,no inferred window or plan,passed,0
+revision,Plan my day,There is only room for a slot after school?,no inferred window or plan,passed,0
+revision,Plan my day,"If I only have space for 1 session after class, what then?",no inferred window or plan,passed,0
+revision,Plan my day,I don't have room for one session before lunch.,no inferred window or plan,passed,0
+revision,Plan my day,There's only time for a session before 8.,no inferred window or plan,passed,0
+revision,Plan my day,I only have time for a single session after lunch. Set a reminder.,no inferred window or plan,passed,0
+revision,Plan my day,I only have time for a block after work this weekend.,no inferred window or plan,passed,0
+revision,Plan my day,I only have room for 1 or 2 slots after class.,no inferred window or plan,passed,0
+revision,Plan my day,"Actually, there is only room for zero blocks before my shift.",no inferred window or plan,passed,0

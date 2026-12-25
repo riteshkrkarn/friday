@@ -23,7 +23,7 @@ pytestmark = pytest.mark.skipif(
 
 @pytest.mark.parametrize(
     "previous,request_text,expected",
-    # The other ten cases are verified offline with a zero-call assertion.
+    # Local cases are verified offline with a zero-call assertion.
     [(text, "Plan my day", count) for text, count, local in BASELINE if not local]
     + [
         ("", "How should I structure my day? I can squeeze in two blocks.", 2),
@@ -45,9 +45,9 @@ def check_live_plan(
         assert os.getenv("GROQ_API_KEY"), "Set GROQ_API_KEY"
         engine = CloudEngine()
     else:
-        assert model.startswith("nvidia/") and os.getenv(
-            "NIM_API_KEY"
-        ), "Set NIM_API_KEY"
+        assert model.startswith("nvidia/") and os.getenv("NIM_API_KEY"), (
+            "Set NIM_API_KEY"
+        )
         engine = NIMEngine(host="https://integrate.api.nvidia.com")
     calls = []
     generate = engine.generate

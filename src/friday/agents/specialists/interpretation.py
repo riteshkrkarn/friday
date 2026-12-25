@@ -58,11 +58,19 @@ _EXCLUDE = re.compile(r"https?://|[<>]|\b(?:password|secret|token|api key)\b", r
 _NUMBERS = re.compile(rf"\b({NUMBER})\b", re.I)
 _DURATION = re.compile(r"\b(?:hours?|minutes?|mins?|hrs?)\b", re.I)
 _TIME_REFERENCE = re.compile(r"\b(?:before|after)\b(?! all\b)", re.I)
+_WINDOW = (
+    r"(?P<window>(?:before|after) "
+    r"(?:my )?(?:class|classes|work|school|lunch|dinner|shift|internship))"
+)
 _SESSION_WINDOW = re.compile(
     rf"\b(?P<count>{NUMBER}|a(?: single)?) (?:work |study |focus )?"
-    r"(?:sessions?|blocks?|slots?) (?P<window>(?:before|after) "
-    r"(?:my )?(?:class|classes|work|school|lunch|dinner|shift|internship))$",
+    rf"(?:sessions?|blocks?|slots?) {_WINDOW}$",
     re.I,
+)
+_ONE_SESSION = re.compile(
+    r"(?:(?:actually|correction|update)[,:]? )?"
+    r"(?:there(?:'s| is) only|i (?:only have|have only)) (?:room|space|time) for "
+    rf"(?:one|1|a(?: single)?) (?:work |study |focus )?(?:session|block|slot) {_WINDOW}"
 )
 SESSION_QUESTION = "How many work sessions should I plan? Zero keeps the day free."
 DATE_QUESTION = "I can plan today or this week. Which would you like?"
@@ -153,6 +161,15 @@ def possible_revision(text: str) -> bool:
 def _literal(text: str) -> str:
     # Model quotes sometimes omit the user's final full stop.
     return " ".join(text.split()).rstrip(".!?")
+
+
+def single_session_revision(text: str) -> Limit | None:
+    """Accept one explicit limit and one literal window on an active day plan."""
+    if len(text) <= 500:
+        line = " ".join(text.lower().replace("’", "'").split()).rstrip(".!")
+        if match := _ONE_SESSION.fullmatch(line):
+            return Limit("today", 1, match["window"])
+    return None
 
 
 def _tomorrow(goal):

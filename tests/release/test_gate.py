@@ -67,7 +67,9 @@ def test_scoped_dates_are_local(tmp_path, key, stream):
     assert row["calls"] == row["requests"] == 0
 
 
-@pytest.mark.parametrize("key", ["capacity", "tight", "short"])
+@pytest.mark.parametrize(
+    "key", ["capacity", "tight", "short", "base-18", "travel", "off", "squeeze"]
+)
 @pytest.mark.parametrize("stream", [False, True])
 def test_explicit_day_limits_are_local(tmp_path, key, stream):
     case = next(c for c in CASES if c.key == key)

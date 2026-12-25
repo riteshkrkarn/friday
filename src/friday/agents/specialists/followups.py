@@ -25,6 +25,7 @@ from .interpretation import (
     SESSION_QUESTION,
     planning_candidate,
     possible_revision,
+    single_session_revision,
 )
 from .language import NUMBER, number
 from .routing import MAX_SESSIONS, Objective, propose, restricted
@@ -110,6 +111,9 @@ def _scope(goal, day):
 
 def _contextual_limit(text, plan, day):
     """An undated reply to tomorrow's plan belongs to tomorrow."""
+    if plan.kind == "plan" and plan.days == 1 and plan.day == day and not plan.urls:
+        if revision := single_session_revision(text):
+            return revision
     limit = parse_limit(text)
     if (
         not limit
@@ -157,6 +161,10 @@ def _prior_plan(state):
                 goal = replace(goal, sessions=n, explicit_sessions=True)
         elif goal and (limit := _contextual_limit(text, goal, day)):
             limits.append((position, limit))
+            # A repeated plan must not restore the original request's window
+            # over the user's later, explicit correction.
+            if limit.period == _scope(goal, day) and limit.window:
+                goal = replace(goal, window=limit.window)
             if limit.period == "duration" and goal.days == 1:
                 when = "tomorrow" if limit.window.endswith("tomorrow") else "today"
                 goal = _shift(goal, day, when)

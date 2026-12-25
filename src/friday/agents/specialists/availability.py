@@ -52,9 +52,24 @@ _WINDOW = re.compile(
     r"i (?:prefer (?:to )?|usually |can only )(?:work|study|working|studying) "
     r"(?:in the (evening|morning|afternoon)s?|(after (?:work|class)))"
 )
-_BOUNDED_DAY = re.compile(
+_DAY_REQUEST = (
     r"(?:(?:can|could|would) you (?:please )?|how (?:can|should) i |please )?"
     r"(?:plan|structure|organi[sz]e) my day"
+)
+# Require both parts of a travel or empty-calendar statement. Neither
+# travelling nor having nothing scheduled is itself a request for rest.
+_DAY_OFF = (
+    r"(?:i(?:'m| am) taking (?:today off|the day off today)|"
+    r"i(?:'ve| have) taken today off|i need today off|today is my day off|"
+    r"nothing on my schedule today(?:,? please)?[.!] i need the day off|"
+    r"today(?:'s| is) (?:fully|completely) booked (?:with|for) travel[.!] "
+    r"(?:i have )?(?:no|zero) time (?:for (?:work|study)|to (?:work|study)))"
+)
+_REST_REQUEST = re.compile(
+    rf"(?:{_DAY_OFF}[.!] {_DAY_REQUEST}[.?!]?|{_DAY_REQUEST}[.?!] {_DAY_OFF}[.!]?)"
+)
+_BOUNDED_DAY = re.compile(
+    rf"{_DAY_REQUEST}"
     r"(?: with (?:only|just|at most) |"
     r"(?P<statement>[?.!,] i (?:only )?have) (?:space|room|time) for "
     r"(?:only |just |at most )?)"
@@ -93,11 +108,16 @@ def _counted_limit(match: re.Match, period: str) -> Limit | None:
     return Limit(period, count)
 
 
-def _bounded_day(text: str) -> Limit | None:
-    # Bare blocks or slots are meaningful only within a complete planning request.
+def _bounded_day(text: str, *, allow_statement: bool = False) -> Limit | None:
+    # A statement can constrain a plan, but cannot initiate one. Match the
+    # entire turn before splitting so exceptions and questions stay intact.
     if len(text) > 500:
         return None
-    line = " ".join(text.lower().split())
+    line = " ".join(text.lower().replace("’", "'").split())
+    if _REST_REQUEST.fullmatch(line) or (
+        allow_statement and re.fullmatch(_DAY_OFF, line.rstrip(".!"))
+    ):
+        return Limit("today", 0)
     match = _BOUNDED_DAY.fullmatch(line)
     if not match or (match["statement"] and line.endswith("?")):
         return None
@@ -161,7 +181,7 @@ def split_request(text: str):
 
 def statements(text):
     # Keep an inline limit on subsequent revisions of the same plan.
-    if limit := _bounded_day(text):
+    if limit := _bounded_day(text, allow_statement=True):
         yield limit
         return
     if re.match(r"(?:please )?plan (?:my |the )?(?:day|week)[,.!] ", text, re.I):
