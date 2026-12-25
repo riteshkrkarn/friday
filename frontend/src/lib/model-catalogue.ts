@@ -130,6 +130,20 @@ for (const [id, name] of Object.entries(vaaya)) {
   modelNames.set('vaaya/' + id, name + ' (Vaaya)');
 }
 
+const prepaid = {
+  'nabh/gpt-oss-20b': 'GPT-OSS 20B (Nabh)',
+  'freemodel/deepseek-v4.1-flash-1017': 'DeepSeek V4.1 Flash 1017 (FreeModel)',
+  'freemodel/glm-5.3-flash': 'GLM-5.3 Flash (FreeModel)',
+  'freemodel/claude-haiku-5.5': 'Claude Haiku 5.5 (FreeModel)',
+  'freemodel/gpt-6.2-astra': 'GPT-6.2 Astra (FreeModel)',
+  'freemodel/gpt-6-luna': 'GPT-6 Luna (FreeModel)',
+  'freemodel/grok-4.7': 'Grok 4.7 (FreeModel)',
+  'sarvam/sarvam-105b': 'Sarvam 105B (Sarvam)',
+  'sarvam/deepseekv4.1-flash-1214': 'DeepSeek V4.1 Flash 1214 (Sarvam)',
+  'sarvam/qwen38-27b': 'Qwen 3.8 27B (Sarvam)',
+};
+for (const [id, name] of Object.entries(prepaid)) modelNames.set(id, name);
+
 /** Display only. Keep provider-qualified IDs for selection and routing. */
 export function modelDisplayName(id: string): string {
   if (!id) return 'Choose a model';

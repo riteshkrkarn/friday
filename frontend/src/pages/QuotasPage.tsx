@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from 'react';
-import { ChevronDown, Cloud, Cpu, Gauge, Layers, RefreshCw, Search, Zap } from 'lucide-react';
+import { ChevronDown, Cloud, Cpu, Gauge, Layers, Orbit, Radio, RefreshCw, Sparkles, Search, Zap } from 'lucide-react';
 import { PageHeader } from '../components/transit';
 import { modelDisplayName } from '../lib/model-catalogue';
-import { useQuotas, type Compression, type Metric, type Model, type Provider,
+import { useQuotas, type Compression, type CreditBudget, type Metric, type Model, type Provider,
   type Rolling, type RollingModel, type Workers } from '../components/Dashboard/useQuotas';
 import './QuotasPage.css';
 
@@ -11,11 +11,14 @@ const providers = {
   cloudflare: { title: 'Cloudflare', icon: Cloud },
   nvidia: { title: 'NVIDIA NIM', icon: Cpu },
   vaaya: { title: 'Vaaya', icon: Layers },
+  nabh: { title: 'Nabh', icon: Orbit },
+  freemodel: { title: 'FreeModel', icon: Radio },
+  sarvam: { title: 'Sarvam', icon: Sparkles },
 };
 const fmt = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
 const number = (n: number) => n > 0 && n < 0.001 ? '<0.001' : fmt.format(n);
 const localTime = (at: number) => new Date(at * 1000).toLocaleTimeString();
-const label = (id: string) => modelDisplayName(id).replace(' (Cloudflare)', '').replace(' (Vaaya)', '');
+const label = (id: string) => modelDisplayName(id).replace(/ \((Cloudflare|Vaaya|Nabh|Sarvam|FreeModel)\)$/, '');
 
 function waitTime(seconds: number) {
   const n = Math.ceil(seconds);
@@ -50,8 +53,24 @@ function Gateway({ id, selected, select, children }: {
   </button>;
 }
 
+const credit = (budget: CreditBudget, value: number) =>
+  budget.unit === 'INR' ? '\u20b9' + number(value) : number(value) + ' plan tokens';
+
+function Wallet({ budget, provider, now }: { budget: CreditBudget; provider: Provider; now: number }) {
+  return <div className="quota-pool">
+    <strong>{credit(budget, budget.remaining)} left</strong>
+    <span>{credit(budget, budget.used)} of {credit(budget, budget.limit)} used in Friday</span>
+    {budget.held > 0 && <span>{credit(budget, budget.held)} reserved</span>}
+    {budget.reset_at != null && <span>
+      {provider === 'nabh' ? 'Monthly reset' : 'Next local release'} <Clock at={budget.reset_at} now={now} />
+    </span>}
+    <Meter used={budget.limit - budget.remaining} limit={budget.limit} />
+  </div>;
+}
+
 function Summary({ data }: { data: Rolling }) {
   if (!data.enabled) return <span>Tracking off</span>;
+  if (data.budget) return <span><strong>{credit(data.budget, data.budget.remaining)}</strong> left</span>;
   const daily = data.shared ? [data.shared.rpd] : data.models.map(m => m.metrics.rpd);
   const known = daily.length > 0 && daily.every(m => m.remaining != null);
   const total = daily.reduce((n, m) => n + (known ? m.remaining! : m.used), 0);
@@ -93,8 +112,8 @@ function Name({ model }: { model: Model }) {
 
 const units = { rpd: 'Requests · 24h', tpd: 'Tokens · 24h', rpm: 'Requests · 1m', tpm: 'Tokens · 1m' };
 
-function RollingRow({ model, minute, now, shared = false, fixedDay }: {
-  model: RollingModel; minute: boolean; now: number; shared?: boolean; fixedDay?: boolean;
+function RollingRow({ model, minute, now, shared = false, fixedDay, budget }: {
+  model: RollingModel; minute: boolean; now: number; shared?: boolean; fixedDay?: boolean; budget?: CreditBudget;
 }) {
   const m = model.metrics;
   const requests = minute ? m.rpm : m.rpd;
@@ -120,6 +139,9 @@ function RollingRow({ model, minute, now, shared = false, fixedDay }: {
     </button>
     {open && <div className="quota-detail">
       {!shared && <code>{model.id}</code>}
+      {!shared && budget && <p className="quota-note">
+        {credit(budget, budget.models[model.id] ?? 0)} used in this budget period
+      </p>}
       {(Object.keys(units) as (keyof typeof units)[]).map(key =>
         <div key={key}>
           <b>{fixedDay ? units[key].replace('24h', 'Today IST') : units[key]}</b>
@@ -145,7 +167,7 @@ function RollingList({ data, minute, now, query, fixedDay }: {
     })}
     <div className="quota-row quota-columns"><span>Model</span><span>Requests</span><span>Tokens</span><span>Reset / release</span></div>
     {pool && <RollingRow fixedDay={fixedDay} shared model={{ id: '', role: '', metrics: shared, cooldown_until: data.cooldown_until ?? null }} minute={minute} now={now} />}
-    {models.map(model => <RollingRow fixedDay={fixedDay} key={model.id} model={model} minute={minute} now={now} />)}
+    {models.map(model => <RollingRow fixedDay={fixedDay} key={model.id} model={model} budget={data.budget} minute={minute} now={now} />)}
     {!models.length && <NoResults query={query} />}
   </>;
 }
@@ -271,9 +293,16 @@ export function QuotasPage() {
                   ? 'All models share one UTC-day budget. Reservations count until Cloudflare reports a final cost.'
                   : vaaya
                     ? 'All four free models share one token budget. It resets at midnight IST. The request limit rolls over one minute.'
+                  : provider === 'nabh'
+                    ? 'Public Chat only. The monthly credit budget resets on the first of the month, India time. The table shows rolling request and token usage.'
+                  : provider === 'freemodel'
+                    ? 'Public Chat only. Friday estimates weighted plan tokens over the last 30 days. Your account cycle can differ. Claim free tokens in FreeModel.'
+                  : provider === 'sarvam'
+                    ? 'Manual public Chat only. The one-time credit budget never resets. Friday estimates spend at published model rates.'
                   : provider === 'groq'
                     ? 'Each balance uses the lower of Friday’s rolling allowance and Groq’s latest estimate. Select a row for local usage and reset times.'
                     : 'NVIDIA limits can vary. Friday shows recorded usage and any reported limits or cooldowns. Select a row for details.'}</p>
+                {'budget' in group && group.budget && <Wallet budget={group.budget} provider={provider} now={now} />}
                 {worker ? <WorkerList data={data.cloudflare} query={query} now={now} /> :
                   <RollingList fixedDay={vaaya} key={provider} data={data[provider]!} query={query} minute={minute} now={now} />}
               </>}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch } from '../../lib/api';
 
-export type Provider = 'groq' | 'cloudflare' | 'nvidia' | 'vaaya';
+export type Provider = 'groq' | 'cloudflare' | 'nvidia' | 'vaaya' | 'nabh' | 'sarvam' | 'freemodel';
 export interface Metric {
   used: number;
   limit: number | null;
@@ -23,7 +23,17 @@ export interface RollingModel extends Model {
   metrics: Metrics;
   cooldown_until: number | null;
 }
+export interface CreditBudget {
+  unit: 'INR' | 'tokens';
+  limit: number;
+  remaining: number;
+  used: number;
+  held: number;
+  reset_at: number | null;
+  models: Record<string, number>;
+}
 export interface Rolling {
+  budget?: CreditBudget;
   enabled: boolean;
   models: RollingModel[];
   shared?: Metrics;
@@ -49,6 +59,9 @@ export type Snapshot = { enabled: false } | {
   groq: Rolling;
   nvidia: Rolling;
   vaaya?: Rolling;
+  nabh?: Rolling;
+  sarvam?: Rolling;
+  freemodel?: Rolling;
   cloudflare: Workers;
 };
 

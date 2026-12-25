@@ -9,9 +9,11 @@ from collections import defaultdict
 from contextlib import closing
 
 from friday.core.ai_metering import _label
+from friday.engine import credit_budget
 from friday.engine.cloudflare import _DAY, _MICRO, NeuronBudget
 from friday.engine.cloudflare_models import CHAT_MODELS
 from friday.engine.multi import fallback_router
+from friday.engine.public_chat import CONTEXTS, MAINTENANCE
 from friday.engine.quotas import vaaya_day_start
 from friday.engine.vaaya import CHAT_MODELS as VAAYA_MODELS
 
@@ -24,6 +26,9 @@ def _models(ai, provider, router):
         names.extend(CHAT_MODELS)
     elif provider == "vaaya":
         names.extend(VAAYA_MODELS)
+    elif provider in credit_budget.CAPS:
+        names.extend(m for m in CONTEXTS if m.startswith(provider + "/"))
+        roles.update({m: "Maintenance" for m in MAINTENANCE if m in names})
     elif router:
         if provider == "groq":
             names.extend(
@@ -205,18 +210,28 @@ def quota_snapshot(quotas, ai, engine):
         }
         now = quotas.clock()
         data = {"enabled": True, "as_of": now}
-        for provider in ("groq", "cloudflare", "nvidia", "vaaya"):
-            if provider == "vaaya":
+        providers = ("groq", "cloudflare", "nvidia", *credit_budget.PUBLIC_PROVIDERS)
+        for provider in providers:
+            if provider in credit_budget.PUBLIC_PROVIDERS:
                 rule = quotas.limits.get(provider, {})
                 if not (
-                    rule.get("tpd") and rule.get("rpm")
-                    and os.getenv("VAAYA_API_KEY", "").strip()
+                    credit_budget.enabled(provider, rule)
+                    and os.getenv(provider.upper() + "_API_KEY", "").strip()
                 ):
                     data[provider] = {"enabled": False, "models": []}
                     continue
             names = _models(ai, provider, router)
+            if provider == "sarvam":
+                for model in names:
+                    if not credit_budget.rates_current(model, now):
+                        names[model] = "Pricing expired"
             if provider == "cloudflare":
                 data[provider] = _workers(db, tables, now, quotas, names)
             else:
                 data[provider] = _rolling(db, tables, now, quotas, provider, names)
+                if provider in credit_budget.CAPS:
+                    data[provider]["budget"] = credit_budget.summary(
+                        db, quotas.account(provider), quotas.limits[provider], now,
+                        exists="gateway_spend" in tables,
+                    )
         return data

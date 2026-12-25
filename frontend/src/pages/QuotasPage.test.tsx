@@ -103,6 +103,32 @@ it('shows one shared Vaaya balance and the IST reset separately from minute limi
   expect(view.textContent).not.toContain('Daily reset');
 });
 
+it('separates lifetime, monthly and rolling public gateway budgets', async () => {
+  const base = snapshot();
+  const budget = { unit: 'INR', limit: 100, used: 0.03, remaining: 99.97, held: 0,
+    reset_at: null, models: { 'sarvam/sarvam-105b': 0.03 } };
+  fetch.mockResolvedValueOnce(Response.json({
+    ...base,
+    sarvam: { ...base.vaaya, budget, models: [
+      { ...base.vaaya.models[0], id: 'sarvam/sarvam-105b' },
+    ] },
+    nabh: { ...base.vaaya, budget: { ...budget, limit: 50, remaining: 49.97, reset_at: at + 500 } },
+    freemodel: { ...base.vaaya, budget: { ...budget, unit: 'tokens', used: 300, held: 33,
+      remaining: 700, limit: 1000, reset_at: at + 120 } },
+  }));
+  await act(async () => root.render(<QuotasPage />));
+  await click('Sarvam');
+  expect(view.textContent).toContain('never resets');
+  expect(view.querySelector('.quota-pool')?.textContent).toContain('₹99.97 left');
+  await click('105B');
+  expect(view.textContent).toContain('₹0.03 used in this budget period');
+  await click('Nabh');
+  expect(view.textContent).toContain('Monthly reset');
+  await click('FreeModel');
+  expect(view.textContent).toContain('Next local release');
+  expect(view.textContent).toContain('33 plan tokens reserved');
+});
+
 it('refreshes, flags stale data and recovers on manual refresh', async () => {
   fetch.mockResolvedValueOnce(Response.json(snapshot()))
     .mockResolvedValueOnce(new Response(null, { status: 503 }))
