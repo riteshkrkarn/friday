@@ -211,6 +211,12 @@ def workflow_access(snapshot, choices):
     return {"chat": chat, "elsewhere": elsewhere, "setup": setup}
 
 
+_REMINDER_RULES = (
+    "A reminder preview sends nothing. Email and Telegram require configured "
+    "channels. Saving a task does not schedule a one-time reminder."
+)
+
+
 def describe_workflows(snapshot, *, include_tools=True, tools_only=False):
     groups = (
         {"chat": [], "elsewhere": [], "setup": _tool_setup(snapshot)}
@@ -245,20 +251,11 @@ def describe_workflows(snapshot, *, include_tools=True, tools_only=False):
     if include_tools and snapshot["chat_tools"]:
         lines.append("Tool results may also be sent to the selected chat model.")
     if not tools_only:
-        lines.append(
-            "A reminder preview sends nothing. Email and Telegram require configured "
-            "channels. Saving a task does not schedule a one-time reminder."
-        )
+        lines.append(_REMINDER_RULES)
     return "\n\n".join(lines)
 
 
-def capability_instructions(snapshot: dict) -> str:
-    """Build a concise, runtime-specific description for the assistant."""
-    tool_lines = [f"- {tool['name']}" for tool in snapshot["chat_tools"]]
-    if snapshot.get("agent") == "native_openhands" and "workflows" in snapshot:
-        # The native agent refreshes the actual list before each model call.
-        # The separate retry fingerprint still includes the original names.
-        tool_lines = ["- Use only the current tool list supplied with this request."]
+def _capability_directory(snapshot: dict) -> str:
     features = snapshot["features"]
     feature_lines = [
         f"- {label}: {'available' if features[key] else 'not currently available'}"
@@ -276,18 +273,36 @@ def capability_instructions(snapshot: dict) -> str:
             ("automatic_memory_enabled", "Automatic memory service"),
         )
     ]
+    workflows = (
+        "\n" + describe_workflows(snapshot, include_tools=False)
+        if "workflows" in snapshot
+        else ""
+    )
+    return (
+        workflows
+        + "\nProduct features accessible elsewhere, not necessarily as chat tools:\n"
+        + "\n".join(feature_lines)
+    )
+
+
+def capability_instructions(snapshot: dict, *, include_directory: bool = True) -> str:
+    """Keep authorization and reporting instructions in both prompt variants."""
+    tool_lines = [f"- {tool['name']}" for tool in snapshot["chat_tools"]]
+    native = snapshot.get("agent") == "native_openhands" and "workflows" in snapshot
+    if native:
+        # The native agent refreshes the actual list before each model call.
+        # The separate retry fingerprint still includes the original names.
+        tool_lines = ["- Use only the current tool list supplied with this request."]
     return (
         "Friday runtime capabilities for this request:\n"
         "Tools exposed to this chat (tool access may still require "
         "credentials or permission):\n"
         + ("\n".join(tool_lines) if tool_lines else "- None")
         + (
-            "\n" + describe_workflows(snapshot, include_tools=False)
-            if "workflows" in snapshot
-            else ""
+            _capability_directory(snapshot)
+            if include_directory or not native
+            else "\n" + _REMINDER_RULES
         )
-        + "\nProduct features accessible elsewhere, not necessarily as chat tools:\n"
-        + "\n".join(feature_lines)
         + "\nConnected sources, email and Telegram require separate configuration; "
         "do not claim they are connected without evidence. Explain capabilities "
         "accurately when asked. For a broad question about your abilities, cover "
