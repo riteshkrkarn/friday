@@ -746,11 +746,16 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             and not context.memory_results and not self._executor._is_retry
             and self._can_direct_lookup()
         ):
-            from friday.agents.tool_selection import local_call, single_tool
             from friday.agents.task_confirmation import task_request
+            from friday.agents.tool_selection import (
+                local_call, neutral_reply, single_tool, standalone_naming,
+            )
 
+            if acknowledgement := neutral_reply(input):
+                self._emit_turn_end(turns=0)
+                return AgentResult(content=acknowledgement, turns=0)
             task_to_confirm = task_request(input)
-            selected_tool = single_tool(input, entries)
+            selected_tool = single_tool(input, entries, task=task_to_confirm)
             direct = local_call(input, selected_tool) if selected_tool else None
             if direct:
                 self._executor._session_user_text = input
@@ -772,6 +777,9 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 # The same bound instance limits every refreshed offer below.
                 entries = [selected_tool]
                 available = {selected_tool.spec.name: selected_tool.tool}
+            elif native and standalone_naming(input):
+                entries = []
+                available = {}
         tool_descriptions = describe(entries, native=native)
         prompt_template = override or OPENHANDS_SYSTEM_PROMPT
         system_prompt = prompt_template.format(

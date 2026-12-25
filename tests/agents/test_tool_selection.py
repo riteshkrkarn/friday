@@ -12,6 +12,7 @@ from friday.skills.approved_sources import LEARN
 from friday.skills.integrations import IntegrationTool
 from friday.tools.calculator import CalculatorTool
 from friday.tools.connected_search import ConnectedSearchTool, _comparison_note
+from friday.tools.item_tools import ItemStoreTool
 from tests.server.test_phase12_catalog import ParcelLookup, propose
 from tests.server.test_phase13_sources import active, index, isolated_profile, proposal
 
@@ -66,6 +67,100 @@ def test_selects_only_unambiguous_available_tools(chat, text, expected):
 
 def names(call):
     return {item["function"]["name"] for item in call.kwargs["tools"]}
+
+
+@pytest.mark.parametrize(
+    "text,reply",
+    [
+        ("Don't check my inbox or notes. Just say OK.", "OK"),
+        ("Do not open Gmail, only reply with Understood.", "Understood"),
+        ("Don’t read my notes and my email. Just respond with Okay!", "Okay"),
+    ],
+)
+def test_explicit_acknowledgement_has_no_calls(chat, monkeypatch, text, reply):
+    agent, engine, _, context = chat
+    search = MagicMock()
+    monkeypatch.setattr(chat_sources, "search", search)
+    result = agent.run(text, context)
+    assert result.content == reply and not result.tool_results
+    engine.generate.assert_not_called()
+    search.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Don't read my notes. Just say yes.",
+        "Don't check Gmail. Just say OK if it was sent.",
+        "Don't check my inbox. Just say saved.",
+        "Please approve this. Just say OK.",
+        "Don't read my email. Just say OK and mark the task done.",
+        "Suggest a name for a dragon from my notes.",
+        "Suggest a name for a dragon and save it.",
+        "Suggest a name for a dragon using previous messages.",
+    ],
+)
+def test_no_shortcut_for_extra_instructions(chat, text):
+    agent, engine, _, context = chat
+    engine.generate.return_value = {"content": "Clarify", "finish_reason": "length"}
+    agent.run(text, context)
+    engine.generate.assert_called_once()
+    assert "calculator" in names(engine.generate.call_args)
+
+
+def test_naming_is_generated_with_an_empty_offer(chat):
+    agent, engine, parcel, context = chat
+    engine.generate.side_effect = [propose(tracking="fake"), {"content": "Opal"}]
+    result = agent.run("Suggest a one-word name for a playful fox.", context)
+    assert result.content == "Opal" and not parcel.calls
+    for call in engine.generate.call_args_list:
+        assert (
+            "tools" not in call.kwargs and "### calculator" not in call.args[0][0].text
+        )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Don't check my inbox. Just say OK.",
+        "Suggest a name for a green dragon.",
+    ],
+)
+@pytest.mark.parametrize("guard", ["memory", "history", "retry", "prompt"])
+def test_simple_reply_respects_context(chat, monkeypatch, text, guard):
+    agent, engine, _, context = chat
+    if guard == "memory":
+        context.memory_results.append("instructions")
+    elif guard == "history":
+        context.metadata["direct_lookup_allowed"] = False
+    elif guard == "retry":
+        agent._executor._is_retry = True
+    else:
+        monkeypatch.setattr(agent, "_can_direct_lookup", lambda: False)
+    engine.generate.return_value = {"content": "Reply"}
+    agent.run(text, context)
+    engine.generate.assert_called_once()
+    assert "calculator" in names(engine.generate.call_args)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'Add a task called "Call team".',
+        "Please mark the task Call team done.",
+    ],
+)
+def test_simple_writes_offer_only_the_live_store(chat, tmp_path, text):
+    agent, engine, parcel, context = chat
+    tool = ItemStoreTool(str(tmp_path / "store.db"))
+    agent._tools.append(tool)
+    agent._executor._tools["item_store"] = tool
+    engine.generate.side_effect = [propose(tracking="fake"), {"content": "Clarify"}]
+    agent.run(text, context)
+    assert not parcel.calls and engine.generate.call_count == 2
+    for call in engine.generate.call_args_list:
+        assert names(call) == {"item_store"}
+        assert "### calculator" not in call.args[0][0].text
 
 
 def test_prompt_override_is_read_once_per_run_and_refreshed(chat, monkeypatch):

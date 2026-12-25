@@ -17,6 +17,7 @@ from friday.tools.connected_search import (
     lookup_fallback,
     source_scope,
 )
+from friday.tools.item_tools import ItemStoreTool
 
 # Full matches keep qualifiers and second requests on the general path.
 _SESSIONS = r"(?:study|learning|practice) sessions?"
@@ -64,6 +65,42 @@ _NOTED = re.compile(
     r"what did I (?:jot down|write) in (my|our) (notes|notebook|notion) about (.+)",
     re.I,
 )
+_SKIP_SOURCE = r"(?:my |our )?(?:inbox|e-?mails?|mail|gmail|notes|notion)"
+_ACK = re.compile(
+    rf"(?:please )?(?:do not|don['’]t|never) (?:check|read|search|open) {_SKIP_SOURCE}"
+    rf"(?: (?:or|and) {_SKIP_SOURCE})?[.,!] (?:please )?(?:just|only) "
+    r"(?:say|reply(?: with)?|respond with) (ok|okay|understood|acknowledged)[.!]?",
+    re.I,
+)
+_NAMING = re.compile(
+    r"(?:please )?(?:suggest|invent|give me|come up with) (?:a |one )"
+    r"(?:(?:one-word|short|creative|fictional|funny) )?(?:name|nickname) "
+    r"for an? (?:[a-z-]+ ){0,5}[a-z-]+[.?!]?",
+    re.I,
+)
+
+
+def neutral_reply(question: str) -> str | None:
+    """Only echo a requested neutral acknowledgement of a no-read instruction."""
+    match = _ACK.fullmatch(question.strip())
+    return match[1] if match else None
+
+
+def standalone_naming(question: str) -> bool:
+    """Keep generation, omitting tools only for self-contained naming requests."""
+    if len(question) > 180 or not _NAMING.fullmatch(question.strip()):
+        return False
+    return not (
+        POSSIBLE_ACTION.search(question)
+        or _MIXED.search(question)
+        or source_scope(question) != ""
+        or re.search(
+            r"\b(?:my|our|your|their|this|that|these|those|from|using|based|with|"
+            r"about|like|named|called|check|search|latest|saved|real|recent)\b",
+            question,
+            re.I,
+        )
+    )
 
 
 def _specific_topic(topic: str) -> bool:
@@ -176,12 +213,19 @@ def explicit_lookup(question: str) -> ToolCall | None:
     )
 
 
-def single_tool(question: str, entries: list[Capability]) -> Capability | None:
+def single_tool(
+    question: str, entries: list[Capability], *, task: tuple[str, str] | None = None
+) -> Capability | None:
     """Narrow a live offer only for a recognized request and trusted binding."""
     text = question.strip().rstrip("?!.")
     if not text or len(text) > 300 or "\n" in text:
         return None
     by_name = {entry.spec.name: entry for entry in entries}
+    if task:
+        entry = by_name.get("item_store")
+        if entry and entry.write_allowed and type(entry.tool) is ItemStoreTool:
+            return entry
+        return None
     if _STUDY.fullmatch(text):
         entry = by_name.get(LEARN)
         if entry and type(entry.tool) is IntegrationTool:

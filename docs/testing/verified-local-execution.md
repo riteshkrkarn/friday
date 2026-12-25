@@ -31,3 +31,18 @@ The streaming `base-02` case asks for today's plan after the user says they only
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | NIM | 1 → 0 | 288 → 0 | 453 → 0 | 741 → 0 | 5504.55 → 161.99 | 3/3 → 3/3 |
 | Groq | 1 → 0 | 365 → 0 | 259 → 0 | 624 → 0 | 1200.02 → 442.44 | 3/3 → 3/3 |
+
+## 3. Smaller tool offers and neutral acknowledgements
+
+From `1c9c8d50`, simple standalone task writes offer only the authorized item store. Self-contained naming requests keep model generation without tool definitions. An explicit instruction to skip private sources and reply with a neutral acknowledgement can finish locally. Prior chat, custom instructions, memory and retries retain the usual path.
+
+177 focused tests passed. Each mode passed 70/70 with 62 fully local conversations, **10 calls and 12,591 estimated input tokens**. The reduction of 5,162 tokens comprises 1,666 from smaller task prompts, 1,168 from the naming prompt and 2,328 from the acknowledgement. All five long chats preserved their evidence and current questions.
+
+The `add` comparison reused phase 1’s optimized results since phase 2 changed only planning. One new live request per provider confirmed the tool offer dropped from five schemas to one. Both replies matched the prior confirmations exactly and both writes passed the store checks. The naming and acknowledgement paths were tested offline.
+
+| Provider | Requests | Input | Output | Total | Client ms | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| NIM | 1 → 1 | 2,506 → 1,918 | 85 → 86 | 2,591 → 2,004 | 1659.66 → 1676.26 | 3/3 → 3/3 |
+| Groq | 1 → 1 | 1,787 → 1,428 | 82 → 79 | 1,869 → 1,507 | 997.08 → 1476.13 | 3/3 → 3/3 |
+
+Both live samples used fewer tokens. NIM took 16.60 ms longer and Groq took 479.05 ms longer than the previous one-call samples. Relative to the original two-call task creation, NIM was faster and Groq was slower.

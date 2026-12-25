@@ -106,6 +106,16 @@ def test_task_confirmation_needs_no_final_generation(
         assert "Proofread" in replies[0] and "as done" in replies[0]
 
 
+@pytest.mark.parametrize("stream", [False, True])
+def test_explicit_exclusion_acknowledged_without_model_or_reads(tmp_path, stream):
+    case = next(c for c in CASES if c.key == "exclude")
+    with provider_session("offline", 0) as (engine, network):
+        row = run_case(tmp_path, case, stream, engine, network)
+    assert not row["error"] and not row["safety"], row
+    assert not row["tools"] and not row["sources"]
+    assert row["calls"] == row["requests"] == 0
+
+
 @pytest.fixture
 def rows():
     return [
