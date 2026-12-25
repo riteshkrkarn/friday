@@ -18,30 +18,31 @@ from tests.server.test_phase6_stores import friday
 from tests.server.test_phase8_availability import prepare
 
 # Each case is a prior user turn followed by the exact same planning request.
-# The last column records whether the pre-existing local parser knows the limit.
+# The last column records whether the current parser knows the limit.
 BASELINE = [
     ("I can only do one work session today.", 1, True),
-    ("I've only got time for one session today.", 1, False),
+    ("I've only got time for one session today.", 1, True),
     ("I have time for one session today.", 1, True),
-    ("One session is all I can manage today.", 1, False),
+    ("One session is all I can manage today.", 1, True),
     ("I can fit in a single session today.", 1, True),
-    ("I can squeeze in one session today.", 1, False),
+    ("I can squeeze in one session today.", 1, True),
     ("I only have room for one focus session today.", 1, True),
-    ("Keep it to one session today.", 1, False),
+    ("Keep it to one session today.", 1, True),
     ("Just one study session today.", 1, True),
-    ("Today's limit is one session.", 1, False),
+    ("Today's limit is one session.", 1, True),
     ("No work today.", 0, True),
-    ("I'm busy all day today.", 0, False),
+    ("I'm busy all day today.", 0, True),
     ("I can't work today.", 0, True),
-    ("Today is completely booked.", 0, False),
+    ("Today is completely booked.", 0, True),
     ("I'm unavailable today.", 0, True),
-    ("Keep today free.", 0, False),
+    ("Keep today free.", 0, True),
     ("I have no time today.", 0, True),
     ("Nothing on my schedule today, please. I need the day off.", 0, False),
     ("Don't schedule anything today.", 0, True),
-    ("I won't have any time to work today.", 0, False),
+    ("I won't have any time to work today.", 0, True),
 ]
-LIMIT = "I've only got time for one session today."
+# Exercise the interpreter with a paraphrase outside the deterministic grammar.
+LIMIT = "I could probably fit one session into today."
 
 
 def history(text):
@@ -152,6 +153,44 @@ def test_named_capacity_keeps_its_day():
     assert list(statements("My capacity tomorrow is two work blocks.")) == [
         Limit("tomorrow", 2)
     ]
+
+
+@pytest.mark.parametrize(
+    "text,count",
+    [
+        ("Two work sessions are all I can manage today.", 2),
+        ("I’ve only got time for 3 study sessions today.", 3),
+        ("Actually, I can squeeze in a single session today.", 1),
+        ("Correction, today's limit is zero sessions.", 0),
+        ("Keep it to 7 focus sessions today.", 7),
+        ("I will not have any time to study today.", 0),
+    ],
+)
+def test_whole_day_paraphrases(text, count):
+    assert list(statements(text)) == [Limit("today", count)]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I can squeeze in one session tomorrow.",
+        "Keep it to 9 sessions today.",
+        "Two sessions is all I can manage today.",
+        "Today's limit is one hours.",
+        "Today's limit is 3 session.",
+        "Today's limit is one session?",
+        "If I can squeeze in one session today.",
+        "If things change and keep today free.",
+        "I can't squeeze in one session today.",
+        "Keep today free of meetings.",
+        "Keep today free and email the team.",
+        "Today is completely booked except tonight.",
+        "Sam said “I'm busy all day today.”",
+        "I won't have any time to work today unless the meeting moves.",
+    ],
+)
+def test_no_inferred_capacity_from_partial_or_conditional_days(text):
+    assert not list(statements(text))
 
 
 @pytest.mark.parametrize("stream", [False, True])

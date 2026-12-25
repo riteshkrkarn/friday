@@ -66,6 +66,19 @@ _CAPACITY = re.compile(
     rf"(?P<count>{NUMBER}|a(?: single)?) (?:work|study|focus) "
     r"(?P<unit>blocks?|slots?|sessions?)"
 )
+_SESSION_COUNT = rf"(?P<count>{NUMBER}) (?:work |study |focus )?(?P<unit>sessions?)"
+_TODAY_LIMITS = (
+    re.compile(
+        r"(?:i(?:'ve| have) only got time for|i can squeeze in|keep it to) "
+        rf"{_SESSION_COUNT} today"
+    ),
+    re.compile(rf"{_SESSION_COUNT} (?P<verb>is|are) all i can manage today"),
+    re.compile(rf"today's limit is {_SESSION_COUNT}"),
+)
+_ALL_DAY = re.compile(
+    r"(?:i(?:'m| am) busy all day today|today is (?:completely|fully) booked|"
+    r"keep today free|i (?:won't|will not) have any time to (?:work|study) today)"
+)
 
 
 def _counted_limit(match: re.Match, period: str) -> Limit | None:
@@ -73,6 +86,9 @@ def _counted_limit(match: re.Match, period: str) -> Limit | None:
     count = 1 if raw in ("a", "a single") else number(raw)
     plural = match["unit"].endswith("s")
     if count > MAX_SESSIONS or plural != (count != 1):
+        return None
+    verb = match.groupdict().get("verb")
+    if verb and (verb == "are") != plural:
         return None
     return Limit(period, count)
 
@@ -91,9 +107,16 @@ def _bounded_day(text: str) -> Limit | None:
 def parse_limit(sentence: str, *, whole_turn: bool = True) -> Limit | None:
     line = " ".join(sentence.lower().replace("’", "'").split()).rstrip(".!")
     line = re.sub(r"^(?:actually|correction|update)[,:]? ", "", line)
-    if whole_turn and (capacity := _CAPACITY.fullmatch(line)):
-        return _counted_limit(capacity, capacity[1])
     line = re.sub(r"\ba (?:single )?(?=(?:work |study )?session\b)", "one ", line)
+    if whole_turn:
+        if capacity := _CAPACITY.fullmatch(line):
+            return _counted_limit(capacity, capacity[1])
+        # A clause inside a quotation, condition or exception cannot set a cap.
+        if _ALL_DAY.fullmatch(line):
+            return Limit("today", 0)
+        for pattern in _TODAY_LIMITS:
+            if match := pattern.fullmatch(line):
+                return _counted_limit(match, "today")
     if match := _COUNT.fullmatch(line):
         count, period = number(match[1]), match[2] or "today"
     elif match := _OFF.fullmatch(line) or _BUSY.fullmatch(line):
