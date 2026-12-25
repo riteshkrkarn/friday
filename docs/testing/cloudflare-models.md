@@ -2,7 +2,22 @@
 
 The [account catalog](https://developers.cloudflare.com/api/resources/ai/subresources/models/methods/list/) returned 54 models on 24 December 2026. Of 27 text-generation entries, 14 are candidates for a common text chat test on Workers Free. Listing a candidate does not confirm successful inference, latency, tool reliability or answer quality.
 
-**Groq stays first for interactive chat.** Only [GPT-OSS 120B](cloudflare-gpt-oss.md) has been compared on both hosts. It remains the Cloudflare model for background work and Groq rate limits. The other 13 are available by explicit selection. They are excluded from automatic managed-agent selection and the configured fallback chain.
+## Task routing
+
+**Groq GPT-OSS 120B stays first for interactive chat.** The [standard profile](../../configs/friday/config.toml) assigns four roles to Workers AI. These roles apply when the request uses Friday’s configured primary. Other explicit model selections keep their own routes.
+
+| Work | Cloudflare model | Setting under `intelligence` |
+| --- | --- | --- |
+| Groq rate limit before output begins | [GPT-OSS 120B](cloudflare-gpt-oss.md) | `fallbacks` entry with `rate_limit_of = "groq"` |
+| Routine managed jobs, inbox research and optional legacy fact extraction | GPT-OSS 20B | `background_model` |
+| Complex background reasoning | Qwen3.8 27B | `background_reasoning_model` |
+| Quick Capture item fields | Mistral Small 3.1 24B | `background_extraction_model` |
+
+Managed jobs and research classify the original instruction once. Qwen handles complex or very complex requests with reasoning or math signals, and optimization requests with a numeric or stated constraint. Retrieved email and tool results cannot change that selection. A task model that is absent or cannot fit a reservation gives way to the routine model and then the primary. Leaving a specialized setting empty selects the routine route. Leaving `background_model` empty disables task substitution.
+
+Quick Capture accepts one JSON object, optionally wrapped in Markdown. It checks the title, item type, date and notes before saving. Invalid, incomplete or tool-call responses use the local heuristic. This does not enable personal memory capture or change its consent settings.
+
+In the December comparison, GPT-OSS 20B matched the 120B model on four of six reviewed answers and two native calls while using 103 versus 242 Neurons for the six text tasks. Qwen solved the constrained job plan but used 865 Neurons across those tasks. Mistral answered all three factual prompts correctly with extra formatting. One run per case gives limited evidence about reliability. Numeric text deltas in Workers AI streams are converted to strings before delivery, including zero.
 
 ## Chat candidates
 

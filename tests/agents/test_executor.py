@@ -40,6 +40,30 @@ def executor(manager, event_bus):
 
 
 class TestExecutorBasic:
+    @pytest.mark.parametrize(
+        "instruction, route",
+        [
+            ("Extract the deadlines in my inbox", "routine"),
+            ("Optimize applications for a 90 minute budget", "reasoning"),
+        ],
+    )
+    def test_tick_routes_by_instruction_and_restores_context(
+        self, executor, manager, instruction, route
+    ):
+        from friday.core import ai_metering as meter
+
+        agent = manager.create_agent("task", config={"instruction": instruction})
+        observed = []
+
+        def invoke(_agent):
+            observed.append(meter.background_task())
+            return AgentResult(content="done")
+
+        with patch.object(executor, "_invoke_agent", side_effect=invoke):
+            executor.execute_tick(agent["id"])
+        assert observed == [route]
+        assert not meter.is_background()
+
     def test_execute_tick_publishes_start_end_events(
         self, executor, manager, event_bus
     ):

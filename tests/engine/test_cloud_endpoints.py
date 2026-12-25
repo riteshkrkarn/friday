@@ -33,7 +33,8 @@ _NIM_MODELS = [row["model"] for row in _INTELLIGENCE["fallbacks"] if row["engine
 def test_groq_default_has_an_ordered_fallback_path():
     primary, limited, other = _INTELLIGENCE["fallbacks"][:3]
     assert primary["model"] == _INTELLIGENCE["default_model"] == "groq/openai/gpt-oss-120b"
-    assert limited["model"] == _INTELLIGENCE["background_model"] == "cloudflare/openai/gpt-oss-120b"
+    assert limited["model"] == "cloudflare/openai/gpt-oss-120b"
+    assert _INTELLIGENCE["background_model"] == "cloudflare/openai/gpt-oss-20b"
     assert limited["rate_limit_of"] == "groq"
     assert _NIM_MODELS and _NIM_MODELS[0] == other["model"]
     assert len(set(_NIM_MODELS)) == len(_NIM_MODELS)

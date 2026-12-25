@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any, Dict, Optional
 
+from friday.core import ai_metering as meter
 from friday.core.friday_prompts import load_prompt
 from friday.core.types import Message, Role
 from friday.tools.item_store import ITEM_TYPES, Item, ItemStore
@@ -166,22 +167,34 @@ def _heuristic_extract(text: str, *, today: Optional[date] = None) -> Dict[str, 
 
 
 def _parse_json_object(raw: str) -> Optional[Dict[str, Any]]:
+    """Allow a single fenced object, never arbitrary text around a capture."""
     stripped = raw.strip()
     if stripped.startswith("```"):
-        stripped = re.sub(r"^```(?:json)?\s*|\s*```$", "", stripped, flags=re.DOTALL).strip()
+        fence = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", stripped, re.I | re.S)
+        if not fence:
+            return None
+        stripped = fence.group(1)
     try:
         parsed = json.loads(stripped)
-        return parsed if isinstance(parsed, dict) else None
-    except json.JSONDecodeError:
-        start = stripped.find("{")
-        end = stripped.rfind("}")
-        if start != -1 and end > start:
-            try:
-                parsed = json.loads(stripped[start : end + 1])
-                return parsed if isinstance(parsed, dict) else None
-            except json.JSONDecodeError:
-                return None
-    return None
+    except ValueError:
+        return None
+    if not isinstance(parsed, dict) or set(parsed) != {
+        "title", "item_type", "due_date", "notes"
+    }:
+        return None
+    if not all(isinstance(parsed[k], str) for k in ("title", "item_type", "notes")):
+        return None
+    if not parsed["title"].strip() or parsed["item_type"] not in ITEM_TYPES:
+        return None
+    due = parsed["due_date"]
+    if due is not None:
+        if not isinstance(due, str) or not _ISO_DATE_RE.fullmatch(due):
+            return None
+        try:
+            date.fromisoformat(due)
+        except ValueError:
+            return None
+    return parsed
 
 
 def extract_item_fields(
@@ -217,27 +230,21 @@ def extract_item_fields(
             note=clean,
         )
         try:
-            resp = engine.generate(
-                [Message(role=Role.USER, content=prompt)],
-                model=model,
-                temperature=0.1,
-                max_tokens=256,
-            )
-            parsed = _parse_json_object(str(resp.get("content", "")))
-            if parsed and str(parsed.get("title", "")).strip():
-                raw_type = str(parsed.get("item_type", "task")).strip().lower()
-                item_type = raw_type if raw_type in ITEM_TYPES else "task"
-                due = parsed.get("due_date")
-                due_str = str(due).strip() if isinstance(due, str) and due.strip() else None
-                return (
-                    {
-                        "title": str(parsed["title"]).strip(),
-                        "item_type": item_type,
-                        "due_date": due_str,
-                        "notes": str(parsed.get("notes") or "").strip(),
-                    },
-                    "llm",
+            with meter.background("extraction"):
+                resp = engine.generate(
+                    [Message(role=Role.USER, content=prompt)],
+                    model=model,
+                    temperature=0.1,
+                    max_tokens=256,
                 )
+            if resp.get("finish_reason") in (None, "stop") and not resp.get(
+                "tool_calls"
+            ):
+                parsed = _parse_json_object(str(resp.get("content", "")))
+                if parsed:
+                    parsed["title"] = parsed["title"].strip()
+                    parsed["notes"] = parsed["notes"].strip()
+                    return parsed, "llm"
         except Exception as exc:
             logger.warning("LLM extraction failed; using heuristic fallback: %s", exc)
 

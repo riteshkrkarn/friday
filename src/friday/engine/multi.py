@@ -57,11 +57,17 @@ class MultiEngine(InferenceEngine):
         *,
         fallbacks: list[tuple[str, str]] | None = None,
         background_model: str = "",
+        background_reasoning_model: str = "",
+        background_extraction_model: str = "",
         rate_limit_only: dict[str, str] | None = None,
     ) -> None:
         self._engines = engines
         self._fallbacks = list(fallbacks or [])
         self._background_model = background_model
+        self._task_models = {
+            "reasoning": background_reasoning_model,
+            "extraction": background_extraction_model,
+        }
         self._rate_limit_only = rate_limit_only or {}
         self._active_model: ContextVar[str] = ContextVar(
             f"multi_engine_model_{id(self)}", default=""
@@ -86,7 +92,7 @@ class MultiEngine(InferenceEngine):
         self._active_model.set(context.get(self._active_model, ""))
 
     def _routes(
-        self, model: str, *, background: bool = False
+        self, model: str, *, background: bool = False, kind: str = "text"
     ) -> list[tuple[str, InferenceEngine]]:
         """Resolve the requested model, then only explicitly configured fallbacks."""
         routes: list[tuple[str, InferenceEngine]] = []
@@ -113,16 +119,35 @@ class MultiEngine(InferenceEngine):
                     continue
                 routes.append((name, candidate))
                 seen.add(name)
-            # Background work may substitute only the configured primary.
-            # Private, local and other explicitly selected models stay pinned.
+            # Rank only general fallbacks. A task model must never be promoted
+            # into a foreground conversation by a fast background response.
+            self._health.prioritize(routes, kind)
             if background and start == 0 and self._background_model:
-                routes.sort(key=lambda route: route[0] != self._background_model)
+                # Prepend the routine model, then any task-specific choice.
+                # Only consider discovered owners. Never guess a provider for
+                # a missing model, or redirect an explicit non-primary model.
+                task_model = self._task_models.get(meter.background_task() or "")
+                for name in (self._background_model, task_model):
+                    if not name:
+                        continue
+                    owner = self._model_map.get(name)
+                    if owner is None or not owner.can_serve(name):
+                        continue
+                    routes = [(name, owner)] + [r for r in routes if r[0] != name]
         if not routes:
             raise EngineConnectionError(f"No configured engine can serve {model!r}")
         return routes
 
     def _switch(self, exc, routes, index, budget):
         current = routes[index][0]
+        if isinstance(exc, Limited) and (
+            current == self._background_model
+            or current in self._task_models.values()
+            or current in self._rate_limit_only
+        ):
+            # No HTTP attempt. A smaller task model may still fit, and the
+            # primary keeps its normal recovery allowance and 429 route.
+            return index + 1 < len(routes)
         if self._rate_limit_only:
             # Keep the ordinary failure chain for timeouts and server errors.
             # A provider-specific 429 route has priority over generic fallbacks.
@@ -135,10 +160,12 @@ class MultiEngine(InferenceEngine):
                 elif status_for(exc) == 429 and current.startswith(provider + "/"):
                     choices.append((name, engine))
             routes[index + 1:] = choices + ordinary
-            if current in self._rate_limit_only and isinstance(exc, Limited):
-                # Local admission refusal did not make an HTTP attempt.
-                return index + 1 < len(routes)
-        return can_switch(exc, routes, index, budget)
+        # Local refusals advance the list without consuming the shared retry.
+        # can_switch can reorder candidates to avoid a rate-limited provider.
+        remaining = routes[index:]
+        allowed = can_switch(exc, remaining, 0, budget)
+        routes[index:] = remaining
+        return allowed
 
     def _refresh_map(self) -> None:
         model_map: Dict[str, InferenceEngine] = {}
@@ -221,12 +248,12 @@ class MultiEngine(InferenceEngine):
     ) -> Dict[str, Any]:
         raise_if_inference_cancelled()
         budget = recovery()
+        kind = "tools" if kwargs.get("tools") else "text"
         routes = self._routes(
             budget.selected.get(model, model),
             background=meter.is_background() and model not in budget.selected,
+            kind=kind,
         )
-        kind = "tools" if kwargs.get("tools") else "text"
-        self._health.prioritize(routes, kind)
         for index, (candidate, engine) in enumerate(routes):
             raise_if_inference_cancelled()
             self._active_model.set(candidate)
@@ -246,7 +273,7 @@ class MultiEngine(InferenceEngine):
                     self._health.success(candidate, kind, elapsed)
                 if self.uses_fallbacks(model):
                     result["model"] = candidate
-                    if index:
+                    if index and self.uses_fallbacks(candidate):
                         budget.selected[model] = candidate
                 return result
             except Exception as exc:
@@ -272,9 +299,9 @@ class MultiEngine(InferenceEngine):
         **kwargs: Any,
     ) -> AsyncIterator[str]:
         raise_if_inference_cancelled()
-        routes = self._routes(model, background=meter.is_background())
+        budget = recovery()
         kind = "stream_tools" if kwargs.get("tools") else "stream"
-        self._health.prioritize(routes, kind)
+        routes = self._routes(model, background=meter.is_background(), kind=kind)
         for index, (candidate, engine) in enumerate(routes):
             raise_if_inference_cancelled()
             self._active_model.set(candidate)
@@ -301,7 +328,7 @@ class MultiEngine(InferenceEngine):
             except Exception as exc:
                 raise_if_inference_cancelled()
                 self._health.failure(candidate, exc)
-                if emitted or not self._switch(exc, routes, index, recovery()):
+                if emitted or not self._switch(exc, routes, index, budget):
                     raise
                 logger.warning(
                     "Model %s failed; trying configured fallback %s",
@@ -319,9 +346,9 @@ class MultiEngine(InferenceEngine):
     ) -> AsyncIterator["StreamChunk"]:
         """Delegate stream_full() to the engine that owns the model."""
         raise_if_inference_cancelled()
-        routes = self._routes(model, background=meter.is_background())
+        budget = recovery()
         kind = "stream_tools" if kwargs.get("tools") else "stream"
-        self._health.prioritize(routes, kind)
+        routes = self._routes(model, background=meter.is_background(), kind=kind)
         for index, (candidate, engine) in enumerate(routes):
             raise_if_inference_cancelled()
             self._active_model.set(candidate)
@@ -342,7 +369,7 @@ class MultiEngine(InferenceEngine):
             except Exception as exc:
                 raise_if_inference_cancelled()
                 self._health.failure(candidate, exc)
-                if emitted or not self._switch(exc, routes, index, recovery()):
+                if emitted or not self._switch(exc, routes, index, budget):
                     raise
                 logger.warning(
                     "Model %s failed; trying configured fallback %s",

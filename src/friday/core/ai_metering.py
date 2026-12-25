@@ -28,13 +28,13 @@ _step = ContextVar("ai_step", default=None)
 _tool = ContextVar("ai_tool", default=None)
 _kind = ContextVar("ai_attempt_kind", default="initial")
 _foreground = ContextVar("interactive_chat", default=False)
-_background = ContextVar("background_inference", default=False)
+_background: ContextVar[str | None] = ContextVar("background_inference", default=None)
 
 
 @contextmanager
-def background():
-    """Mark explicit background work, including its nested inference calls."""
-    token = _background.set(True)
+def background(task: str = "routine"):
+    """Scope a task to this worker, without passing routing options to providers."""
+    token = _background.set(task)
     try:
         yield
     finally:
@@ -42,6 +42,10 @@ def background():
 
 
 def is_background() -> bool:
+    return _background.get() is not None
+
+
+def background_task() -> str | None:
     return _background.get()
 
 

@@ -35,6 +35,9 @@ from friday.server.cloud_router import get_provider
 ACCOUNT = "a" * 32
 URL = f"https://api.cloudflare.com/client/v4/accounts/{ACCOUNT}/ai/v1/chat/completions"
 GROQ = "groq/openai/gpt-oss-120b"
+ROUTINE = "cloudflare/openai/gpt-oss-20b"
+REASONING = "cloudflare/qwen/qwen3.8-27b"
+EXTRACTION = "cloudflare/mistralai/mistral-small-3.1-24b-instruct"
 NIM = "nvidia/sample"
 MSG = [Message(role=Role.USER, content="Synthetic prompt")]
 USAGE = {
@@ -78,7 +81,9 @@ def test_optional_config_and_credentials(cfg, monkeypatch):
     assert get_provider(WIRE_MODEL) == "cloudflare"
     assert not CloudflareEngine().health()
     ai = cfg.intelligence
-    assert ai.background_model == MODEL
+    assert ai.background_model == ROUTINE
+    assert ai.background_reasoning_model == REASONING
+    assert ai.background_extraction_model == EXTRACTION
     assert ai.fallbacks[1].rate_limit_of == "groq"
     engine = _make_engine("cloudflare", cfg)
     assert engine.list_models() == list(CHAT_MODELS) and not engine.can_serve(GROQ)
@@ -314,7 +319,8 @@ def router(cfg):
     multi = MultiEngine(
         [("cloud", groq), ("cloudflare", cf), ("nim", nim)],
         fallbacks=[(GROQ, "cloud"), (MODEL, "cloudflare"), (NIM, "nim")],
-        background_model=ai.background_model,
+        # Preserve compatibility with profiles sharing one 429/background route.
+        background_model=MODEL,
         rate_limit_only={
             entry.model: entry.rate_limit_of
             for entry in ai.fallbacks
@@ -589,3 +595,166 @@ def test_explicit_cloudflare_stream_and_picker(cfg, respx_mock):
         == "@cf/zai-org/glm-4.7-flash"
     )
     assert spent(cfg.intelligence.quota_db) == USAGE["neurons"]
+
+
+@pytest.fixture
+def task_router(cfg):
+    ai = cfg.intelligence
+    groq, nim = TestEngine(GROQ), TestEngine(ai.fallbacks[2].model)
+    cf = _make_engine("cloudflare", cfg)
+    multi = MultiEngine(
+        [("cloud", groq), ("cloudflare", cf), ("nim", nim)],
+        fallbacks=[(entry.model, entry.engine) for entry in ai.fallbacks],
+        background_model=ai.background_model,
+        background_reasoning_model=ai.background_reasoning_model,
+        background_extraction_model=ai.background_extraction_model,
+        rate_limit_only={
+            e.model: e.rate_limit_of for e in ai.fallbacks if e.rate_limit_of
+        },
+    )
+    return multi, groq, nim
+
+
+def test_task_routes_do_not_leak_into_chat_or_other_model_choices(
+    task_router, respx_mock
+):
+    multi, groq, nim = task_router
+    route = respx_mock.post(URL).respond(200, json=RESPONSE)
+    assert multi.generate(MSG, model=GROQ)["model"] == GROQ
+    with meter.background():
+        assert multi.generate(MSG, model=GROQ)["model"] == ROUTINE
+        with meter.background("reasoning"):
+            assert multi.generate(MSG, model=GROQ)["model"] == REASONING
+            assert multi.generate(MSG, model=nim.name)["model"] == nim.name
+            assert multi.generate(MSG, model=ROUTINE)["model"] == ROUTINE
+        assert multi.generate(MSG, model=GROQ)["model"] == ROUTINE
+    assert meter.background_task() is None
+    groq.failure = Limited(30)
+    assert multi.generate(MSG, model=GROQ)["model"] == MODEL
+    groq.failure = EngineConnectionError("offline")
+    assert multi.generate(MSG, model=GROQ)["model"] == nim.name
+    assert nim.calls == 2
+    assert [json.loads(c.request.content)["model"] for c in route.calls] == [
+        name.replace("cloudflare/", "@cf/", 1)
+        for name in [ROUTINE, REASONING, ROUTINE, ROUTINE, MODEL]
+    ]
+
+
+@pytest.mark.parametrize(
+    "query, expected",
+    [
+        ("Find hackathons in my inbox and extract the deadlines.", ROUTINE),
+        ("Summarize the latest 30 emails about the event.", ROUTINE),
+        ("Maximize points for these applications within 90 minutes.", REASONING),
+    ],
+)
+def test_research_selects_by_original_request(task_router, respx_mock, query, expected):
+    from friday.agents.research_loop import ResearchAgent
+
+    multi, groq, _ = task_router
+    route = respx_mock.post(URL).respond(200, json=RESPONSE)
+    agent = ResearchAgent(multi, object(), model=GROQ, available_sources=[])
+    assert agent.run(query).answer == "done"
+    assert multi.active_model() == expected
+    assert json.loads(route.calls[0].request.content)["tools"]
+    assert not meter.is_background() and groq.calls == 0
+
+
+def test_legacy_facts_use_routine_model(task_router, respx_mock):
+    from friday.memory.extractor import FactExtractor
+
+    multi, _, _ = task_router
+    answer = {"message": {"content": '["Prefers remote events."]'}}
+    respx_mock.post(URL).respond(200, json={**RESPONSE, "choices": [answer]})
+    facts = FactExtractor(multi, GROQ).extract("I prefer remote events.")
+    assert facts == ["Prefers remote events."]
+    assert multi.active_model() == ROUTINE
+
+
+def test_task_api_failure_gets_only_one_remote_recovery(task_router, respx_mock):
+    multi, groq, nim = task_router
+    route = respx_mock.post(URL).respond(503, json={"error": "busy"})
+    with meter.background("reasoning"), pytest.raises(EngineConnectionError):
+        multi.generate(MSG, model=GROQ)
+    assert route.call_count == 2
+    assert groq.calls == nim.calls == 0
+
+
+def test_workers_rate_limit_switches_to_independent_provider(task_router, respx_mock):
+    multi, groq, _ = task_router
+    route = respx_mock.post(URL).respond(429, json={"error": "busy"})
+    with meter.background("reasoning"):
+        assert multi.generate(MSG, model=GROQ)["model"] == GROQ
+    assert route.call_count == groq.calls == 1
+
+
+@pytest.mark.parametrize(
+    "changes, reason, expected",
+    [
+        ({}, "stop", "llm"),
+        ({"due_date": "2027-02-30"}, "stop", "heuristic"),
+        ({"item_type": "unexpected"}, "stop", "heuristic"),
+        ({"notes": {"tool": "send"}}, "stop", "heuristic"),
+        ({"title": ""}, "stop", "heuristic"),
+        ({"extra": True}, "stop", "heuristic"),
+        ({}, "length", "heuristic"),
+    ],
+)
+def test_quick_capture_validates_mistral_before_use(
+    task_router, respx_mock, changes, reason, expected
+):
+    from friday.capture.quick_capture import extract_item_fields
+
+    multi, _, _ = task_router
+    data = {"title": "Demo", "due_date": "2027-02-12", "item_type": "task", "notes": ""}
+    content = "```json\n" + json.dumps({**data, **changes}) + "\n```"
+    answer = {"message": {"content": content}, "finish_reason": reason}
+    route = respx_mock.post(URL).respond(200, json={**RESPONSE, "choices": [answer]})
+    fields, method = extract_item_fields("Schedule my demo", engine=multi, model=GROQ)
+    assert method == expected
+    assert multi.active_model() == EXTRACTION
+    assert not meter.is_background() and route.call_count == 1
+    if expected == "llm":
+        assert fields == data
+    else:
+        assert fields["title"] == "Schedule my demo" and fields["due_date"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["stream", "stream_full"])
+async def test_task_stream_uses_correct_model_and_same_ledger(
+    task_router, cfg, respx_mock, method
+):
+    multi, _, _ = task_router
+    frames = sse(
+        {"choices": [{"delta": {"content": 0}, "finish_reason": "stop"}]},
+        {"choices": [], "usage": USAGE},
+    )
+    route = respx_mock.post(URL).respond(200, text=frames)
+    for role, selected in [("routine", ROUTINE), ("reasoning", REASONING)]:
+        with meter.background(role):
+            chunks = [c async for c in getattr(multi, method)(MSG, model=GROQ)]
+            assert getattr(chunks[0], "content", chunks[0]) == "0"
+            assert multi.active_model() == selected
+    assert (
+        route.call_count == 2
+        and spent(cfg.intelligence.quota_db) == 2 * USAGE["neurons"]
+    )
+
+
+def test_shared_cap_skips_expensive_task_model_then_reaches_groq(
+    cfg, task_router, respx_mock
+):
+    multi, groq, nim = task_router
+    route = respx_mock.post(URL).respond(200, json=RESPONSE)
+    # Preload today's ledger to leave just enough room for the 20B request.
+    cf = multi._engine_for(ROUTINE)
+    hold = cf._budget.reserve({"model": WIRE_MODEL, "messages": [], "max_tokens": 1})
+    cf._budget.settle(hold, {"neurons": 7955})
+    with meter.background("reasoning"):
+        assert multi.generate(MSG, model=GROQ)["model"] == ROUTINE
+        assert multi.generate(MSG, model=GROQ)["model"] == GROQ
+        groq.failure = Limited(60)
+        assert multi.generate(MSG, model=GROQ)["model"] == nim.name
+    assert route.call_count == 1 and groq.calls == 2 and nim.calls == 1
+    assert spent(cfg.intelligence.quota_db) == 7955 + USAGE["neurons"]

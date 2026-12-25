@@ -6,7 +6,11 @@
 # ═══════════════════════════════════════════════════════════════
 [intelligence]
 default_model = "groq/openai/gpt-oss-120b"
-background_model = "cloudflare/openai/gpt-oss-120b"
+# Task routes apply only to work using the configured primary. These are
+# separate from the foreground fallback chain below.
+background_model = "cloudflare/openai/gpt-oss-20b"
+background_reasoning_model = "cloudflare/qwen/qwen3.8-27b"
+background_extraction_model = "cloudflare/mistralai/mistral-small-3.1-24b-instruct"
 fallback_model = "cloudflare/openai/gpt-oss-120b"
 preferred_engine = "cloud"
 provider = "groq"

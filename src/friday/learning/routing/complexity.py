@@ -118,6 +118,24 @@ def _ordered_words(text: str, first: re.Pattern[str], second: re.Pattern[str]) -
     return opening is not None and second.search(text, opening.end()) is not None
 
 
+def background_task_for(instruction: str) -> str:
+    """Classify the original instruction, never retrieved email or tool output."""
+    analysis = score_complexity(instruction)
+    signals = analysis.signals
+    if analysis.tier in ("complex", "very_complex") and (
+        signals["has_math"] or signals["has_reasoning"]
+    ):
+        return "reasoning"
+    # Constrained optimization can be terse, with little explanatory prose.
+    if re.search(
+        r"\b(?:maximi[sz]e|minimi[sz]e|optimi[sz]e|optimal)\b", instruction, re.I
+    ) and re.search(
+        r"\d|\b(?:budget|constraints?|limited|mutually exclusive)\b", instruction, re.I
+    ):
+        return "reasoning"
+    return "routine"
+
+
 def score_complexity(query: str) -> ComplexityResult:
     """Score a query's complexity from 0.0 (trivial) to 1.0 (very complex).
 

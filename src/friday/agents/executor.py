@@ -20,6 +20,7 @@ from friday.agents.tool_resolver import resolve_agent_tools
 from friday.core import ai_metering as meter
 from friday.core.events import EventBus, EventType
 from friday.engine.cloudflare_models import MANUAL_MODELS as MANUAL_CLOUDFLARE_MODELS
+from friday.learning.routing.complexity import background_task_for
 
 if TYPE_CHECKING:
     from friday.agents.manager import AgentManager
@@ -211,7 +212,6 @@ class AgentExecutor:
         return agent.run(input_text)
 
     @meter.scope("managed")
-    @meter.background()
     def execute_tick(self, agent_id: str, *, lock_already_held: bool = False) -> None:
         """Run one tick for the given agent.
 
@@ -293,7 +293,9 @@ class AgentExecutor:
         error_info = None
 
         try:
-            result = self._run_with_retries(agent)
+            instruction = (agent.get("config") or {}).get("instruction") or ""
+            with meter.background(background_task_for(instruction)):
+                result = self._run_with_retries(agent)
         except AgentTickError as e:
             error_info = e
         finally:

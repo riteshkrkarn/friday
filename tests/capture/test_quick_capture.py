@@ -324,7 +324,9 @@ def test_concurrent_keyed_captures_reuse_first_saved_extraction(tmp_path):
         barrier.wait(timeout=5)
         if number == 1:
             return {"content": "{}"}  # Force one contender to use the heuristic.
-        return {"content": json.dumps({"title": title, "item_type": "task"})}
+        return {"content": json.dumps({
+            "title": title, "item_type": "task", "due_date": None, "notes": ""
+        })}
 
     engine.generate.side_effect = generate
     def capture():
@@ -341,7 +343,7 @@ def test_concurrent_keyed_captures_reuse_first_saved_extraction(tmp_path):
         assert len(store.list_items()) == 1
 
 
-def test_telegram_capture_is_routed_by_connected_system(tmp_path, monkeypatch):
+def test_telegram_capture_is_routed_by_connected_system(tmp_path, monkeypatch, request):
     from friday.channels._stubs import ChannelMessage
     from friday.channels.telegram import TelegramChannel
     from friday.core.config import JarvisConfig
@@ -352,6 +354,7 @@ def test_telegram_capture_is_routed_by_connected_system(tmp_path, monkeypatch):
     config.sessions.db_path = str(tmp_path / "sessions.db")
     engine = MagicMock()
     system = JarvisSystem(config, EventBus(), engine, "mock", "test-model")
+    request.addfinalizer(system.close)
     system.ask = MagicMock()
     handler = MagicMock(return_value="Saved [task]: Submit demo")
     monkeypatch.setattr(
@@ -374,10 +377,11 @@ def test_telegram_capture_is_routed_by_connected_system(tmp_path, monkeypatch):
     channel.send.assert_called_once_with(
         "chat-123", "Saved [task]: Submit demo", conversation_id="message-456"
     )
-    system.session_store.close()
 
 
-def test_connected_telegram_capture_reuses_redelivered_message(tmp_path, monkeypatch):
+def test_connected_telegram_capture_reuses_redelivered_message(
+    tmp_path, monkeypatch, request
+):
     from friday.channels._stubs import ChannelMessage
     from friday.channels.telegram import TelegramChannel
     from friday.core.config import JarvisConfig
@@ -388,8 +392,11 @@ def test_connected_telegram_capture_reuses_redelivered_message(tmp_path, monkeyp
     config = JarvisConfig()
     config.sessions.db_path = str(tmp_path / "sessions.db")
     engine = MagicMock()
-    engine.generate.return_value = {"content": '{"title":"Demo","item_type":"task"}'}
+    engine.generate.return_value = {
+        "content": '{"title":"Demo","item_type":"task","due_date":null,"notes":""}'
+    }
     system = JarvisSystem(config, EventBus(), engine, "mock", "test-model")
+    request.addfinalizer(system.close)
     channel = TelegramChannel(bot_token="test")
     channel.send = MagicMock(return_value=True)
     system.wire_channel(channel)
@@ -401,4 +408,3 @@ def test_connected_telegram_capture_reuses_redelivered_message(tmp_path, monkeyp
         assert len(store.list_items()) == 1
     assert engine.generate.call_count == 1
     assert channel.send.call_count == 2
-    system.session_store.close()

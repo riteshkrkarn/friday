@@ -28,6 +28,7 @@ from friday.connectors.hybrid_search import HybridSearch, SearchHit
 from friday.core import ai_metering as meter
 from friday.core.types import Message, Role, ToolCall
 from friday.engine._base import InferenceEngine
+from friday.learning.routing.complexity import background_task_for
 
 logger = logging.getLogger(__name__)
 
@@ -621,9 +622,12 @@ class ResearchAgent:
             return []
 
     @meter.scope("research")
-    @meter.background()
     def run(self, query: str) -> ResearchResult:
         """Run the loop end-to-end and return the synthesis plus a trace."""
+        with meter.background(background_task_for(query)):
+            return self._run(query)
+
+    def _run(self, query: str) -> ResearchResult:
         sources_list = self._resolve_available_sources()
         if sources_list:
             sources_blurb = ", ".join(sources_list)
