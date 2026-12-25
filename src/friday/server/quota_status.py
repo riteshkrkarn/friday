@@ -31,6 +31,7 @@ def _models(ai, provider, router):
         (ai.background_model, "Background"),
         (ai.background_reasoning_model, "Reasoning"),
         (ai.background_extraction_model, "Quick Capture"),
+        (ai.verification_model, "Verification"),
         (ai.default_model, "Primary"),
     ):
         if name and (name in names or name.startswith(provider + "/")):

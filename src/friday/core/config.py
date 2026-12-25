@@ -623,6 +623,7 @@ class IntelligenceConfig:
     background_model: str = ""
     background_reasoning_model: str = ""
     background_extraction_model: str = ""
+    verification_model: str = ""
     # Optional per-CLI preset (used when ``-m`` omitted or ``-m smart``).
     model_chat: str = ""
     model_short: str = ""

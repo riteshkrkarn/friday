@@ -64,11 +64,13 @@ class MultiEngine(InferenceEngine):
         background_model: str = "",
         background_reasoning_model: str = "",
         background_extraction_model: str = "",
+        verification_model: str = "",
         rate_limit_only: dict[str, str] | None = None,
     ) -> None:
         self._engines = engines
         self._fallbacks = list(fallbacks or [])
         self._background_model = background_model
+        self._verification_model = verification_model
         self._task_models = {
             "reasoning": background_reasoning_model,
             "extraction": background_extraction_model,
@@ -84,6 +86,19 @@ class MultiEngine(InferenceEngine):
 
     def uses_fallbacks(self, model: str) -> bool:
         return any(name == model for name, _ in self._fallbacks)
+
+    def verification_model_for(self, requested: str) -> str:
+        """Only review foreground drafts requested through the Groq primary."""
+        if (
+            self._verification_model
+            and self._fallbacks
+            and requested == self._fallbacks[0][0]
+            and requested.startswith("groq/")
+            and self.active_model().startswith(("groq/", "cloudflare/"))
+            and not meter.is_background()
+        ):
+            return self._verification_model
+        return ""
 
     def active_model(self) -> str:
         """Return the model used by the latest call in this request context."""
@@ -264,9 +279,24 @@ class MultiEngine(InferenceEngine):
         model: str,
         temperature: float = 0.7,
         max_tokens: int = 1024,
+        _verification_timeout: float | None = None,
         **kwargs: Any,
     ) -> Dict[str, Any]:
         raise_if_inference_cancelled()
+        if _verification_timeout is not None:
+            # A second opinion must never fall back to the drafter, advance
+            # recovery, or change the model attributed to the conversation.
+            if (
+                model != self._verification_model
+                or (model, "nim") not in self._fallbacks
+                or self._model_key_map.get(model) != "nim"
+                or kwargs.get("tools")
+            ):
+                raise EngineConnectionError("Configured NIM verifier unavailable")
+            return self._model_map[model].generate(
+                messages, model=model, temperature=0, max_tokens=max_tokens,
+                _verification_timeout=_verification_timeout,
+            )
         budget = recovery()
         kind = "tools" if kwargs.get("tools") else "text"
         routes = self._routes(

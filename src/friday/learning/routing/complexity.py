@@ -126,14 +126,20 @@ def background_task_for(instruction: str) -> str:
         signals["has_math"] or signals["has_reasoning"]
     ):
         return "reasoning"
-    # Constrained optimization can be terse, with little explanatory prose.
-    if re.search(
-        r"\b(?:maximi[sz]e|minimi[sz]e|optimi[sz]e|optimal)\b", instruction, re.I
-    ) and re.search(
-        r"\d|\b(?:budget|constraints?|limited|mutually exclusive)\b", instruction, re.I
-    ):
-        return "reasoning"
-    return "routine"
+    return "reasoning" if constrained_optimization(instruction) else "routine"
+
+
+def constrained_optimization(instruction: str) -> bool:
+    """Constrained optimization can be terse, with little explanatory prose."""
+    return bool(
+        re.search(
+            r"\b(?:maximi[sz]e|minimi[sz]e|optimi[sz]e|optimal)\b", instruction, re.I
+        )
+        and re.search(
+            r"\d|\b(?:budget|constraints?|limited|mutually exclusive)\b",
+            instruction, re.I,
+        )
+    )
 
 
 def score_complexity(query: str) -> ComplexityResult:

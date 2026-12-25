@@ -1084,6 +1084,14 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                 exc_info=True,
             )
 
+    # Decide before injecting Friday's own system message. Custom instructions,
+    # private memory and caller-provided tool transcripts stay out of review.
+    request_body._allow_verification = (
+        select_sources and not personal_note and not request_body._workflow
+        and all(m.role in ("user", "assistant") and not m.tool_calls and not m.name
+                for m in request_body.messages)
+    )
+
     # Tell Friday about the actual running setup. Preserve caller-controlled
     # system prompts and the raw client-supplied tool-calling API.
     direct_lookup_allowed = False
@@ -1158,6 +1166,16 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
                 cr.suggested_max_tokens,
                 model,
             )
+            # Leave prompt room when the automatic output suggestion alone
+            # would exhaust a whole Groq minute before the first token.
+            ai = getattr(config, "intelligence", None)
+            if (use_server_agent and model.startswith("groq/")
+                    and model == getattr(ai, "default_model", None)
+                    and "max_tokens" not in request_body.model_fields_set):
+                limits = getattr(ai, "provider_limits", {})
+                tpm = limits.get(model, {}).get("tpm", limits.get("groq", {}).get("tpm"))
+                if type(tpm) is int and 0 < tpm <= suggested:
+                    suggested = max(1, tpm // 2)
             complexity_info = ComplexityInfo(
                 score=cr.score,
                 tier=cr.tier,
@@ -1669,6 +1687,7 @@ def _handle_agent(
     ctx.metadata["workflow"] = req._workflow
     ctx.metadata["reply_reviews"] = req._reply_reviews
     ctx.metadata["allow_source_selection"] = allow_source_selection
+    ctx.metadata["allow_verification"] = req._allow_verification
     ctx.metadata["direct_lookup_allowed"] = direct_lookup_allowed
     ctx.metadata["configured_timezone"] = configured_timezone
     if len(req.messages) > 1:
@@ -1917,6 +1936,7 @@ def _handle_agent(
         reason = "unverified_action"
     return ChatCompletionResponse(
         review=review,
+        verification=result.metadata.get("verification"),
         reply_preview=(
             result.metadata.get("reply_preview")
             if delegated and not reason else None
@@ -2205,6 +2225,8 @@ async def _handle_agent_stream(
         )
         finish_data = _json.loads(finish_chunk.model_dump_json())
         finish_data["usage"] = response.usage.model_dump()
+        if response.verification:
+            finish_data["verification"] = response.verification
         if complexity_info is not None:
             finish_data["complexity"] = complexity_info.model_dump()
         yield f"data: {_json.dumps(finish_data)}\n\n"

@@ -30,7 +30,7 @@ Use PowerShell from the repository root. The [backend](pyproject.toml) requires 
 
 ### 1. Configure API keys
 
-Create an untracked `.env` file in the repository root. Set the key for each provider you want to use. The [shipped configuration](configs/friday/config.toml) starts Chat on Groq and uses Cloudflare Workers AI for background work and Groq rate limits. NVIDIA NIM remains available for other eligible failures.
+Create an untracked `.env` file in the repository root. Set the key for each provider you want to use. The [shipped configuration](configs/friday/config.toml) starts Chat on Groq and uses Cloudflare Workers AI for background work and Groq rate limits. NVIDIA NIM checks selected complex answers and remains available for other eligible failures.
 
 ```env
 GROQ_API_KEY=gsk_...
@@ -258,6 +258,14 @@ New GitHub repositories can still provide guides. Running arbitrary scripts, she
 ### Cloud routing and recovery
 
 The [model router](src/friday/engine/multi.py) starts Chat on `groq/openai/gpt-oss-120b`. When a Groq model reaches its limit before output starts, the [standard profile](configs/friday/config.toml) prioritizes remaining tool-capable Groq models (Qwen3.8 27B and GPT-OSS 20B) ahead of Cloudflare GPT-OSS 120B. Recent health can influence the order. ALLaM is eligible for text only after the Cloudflare route. Local quota checks can skip multiple full models without spending a network retry. The `rate_limit_of = "groq"` entry skips Cloudflare for other errors, which follow the general fallback order starting with NVIDIA NIM.
+
+The [live compression comparison](docs/testing/context-live.md) found two recurring errors in six synthetic tasks. Both GPT-OSS endpoints missed a corrected meeting location and an eligible event. Nemotron got both right. This small sample motivated a selective second opinion. It did not measure the accuracy of the combined route.
+
+Native Chat can ask NVIDIA Nemotron 3.5 Super VL 120B to check a completed Groq or Cloudflare draft for complex reasoning, eligibility, constrained choices or conflicting updates. An automatic output suggestion that would consume the entire Groq minute drops to half the configured TPM (4,000 tokens in this profile). Explicit client limits still apply.
+
+- The reviewer receives the draft, retained user turns and any eligible web search excerpts. These can include personal details. Friday skips background work, explicitly selected alternate models, NIM drafts, custom system messages, injected personal memory, private tool results and action receipts.
+- The check allows one tool-free request, up to 1,024 output tokens and 12 seconds within the remaining Chat deadline. It uses the normal NIM quota controls. Corrections require a matching quote from the supplied evidence. On uncertainty, malformed output, timeout or quota refusal, Friday keeps the draft.
+- The JSON response and final streaming event report `verification` as `passed`, `corrected`, `uncertain` or `unavailable` when checked. The model field identifies the drafter. Usage includes returned review tokens. Set `verification_model = ""` under `[intelligence]` and restart the server to disable these checks independently of normal fallback.
 
 Managed agent runs, research, inbox processing and optional legacy fact extraction prefer Cloudflare GPT-OSS 20B when using the default model. Complex analysis and constrained optimization can use Qwen3.8 27B. Quick Capture uses Mistral Small 3.1 for validated item fields. See [task routing](docs/testing/cloudflare-models.md#task-routing) for the selection rules and configuration keys. If a task model cannot fit the shared budget, Friday tries the routine model and then Groq. An explicitly selected different model keeps its routing. Background and fallback providers can receive conversation and tool evidence. Existing consent checks still apply.
 

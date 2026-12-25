@@ -404,6 +404,7 @@ def serve(
             background_model=config.intelligence.background_model,
             background_reasoning_model=config.intelligence.background_reasoning_model,
             background_extraction_model=config.intelligence.background_extraction_model,
+            verification_model=config.intelligence.verification_model,
             rate_limit_only={
                 entry.model: entry.rate_limit_of
                 for entry in config.intelligence.fallbacks

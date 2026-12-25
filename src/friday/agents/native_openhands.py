@@ -540,7 +540,10 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         from friday.engine.multi import fallback_router
         from friday.engine.quotas import Limited
 
+        fitted = []
+
         def fit(rows, model, engine, output, kwargs):
+            nonlocal fitted
             budget = candidate_plan(model, engine, output, kwargs)
             tools = kwargs.get("tools", ())
             view = self._prompt_view(rows, request, model, tools, budget)
@@ -553,13 +556,16 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 raise Limited(None)
             if getattr(meter.current(), "path", None):
                 meter.prompt_sizes(count(model, original, tools), total, recoveries)
+            # Only the successful route's policy-checked view can be reviewed.
+            fitted = view
             return view
 
         if fallback_router(self._engine) is not None:
             with route_planner(fit):
-                return self._generate_with_transient_retry(messages, **options)
+                result = self._generate_with_transient_retry(messages, **options)
+            return result, fitted
         view = fit(messages, self._model, self._engine, self._max_tokens, options)
-        return self._generate_with_transient_retry(view, **options)
+        return self._generate_with_transient_retry(view, **options), view
 
     @recovery_scope()
     def _generate_with_transient_retry(self, messages: list[Message], **kwargs: Any) -> dict:
@@ -1023,7 +1029,8 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 messages.insert(0, Message(role=Role.SYSTEM, content=system_prompt))
 
         # Inject few-shot exemplars before the user input
-        for ex in load_few_shot_exemplars("native_openhands"):
+        exemplars = load_few_shot_exemplars("native_openhands")
+        for ex in exemplars:
             if ex.get("input") and ex.get("output"):
                 messages.insert(-1, Message(role=Role.USER, content=ex["input"]))
                 messages.insert(-1, Message(role=Role.ASSISTANT, content=ex["output"]))
@@ -1413,7 +1420,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                     for r in all_tool_results[measured_results:]
                 )
                 measured_results = len(all_tool_results)
-                result = self._generate_planned(
+                result, fitted = self._generate_planned(
                     messages, input, gen_kwargs,
                     original_prefix + messages[prompt_start:], recoveries,
                 )
@@ -1607,6 +1614,20 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             if not json_data:
                 content = self._strip_think_tags(content)
                 content = self._strip_tool_call_text(content)
+                meta = context.metadata if context else {}
+                if (
+                    result.get("finish_reason") == "stop"
+                    and not override and not exemplars and not executor._is_retry
+                    and not meta.get("unresolved_actions") and not meta.get("item_intent")
+                    and meta.get("allow_verification", True)
+                ):
+                    from friday.agents.verification import verify_answer
+
+                    # Past the last action parser. Review text is never executed.
+                    content = verify_answer(
+                        self._engine, self._model, fitted, all_tool_results, content,
+                        total_usage, self._max_tokens, meta.get("specialist_deadline"),
+                    )
                 if reduced_history and not all_tool_results and context:
                     with measure("validation"):
                         content = reconcile_meeting_place(

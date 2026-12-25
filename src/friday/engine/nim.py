@@ -129,6 +129,7 @@ class NIMEngine(InferenceEngine):
         model: str,
         temperature: float = 0.7,
         max_tokens: int = 1024,
+        _verification_timeout: float | None = None,
         **kwargs: Any,
     ) -> Dict[str, Any]:
         payload: Dict[str, Any] = {
@@ -153,6 +154,10 @@ class NIMEngine(InferenceEngine):
                 url,
                 json=payload,
                 headers=self._get_headers(),
+                timeout=(
+                    min(self._timeout, _verification_timeout)
+                    if _verification_timeout is not None else self._timeout
+                ),
             )
             elapsed = time.time() - t0
             resp.raise_for_status()
@@ -187,7 +192,9 @@ class NIMEngine(InferenceEngine):
         prompt_tokens = max(reported_prompt, estimated_prompt)
         completion_tokens = usage.get("completion_tokens", 0)
         msg = choice.get("message", {})
-        content = msg.get("content") or msg.get("reasoning_content") or ""
+        content = msg.get("content") or ""
+        if not content and _verification_timeout is None:
+            content = msg.get("reasoning_content") or ""
         result: Dict[str, Any] = {
             "content": content,
             "usage": {
