@@ -39,6 +39,7 @@ class ChatCompletionRequest(BaseModel):
     _reply_reviews: Any = PrivateAttr(default=None)
     _offer_plan_preference: bool = PrivateAttr(default=False)
     _allow_verification: bool = PrivateAttr(default=False)
+    _public_question: str = PrivateAttr(default="")
 
     def retry_messages(self) -> List[Dict[str, Any]]:
         # Preserve the fingerprint of clients and saved retries predating timestamps.

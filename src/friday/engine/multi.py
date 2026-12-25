@@ -6,6 +6,7 @@ from __future__ import annotations
 import logging
 from collections.abc import AsyncIterator, Sequence
 from contextvars import ContextVar
+from itertools import count
 from typing import Any, Dict, List
 
 from friday.core import ai_metering as meter
@@ -20,6 +21,7 @@ from friday.engine.context_budget import route_view
 from friday.engine.quotas import Limited
 from friday.engine.recovery import can_switch, recovery, recovery_scope, status_for
 from friday.engine.route_health import RouteHealth
+from friday.engine.vaaya_privacy import allowed as vaaya_allowed
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +84,7 @@ class MultiEngine(InferenceEngine):
         self._model_map: Dict[str, InferenceEngine] = {}
         self._model_key_map: Dict[str, str] = {}
         self._health = RouteHealth(self._fallbacks)
+        self._vaaya_turn = count()
         self._refresh_map()
 
     def uses_fallbacks(self, model: str) -> bool:
@@ -94,7 +97,7 @@ class MultiEngine(InferenceEngine):
             and self._fallbacks
             and requested == self._fallbacks[0][0]
             and requested.startswith("groq/")
-            and self.active_model().startswith(("groq/", "cloudflare/"))
+            and self.active_model().startswith(("groq/", "cloudflare/", "vaaya/"))
             and not meter.is_background()
         ):
             return self._verification_model
@@ -112,7 +115,8 @@ class MultiEngine(InferenceEngine):
         self._active_model.set(context.get(self._active_model, ""))
 
     def _routes(
-        self, model: str, *, background: bool = False, kind: str = "text"
+        self, model: str, *, background: bool = False, kind: str = "text",
+        public: bool = False,
     ) -> list[tuple[str, InferenceEngine]]:
         """Resolve the requested model, then only explicitly configured fallbacks."""
         routes: list[tuple[str, InferenceEngine]] = []
@@ -121,7 +125,7 @@ class MultiEngine(InferenceEngine):
         except ValueError:
             if not self.uses_fallbacks(model):
                 raise
-        if self.uses_fallbacks(model):
+        if self.uses_fallbacks(model) and not model.startswith("vaaya/"):
             start = next(
                 i for i, (name, _) in enumerate(self._fallbacks) if name == model
             )
@@ -131,6 +135,10 @@ class MultiEngine(InferenceEngine):
                 if pos < start and not (limited and model.startswith(limited + "/")):
                     continue
                 if name in seen:
+                    continue
+                if key == "vaaya" and (
+                    not public or background or not model.startswith("groq/")
+                ):
                     continue
                 if name in _TEXT_ONLY and kind in ("tools", "stream_tools"):
                     continue
@@ -166,6 +174,7 @@ class MultiEngine(InferenceEngine):
             current == self._background_model
             or current in self._task_models.values()
             or current in self._rate_limit_only
+            or current.startswith("vaaya/")
         ):
             # No HTTP attempt. A smaller task model may still fit, and the
             # primary keeps its normal recovery allowance and 429 route.
@@ -177,24 +186,33 @@ class MultiEngine(InferenceEngine):
             and current.startswith("groq/")
             and getattr(quotas, "groq_per_model", False) is True
         )
-        if self._rate_limit_only or groq_limit:
+        if self._rate_limit_only or groq_limit or current.startswith("groq/"):
             # On a model-specific limit prefer the other tool-capable Groq
             # models. Keep the 120B overflow route ahead of text-only ALLaM.
             siblings = []
             choices = []
             text_only = []
+            public = []
             ordinary = []
             for name, engine in routes[index + 1 :]:
                 provider = self._rate_limit_only.get(name)
                 if provider:
                     if limited and current.startswith(provider + "/"):
                         choices.append((name, engine))
+                elif name.startswith("vaaya/"):
+                    public.append((name, engine))
                 elif groq_limit and name.startswith("groq/"):
                     group = text_only if name in _TEXT_ONLY else siblings
                     group.append((name, engine))
                 else:
                     ordinary.append((name, engine))
-            routes[index + 1 :] = siblings + choices + text_only + ordinary
+            # All Vaaya models share one account. Choose one per overflow,
+            # after other Groq buckets and the existing Workers AI route.
+            # Never spend the recovery allowance probing the whole pool.
+            if public and not siblings:
+                ready = [r for r in public if self._health.ready(r[0])]
+                public = [ready[next(self._vaaya_turn) % len(ready)]] if ready else []
+            routes[index + 1 :] = siblings + choices + public + text_only + ordinary
         # Local refusals advance the list without consuming the shared retry.
         # can_switch can reorder candidates to avoid a rate-limited provider.
         remaining = routes[index:]
@@ -219,9 +237,10 @@ class MultiEngine(InferenceEngine):
                     if owner is engine and self._model_key_map.get(model) == key
                 ]
             for model_id in model_ids:
-                # Keep Workers AI requests on the adapter that enforces the
-                # shared Neuron budget, even if a proxy repeats a manual ID.
-                if model_id.startswith("cloudflare/") and key != "cloudflare":
+                # A proxy advertising a budgeted gateway ID must never
+                # bypass its provider's admission check or model allowlist.
+                prefix = model_id.partition("/")[0]
+                if prefix in ("cloudflare", "vaaya") and key != prefix:
                     continue
                 # A general proxy can also advertise the profile's default
                 # model. Do not let discovery order replace its named owner.
@@ -299,10 +318,16 @@ class MultiEngine(InferenceEngine):
             )
         budget = recovery()
         kind = "tools" if kwargs.get("tools") else "text"
+        public = vaaya_allowed(messages)
+        selected = budget.selected.get(model, model)
+        # A web-search follow-up may reuse a successful recovery only after
+        # independently passing the public-turn checks for the new messages.
+        if selected.startswith("vaaya/") and not public:
+            selected = model
         routes = self._routes(
-            budget.selected.get(model, model),
+            selected,
             background=meter.is_background() and model not in budget.selected,
-            kind=kind,
+            kind=kind, public=public,
         )
         for index, (candidate, engine) in enumerate(routes):
             raise_if_inference_cancelled()
@@ -354,7 +379,10 @@ class MultiEngine(InferenceEngine):
         raise_if_inference_cancelled()
         budget = recovery()
         kind = "stream_tools" if kwargs.get("tools") else "stream"
-        routes = self._routes(model, background=meter.is_background(), kind=kind)
+        routes = self._routes(
+            model, background=meter.is_background(), kind=kind,
+            public=vaaya_allowed(messages),
+        )
         for index, (candidate, engine) in enumerate(routes):
             raise_if_inference_cancelled()
             self._active_model.set(candidate)
@@ -401,7 +429,10 @@ class MultiEngine(InferenceEngine):
         raise_if_inference_cancelled()
         budget = recovery()
         kind = "stream_tools" if kwargs.get("tools") else "stream"
-        routes = self._routes(model, background=meter.is_background(), kind=kind)
+        routes = self._routes(
+            model, background=meter.is_background(), kind=kind,
+            public=vaaya_allowed(messages),
+        )
         for index, (candidate, engine) in enumerate(routes):
             raise_if_inference_cancelled()
             self._active_model.set(candidate)

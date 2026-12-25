@@ -37,6 +37,10 @@ class RouteHealth:
         with self.lock:
             self.until[name] = max(self.until.get(name, 0), self.clock() + delay)
 
+    def ready(self, name):
+        with self.lock:
+            return self.until.get(name, 0) <= self.clock()
+
     def prioritize(self, routes, kind):
         """Leave the primary pinned and keep the order when evidence is thin."""
         if len(routes) < 3:

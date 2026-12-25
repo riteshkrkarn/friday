@@ -1,5 +1,5 @@
 # Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
-# Friday configuration — Groq chat, Cloudflare background inference and NIM
+# Friday configuration — Groq chat, Cloudflare background inference, NIM and Vaaya
 
 # ═══════════════════════════════════════════════════════════════
 # PILLAR 1: Intelligence — The Model
@@ -37,6 +37,12 @@ chat_reserve = 1
 # are local safeguards since Groq's free-tier table omits this model.
 [intelligence.provider_limits."groq/allam-2-7b"]
 tpm = 6000
+
+# Vaaya Free. All four models share a single pool, reset at midnight IST.
+# Set tpd or rpm to zero to disable the gateway.
+[intelligence.provider_limits.vaaya]
+rpm = 30
+tpd = 200000
 
 # Workers AI, UTC day. Zero disables this engine. Maximum 8000.
 [intelligence.provider_limits.cloudflare]
@@ -82,6 +88,27 @@ provider = "groq"
 model = "groq/allam-2-7b"
 engine = "cloud"
 provider = "groq"
+
+# Public Chat only. Choose one free model per eligible fallback.
+[[intelligence.fallbacks]]
+model = "vaaya/openai/gpt-oss-120b:free"
+engine = "vaaya"
+provider = "vaaya"
+
+[[intelligence.fallbacks]]
+model = "vaaya/deepseek/deepseek-v4.1-flash:free"
+engine = "vaaya"
+provider = "vaaya"
+
+[[intelligence.fallbacks]]
+model = "vaaya/google/gemma-4-26b-a4b-it:free"
+engine = "vaaya"
+provider = "vaaya"
+
+[[intelligence.fallbacks]]
+model = "vaaya/openai/gpt-oss-20b:free"
+engine = "vaaya"
+provider = "vaaya"
 
 # ═══════════════════════════════════════════════════════════════
 # PILLAR 2: Agent — The Agentic Harness

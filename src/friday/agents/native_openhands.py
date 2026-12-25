@@ -43,6 +43,7 @@ from friday.engine.context_budget import (
 from friday.engine._stubs import InferenceEngine
 from friday.engine.cloudflare_models import NATIVE_TOOL_MODELS as CLOUDFLARE_TOOL_MODELS
 from friday.engine.recovery import recovery_scope, retry_delay
+from friday.engine.vaaya import NATIVE_TOOL_MODELS as VAAYA_TOOL_MODELS
 from friday.tools._stubs import BaseTool, ToolSpec
 from friday.tools.catalog import describe
 
@@ -87,6 +88,7 @@ _NATIVE_TOOL_MODELS = frozenset({
     "nvidia/nemotron-3.5-lightning-30b-a3b",
     "groq/openai/gpt-oss-120b",
     *CLOUDFLARE_TOOL_MODELS,
+    *VAAYA_TOOL_MODELS,
     "groq/openai/gpt-oss-20b",
     "groq/qwen/qwen3.8-27b",
 })
@@ -1442,8 +1444,29 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                     for r in all_tool_results[measured_results:]
                 )
                 measured_results = len(all_tool_results)
+                turn_messages = messages
+                allow_public_web = False
+                if (
+                    native and not override and not exemplars and not executor._is_retry
+                    and context and context.metadata.get("public_question") == input
+                    and context.metadata.get("allow_verification")
+                    and not context.memory_results
+                    and not context.metadata.get("unresolved_actions")
+                    and not context.metadata.get("item_intent")
+                    and all(r.tool_name == "web_search" and usable_page(r)
+                            for r in all_tool_results)
+                ):
+                    from friday.engine.vaaya_privacy import mark_public
+                    from friday.tools.web_search import WebSearchTool
+
+                    web = offered.get("web_search")
+                    allow_public_web = bool(web and type(web.tool) is WebSearchTool)
+                    turn_messages = mark_public(
+                        messages, input, web=allow_public_web,
+                        evidence=all_tool_results,
+                    )
                 result, fitted = self._generate_planned(
-                    messages, input, gen_kwargs,
+                    turn_messages, input, gen_kwargs,
                     original_prefix + messages[prompt_start:], recoveries,
                 )
             except Exception:
@@ -1474,6 +1497,22 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             last_content = content
             last_json_call = False
             last_json_data = json_data
+
+            # Vaaya sees only a public query and the built-in web schema.
+            # Never interpret its text as CodeAct, or run a different tool.
+            public_reply = result.get("model") in VAAYA_TOOL_MODELS
+            if public_reply:
+                from friday.engine.vaaya_privacy import valid_search
+
+                calls = result.get("tool_calls") or []
+                if calls and (not allow_public_web or all_tool_results or not valid_search(calls)):
+                    self._emit_turn_end(turns=turns, error=True)
+                    return AgentResult(
+                        content="Vaaya can only request a public web search.",
+                        tool_results=all_tool_results, turns=turns, metadata=total_usage,
+                    )
+
+                offered = {"web_search": offered["web_search"]} if calls else {}
 
             # --- Native function-calling path (OpenAI, Anthropic, etc.) ---
             raw_tool_calls = result.get("tool_calls", [])
@@ -1546,7 +1585,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
             # --- Text-based fallback (CodeAct / Action-Input format) ---
 
             # Try to extract code
-            code = None if json_data else self._extract_code(content)
+            code = None if json_data or public_reply else self._extract_code(content)
             if code:
                 messages.append(Message(role=Role.ASSISTANT, content=content))
 
@@ -1566,7 +1605,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 continue
 
             # Try tool call
-            tool_info = self._extract_tool_call(content)
+            tool_info = None if public_reply else self._extract_tool_call(content)
             if tool_info:
                 action, action_input = tool_info
                 last_json_call = json_data

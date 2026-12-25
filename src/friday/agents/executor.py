@@ -74,6 +74,8 @@ def _available_tick_models(engine: Any, resolved_model: str) -> list[str]:
     available: list[str] = []
     for candidate in candidates:
         normalized = candidate.strip() if isinstance(candidate, str) else ""
+        if normalized.startswith("vaaya/"):
+            continue  # Only standalone foreground Chat may authorize this gateway.
         if normalized in MANUAL_CLOUDFLARE_MODELS and normalized != resolved_model:
             continue
         if normalized and normalized not in available:

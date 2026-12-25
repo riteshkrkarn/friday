@@ -754,6 +754,15 @@ def _verified_agent_content(result, input_text: str = "", *, intent=None, unreso
     )
 
 
+def _direct_messages(req, app_config):
+    from friday.engine.vaaya_privacy import mark_public
+
+    messages = _ensure_identity_prompt(_to_messages(req.messages), app_config)
+    if question := getattr(req, "_public_question", ""):
+        return mark_public(messages, question)
+    return messages
+
+
 def _ensure_identity_prompt(messages: list[Message], app_config) -> list[Message]:
     """Return one leading system message, adding identity when needed.
 
@@ -1091,6 +1100,30 @@ async def chat_completions(request_body: ChatCompletionRequest, request: Request
         and all(m.role in ("user", "assistant") and not m.tool_calls and not m.name
                 for m in request_body.messages)
     )
+
+    # Only the server can authorize the single public user question. Do
+    # this before adding identity, capabilities or any system instructions.
+    from friday.engine.vaaya_privacy import public_question
+
+    if (
+        not (caller_supplied_system or request_body.tools or request_body.project_id
+             or personal_note or candidate or request_body._workflow)
+        and len(request_body.messages) == 1
+        and (first := request_body.messages[0]).role == "user"
+        and not (first.name or first.tool_calls or first.tool_call_id)
+        and public_question(first.content)
+    ):
+        request_body._public_question = first.content
+    if model.startswith("vaaya/"):
+        from friday.engine.vaaya import CHAT_MODELS
+
+        if model not in CHAT_MODELS:
+            raise HTTPException(status_code=400, detail="Unknown Vaaya free model.")
+        if not request_body._public_question:
+            raise HTTPException(
+                status_code=400,
+                detail="Vaaya only accepts standalone public questions. Use Groq for this chat.",
+            )
 
     # Tell Friday about the actual running setup. Preserve caller-controlled
     # system prompts and the raw client-supplied tool-calling API.
@@ -1513,7 +1546,7 @@ def _uses_direct_cloud_router(engine: Any, model: str) -> bool:
     if not is_cloud_model(model):
         return False
     engine_key = _engine_key_for_model(engine, model)
-    if engine_key in ("litellm", "cloudflare"):
+    if engine_key in ("litellm", "cloudflare", "vaaya"):
         return False
     if engine_key == "nim":
         # Bare org/model IDs belong to the configured NIM backend. Explicit
@@ -1536,8 +1569,7 @@ def _handle_direct(
     app_config=None,
 ) -> ChatCompletionResponse:
     """Direct engine call without agent."""
-    messages = _to_messages(req.messages)
-    messages = _ensure_identity_prompt(messages, app_config)
+    messages = _direct_messages(req, app_config)
     fallback_router = _fallback_router(engine)
     if fallback_router is not None:
         fallback_router.reset_active_model()
@@ -1701,6 +1733,7 @@ def _handle_agent(
     ctx.metadata["reply_reviews"] = req._reply_reviews
     ctx.metadata["allow_source_selection"] = allow_source_selection
     ctx.metadata["allow_verification"] = req._allow_verification
+    ctx.metadata["public_question"] = req._public_question
     ctx.metadata["direct_lookup_allowed"] = direct_lookup_allowed
     if req._compact_capabilities is not None:
         ctx.metadata["compact_capabilities"] = req._compact_capabilities
@@ -2289,8 +2322,7 @@ async def _handle_stream_tools(
     tool_calls) — identical to the prior plain-stream behaviour, so this never
     regresses non-tool-capable engines.
     """
-    messages = _to_messages(req.messages)
-    messages = _ensure_identity_prompt(messages, app_config)
+    messages = _direct_messages(req, app_config)
     chunk_id = f"chatcmpl-{uuid.uuid4().hex[:12]}"
     use_cloud = await asyncio.to_thread(_uses_direct_cloud_router, engine, model)
     telemetry_engine = (
@@ -2425,8 +2457,7 @@ async def _handle_stream(
 
     from friday.server.cloud_router import stream_cloud, stream_local
 
-    messages = _to_messages(req.messages)
-    messages = _ensure_identity_prompt(messages, app_config)
+    messages = _direct_messages(req, app_config)
     chunk_id = f"chatcmpl-{uuid.uuid4().hex[:12]}"
 
     # Last user message — recorded as the trace query.
@@ -2494,7 +2525,7 @@ async def _handle_stream(
                     if (
                         isinstance(_inner, MultiEngine)
                         and not use_fallback_router
-                        and telemetry_engine != "cloudflare"
+                        and telemetry_engine not in ("cloudflare", "vaaya")
                     ):
                         _routed = _inner._engine_for(model)
                         if _routed is not None and getattr(_routed, "is_cloud", False):
@@ -2636,7 +2667,7 @@ async def list_models(request: Request) -> ModelListResponse:
         m
         for m in all_ids
         if not is_cloud_model(m)
-        or _engine_key_for_model(engine, m) in ("litellm", "nim", "cloudflare")
+        or _engine_key_for_model(engine, m) in ("litellm", "nim", "cloudflare", "vaaya")
         or _local_engine_advertises(engine, m, known_models=known_models)
     ]
     if not model_ids:
@@ -2691,7 +2722,7 @@ async def list_models(request: Request) -> ModelListResponse:
                 id=mid,
                 owned_by=(
                     _engine_key_for_model(engine, mid)
-                    if _engine_key_for_model(engine, mid) in ("litellm", "nim", "cloudflare")
+                    if _engine_key_for_model(engine, mid) in ("litellm", "nim", "cloudflare", "vaaya")
                     else "friday"
                 ),
             )

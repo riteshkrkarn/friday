@@ -198,6 +198,8 @@ def _resolve_startup_engine(config, engine_key, model_name):
     if resolved is not None or engine_key or model_name:
         return resolved, None
     for entry in config.intelligence.fallbacks:
+        if entry.engine == "vaaya":
+            continue  # A public-only fallback cannot become the server default.
         if not entry.model or not entry.engine or entry.model == selection_model:
             continue
         resolved = get_engine(config, entry.engine, model=entry.model)
