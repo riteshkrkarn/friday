@@ -666,8 +666,10 @@ def create_app(
                 except Exception:
                     pass
 
+    from friday.server.antigravity import router as antigravity_router
     from friday.server.personal_routes import router as personal_router
 
+    app.include_router(antigravity_router)
     app.include_router(personal_router)
     app.include_router(router)
     app.include_router(dashboard_router)
