@@ -10,6 +10,7 @@ from friday.server.capabilities import (
     describe_workflows,
 )
 from friday.tools.calculator import CalculatorTool
+from tests.release.scoring import decode
 from tests.server.test_phase6_reports import ask
 from tests.server.test_phase12_catalog import ParcelLookup, app_with, propose
 
@@ -58,13 +59,22 @@ def test_non_native_and_retry_descriptions_stay_complete():
 
 
 @pytest.mark.parametrize("stream", [False, True])
-def test_standalone_naming_keeps_the_question_and_rules(stream):
+@pytest.mark.parametrize(
+    "question,reply",
+    [
+        (NAME, "Azure"),
+        ("Please suggest a one-word nickname for a sleepy arctic fox.", "Frostnap"),
+        ("Give me one funny name for a pirate parrot!", "Captain Squawk"),
+        ("Invent a fictional name for an underwater city.", "Pearl Haven"),
+    ],
+)
+def test_standalone_naming_keeps_the_question_and_rules(stream, question, reply):
     tool = ParcelLookup()
     app, engine, _ = app_with(tool, supports_native_tools=True)
-    engine.generate.return_value = {"content": "Azure"}
+    engine.generate.return_value = {"content": reply}
     with TestClient(app) as client:
-        response = ask(client, NAME, stream)
-        assert "Azure" in response.text
+        response = ask(client, question, stream)
+        assert decode(response, stream).text == reply
     engine.generate.assert_called_once()
     call = engine.generate.call_args
     system, user = call.args[0]
@@ -72,7 +82,29 @@ def test_standalone_naming_keeps_the_question_and_rules(stream):
     assert "Use only the current tool list" in system.text
     assert "unless its tool result confirms success" in system.text
     assert "Never use public search to look up private records" in system.text
-    assert user.text == NAME and not call.kwargs.get("tools") and not tool.calls
+    assert user.text == question and not call.kwargs.get("tools") and not tool.calls
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Suggest three names for a playful fox.",
+        "Invent a nickname for a fox and explain it.",
+        "Suggest a name for a fox from my notes.",
+        "Suggest a name for a fox based on our last chat.",
+        "Suggest a name for a fox. Then email it.",
+        "Write a poem about a playful fox.",
+    ],
+)
+def test_other_creative_requests_keep_general_instructions(question):
+    app, engine, _ = app_with(ParcelLookup(), supports_native_tools=True)
+    engine.generate.return_value = {"content": "What style would you like?"}
+    with TestClient(app) as client:
+        ask(client, question)
+    call = engine.generate.call_args
+    assert DIRECTORY in call.args[0][0].text
+    assert "## How to use tools" in call.args[0][0].text
+    assert call.args[0][-1].text == question
 
 
 @pytest.mark.parametrize(
