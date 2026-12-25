@@ -4,7 +4,7 @@ import { Menu } from '@base-ui/react/menu';
 import { useNavigate, useLocation } from 'react-router';
 import {
   ArrowLeft, Blocks, Bot, CalendarDays, Cable, ChartNoAxesColumn, ChevronRight,
-  CircleHelp, Ellipsis, FileCode2, Folder, FolderPlus, Globe, LayoutGrid, MessageCircle, Mic,
+  CircleHelp, Ellipsis, FileCode2, Folder, FolderPlus, Gauge, Globe, LayoutGrid, MessageCircle, Mic,
   PanelLeftClose, PanelLeft, Pencil, Plus, Search, Settings2, ScrollText, Trash2, X,
 } from 'lucide-react';
 import fridayMark from '../../../landing/friday.svg';
@@ -17,6 +17,7 @@ const tools = [
   { path: '/data-sources', label: 'Data Sources', icon: Cable },
   { path: '/skills', label: 'Skills', icon: Blocks },
   { path: '/dashboard', label: 'Overview', icon: ChartNoAxesColumn },
+  { path: '/quotas', label: 'Model quotas', icon: Gauge },
   { path: '/logs', label: 'Logs', icon: ScrollText },
 ];
 

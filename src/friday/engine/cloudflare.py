@@ -56,11 +56,16 @@ class NeuronBudget:
         if type(limit) is not int or not 0 <= limit <= DAILY_LIMIT:
             raise ValueError("Cloudflare neurons_per_day must be between 0 and 8000")
         self.db = Quotas(path, {}, clock)
-        self.account = hashlib.sha256(account.encode()).hexdigest()
+        self.account = self.account_key(account)
         self.limit = limit * _MICRO
+
+    @staticmethod
+    def account_key(account):
+        return hashlib.sha256(account.encode()).hexdigest()
 
     def reserve(self, payload):
         maximum = reservation_cost(payload)
+        model = "cloudflare/" + payload["model"].removeprefix("@cf/")
         raise_if_inference_cancelled()
         if maximum > self.limit:
             raise Limited(None)
@@ -70,7 +75,14 @@ class NeuronBudget:
             db.execute("""CREATE TABLE IF NOT EXISTS cloudflare_neurons(
                 account TEXT NOT NULL, day INTEGER NOT NULL, used INTEGER NOT NULL,
                 PRIMARY KEY (account, day))""")
+            # The original shared counter remains authoritative, including
+            # usage recorded before model attribution was available.
+            db.execute("""CREATE TABLE IF NOT EXISTS cloudflare_model_neurons(
+                account TEXT NOT NULL, day INTEGER NOT NULL, model TEXT NOT NULL,
+                requests INTEGER NOT NULL, held INTEGER NOT NULL, used INTEGER NOT NULL,
+                PRIMARY KEY (account, day, model))""")
             db.execute("DELETE FROM cloudflare_neurons WHERE day < ?", (day - 1,))
+            db.execute("DELETE FROM cloudflare_model_neurons WHERE day < ?", (day - 1,))
             db.execute(
                 "INSERT OR IGNORE INTO cloudflare_neurons VALUES(?,?,0)",
                 (self.account, day),
@@ -82,10 +94,16 @@ class NeuronBudget:
             )
             if not change.rowcount:
                 raise Limited((day + 1) * _DAY - now)
-        return day, maximum
+            db.execute(
+                "INSERT INTO cloudflare_model_neurons VALUES(?,?,?,1,?,0) "
+                "ON CONFLICT(account,day,model) DO UPDATE SET "
+                "requests=requests+1, held=held+excluded.held",
+                (self.account, day, model, maximum),
+            )
+        return day, maximum, model
 
     def settle(self, reservation, usage):
-        day, held = reservation
+        day, held, model = reservation
         neurons = usage.get("neurons") if isinstance(usage, dict) else None
         if type(neurons) not in (float, int) or not 0 < neurons <= 1_000_000:
             return  # Never release capacity on missing or invalid usage.
@@ -96,6 +114,11 @@ class NeuronBudget:
                     "UPDATE cloudflare_neurons SET used=used+? "
                     "WHERE account=? AND day=?",
                     (actual - held, self.account, day),
+                )
+                db.execute(
+                    "UPDATE cloudflare_model_neurons SET held=held-?, used=used+? "
+                    "WHERE account=? AND day=? AND model=?",
+                    (held, actual, self.account, day, model),
                 )
         except (OSError, sqlite3.Error):
             logger.warning("Cloudflare metering unavailable, retaining the reservation")

@@ -78,16 +78,26 @@ class Quotas:
         finally:
             db.close()
 
+    def account(self, provider):
+        label = self.limits.get(provider, {}).get("account", "default")
+        return f"{provider}/{label}"
+
+    def rules(self, provider, name):
+        """Return the account-wide and model-specific admission rules."""
+        shared = self.limits.get(provider, {})
+        model_rule = self.limits.get(name, {})
+        if provider == "groq" and self.groq_per_model:
+            return {}, {**shared, **model_rule}
+        return shared, model_rule
+
     @staticmethod
-    def _forecast_wait(db, account, scope, now, tokens):
-        """Check fresh header balances inside the same transaction as admission."""
-        db.execute("DELETE FROM balances WHERE until <= ?", (now,))
-        wait = 0
+    def forecasts(db, account, scope, now):
+        """Provider headroom after accounting for newer local reservations."""
         requests = _balance_unit("requests", scope)
         for unit, remaining, until, seq in db.execute(
             "SELECT unit,remaining,until,seq FROM balances "
-            "WHERE account=? AND unit IN (?,?)",
-            (account, requests, _balance_unit("tokens", scope)),
+            "WHERE account=? AND unit IN (?,?) AND until>?",
+            (account, requests, _balance_unit("tokens", scope), now),
         ):
             # Newer sends may not have reported their usage yet. Their reserved
             # input + output ceiling is replaced by actuals on completion.
@@ -96,10 +106,10 @@ class Quotas:
                 "WHERE account=? AND id>? AND (?='' OR model=?)",
                 (account, seq, scope, scope),
             ).fetchone()
-            needed = count + 1 if unit == requests else used + tokens
-            if needed > remaining:
-                wait = max(wait, until - now)
-        return wait
+            if unit == requests:
+                yield "requests", max(0, remaining - count), until
+            else:
+                yield "tokens", max(0, remaining - used), until
 
     def reserve(self, provider, model, tokens, *, background=False):
         if provider not in ("groq", "nvidia"):
@@ -108,16 +118,11 @@ class Quotas:
         if provider not in self.limits and name not in self.limits:
             return None
         raise_if_inference_cancelled()
-        shared = self.limits.get(provider, {})
-        account = provider + "/" + str(shared.get("account", "default"))
-        model_rule = self.limits.get(name, {})
+        account = self.account(provider)
+        shared, model_rule = self.rules(provider, name)
         scope = name if provider == "groq" and self.groq_per_model else ""
         # Keep account and model identities stable so existing reservations
         # still count after switching between shared and per-model rules.
-        if scope:
-            rules = ((name, {**shared, **model_rule}),)
-        else:
-            rules = (("", shared), (name, model_rule))
         with self.transaction() as db:
             now = self.clock()
             db.execute("DELETE FROM reservations WHERE at <= ?", (now - 86400,))
@@ -128,8 +133,12 @@ class Quotas:
             ).fetchone()[0]
             if until:
                 raise Limited(until - now)
-            wait = self._forecast_wait(db, account, scope, now, tokens)
-            for key, rule in rules:
+            db.execute("DELETE FROM balances WHERE until <= ?", (now,))
+            wait = 0
+            for unit, remaining, reset in self.forecasts(db, account, scope, now):
+                if (1 if unit == "requests" else tokens) > remaining:
+                    wait = max(wait, reset - now)
+            for key, rule in (("", shared), (name, model_rule)):
                 if not rule:
                     continue
                 rows = db.execute(
@@ -185,7 +194,7 @@ class Reservation:
                 continue
             if int(value) == 0:
                 self.reset = max(self.reset, delay)
-            elif 0 < delay <= 86400:
+            if 0 < delay <= 86400:
                 self.balances[unit] = (int(value), self.quotas.clock() + delay)
 
     def _save_balances(self, db, now):
@@ -236,6 +245,10 @@ class Reservation:
                 (tokens, int(transient), self.seq),
             )
             if status is not None and 200 <= status < 300:
+                self._save_balances(db, now)
+            elif status == 429:
+                # A refusal can confirm exhaustion, never restore headroom.
+                self.balances = {k: v for k, v in self.balances.items() if v[0] == 0}
                 self._save_balances(db, now)
             pause = self.reset
             scope = self.scope

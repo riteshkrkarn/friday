@@ -113,6 +113,10 @@ With `[telemetry]` enabled, Friday stores seven days of model metadata beside th
 
 ### Free-tier quotas
 
+Open **Tools → Model quotas** or follow **Model quotas** on Overview. The page reads `GET /v1/quotas` every 15 seconds while visible, even with telemetry disabled. Refreshing reads Friday's local quota database and cached model catalog without spending provider credits. The timestamp shows the last successful read. Times use the device's time zone.
+
+Choose a gateway, search for a model and switch between the last minute and last 24 hours for Groq or NVIDIA. Expand a model to see when the first reservation expires and when the window would clear without further calls. A Groq estimate includes any tighter balance from recent response headers. NVIDIA shows usage, any reported balances and cooldowns. Missing limits are unknown. Cloudflare shows one shared UTC-day balance, with confirmed Neurons and outstanding reservations by model. Earlier charges without model attribution remain in the shared total.
+
 The [shipped configuration](configs/friday/config.toml) uses separate Groq quotas for each model within the organization. With `per_model = true` under `[intelligence.provider_limits.groq]`, each model gets its own rolling limits, header balances, cooldowns and one request per minute reserved for interactive Chat. The defaults are 10 requests/minute, 100 requests/day, 8,000 tokens/minute and 200,000 tokens/day. Check [your organization's limits](https://console.groq.com/settings/limits) before changing them. A quoted table such as `[intelligence.provider_limits."groq/allam-2-7b"]` overrides individual settings. ALLaM uses 6,000 tokens/minute. Its inherited requests/minute and tokens/day are local safeguards. See the [live counter check](docs/testing/groq-quotas.md).
 
 Profiles that omit `per_model` or set it to `false` share the Groq limits and treat model tables as additional caps. Set `rpm`, `rpd`, `tpm` and `tpd` for request and token limits per minute and day. Zero disables that local limit. Under `[intelligence.provider_limits.nvidia]`, enter your own NIM limits if known. The empty table enables cooldowns only.

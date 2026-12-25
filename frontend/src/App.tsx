@@ -5,6 +5,7 @@ import { Layout } from './components/Layout';
 import { ChatPage } from './pages/ChatPage';
 import { TodayPage } from './pages/TodayPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { QuotasPage } from './pages/QuotasPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { GetStartedPage } from './pages/GetStartedPage';
 import { AgentsPage } from './pages/AgentsPage';
@@ -149,6 +150,7 @@ export default function App() {
           <Route path="chat" element={<ChatPage />} />
           <Route path="today" element={<TodayPage />} />
           <Route path="dashboard" element={<DashboardPage />} />
+          <Route path="quotas" element={<QuotasPage />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="get-started" element={<GetStartedPage />} />
           <Route path="data-sources" element={<DataSourcesPage />} />

@@ -7,12 +7,13 @@ import importlib.util
 import logging
 import os
 import pathlib
+import sqlite3
 import sys
 import threading
 import time
 
 from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from friday._environment import setting as friday_setting
@@ -327,7 +328,9 @@ def create_app(
     app.state.memory_service = memory_service
     from friday.tools.item_tools import ItemStoreTool
 
-    item_tool = getattr(getattr(agent, "_executor", None), "_tools", {}).get("item_store")
+    item_tool = getattr(getattr(agent, "_executor", None), "_tools", {}).get(
+        "item_store"
+    )
     item_path = item_tool._db_path if type(item_tool) is ItemStoreTool else ""
     app.state.friday_items_path = item_path
     app.state.personal_memory = None
@@ -340,7 +343,9 @@ def create_app(
         personal = PersonalMemory(storage.personal_path, storage.personal_profile)
         from friday.core.paths import get_config_dir
 
-        personal.items_path = Path(item_path) if item_path else get_config_dir() / "items.db"
+        personal.items_path = (
+            Path(item_path) if item_path else get_config_dir() / "items.db"
+        )
         if storage.personal_profile == "local":
             try:
                 personal.migrate(storage.facts_path)
@@ -589,6 +594,23 @@ def create_app(
     @app.on_event("startup")
     def start_ai_meter():
         app.state.ai_meter = meter.acquire(usage_config)
+
+    @app.get("/v1/quotas")
+    def model_quotas():
+        from friday.server.quota_status import quota_snapshot
+
+        headers = {"Cache-Control": "no-store"}
+        try:
+            snapshot = quota_snapshot(
+                getattr(app.state.ai_meter, "quotas", None),
+                getattr(usage_config, "intelligence", None),
+                app.state.engine,
+            )
+        except (OSError, sqlite3.Error):
+            return JSONResponse(
+                {"error": "Quota data unavailable"}, status_code=503, headers=headers
+            )
+        return JSONResponse(snapshot, headers=headers)
 
     @app.get("/v1/telemetry/ai")
     def ai_usage():

@@ -400,6 +400,10 @@ class MultiEngine(InferenceEngine):
         self._refresh_map()
         return list(self._model_map.keys())
 
+    def cached_models(self, engine_key: str) -> list[str]:
+        """List discovered models without triggering remote discovery."""
+        return [m for m, key in self._model_key_map.items() if key == engine_key]
+
     def engine_key_for(self, model: str) -> str | None:
         """Return the registry key of the engine advertising *model*."""
         key = self._model_key_map.get(model)

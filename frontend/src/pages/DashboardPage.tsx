@@ -1,6 +1,6 @@
 // Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
-import { useNavigate } from 'react-router';
-import { MessageSquare, Settings2 } from 'lucide-react';
+import { Link, useNavigate } from 'react-router';
+import { Gauge, MessageSquare, Settings2 } from 'lucide-react';
 import { EnergyDashboard } from '../components/Dashboard/EnergyDashboard';
 import { CostComparison } from '../components/Dashboard/CostComparison';
 import { TraceDebugger } from '../components/Dashboard/TraceDebugger';
@@ -22,6 +22,7 @@ export function DashboardPage() {
           <PageHeader
             title="Overview"
             description="Compare local usage with estimated cloud costs."
+            actions={<Link to="/quotas" className="tn-btn"><Gauge size={16} />Model quotas</Link>}
           />
 
           {offline ? (
