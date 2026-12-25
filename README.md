@@ -30,12 +30,13 @@ Use PowerShell from the repository root. The [backend](pyproject.toml) requires 
 
 ### 1. Configure API keys
 
-Create an untracked `.env` file in the repository root. Set the key for each provider you want to use. The [shipped configuration](configs/friday/config.toml) starts Chat on Groq and uses Cloudflare Workers AI for background work and Groq rate limits. NVIDIA NIM checks selected complex answers and remains available for other eligible failures.
+Create an untracked `.env` file in the repository root. Set the key for each provider you want to use. The [shipped configuration](configs/friday/config.toml) starts Chat on Groq and uses Cloudflare Workers AI for background work and Groq rate limits. Vaaya adds free fallback capacity for standalone public questions. NVIDIA NIM checks selected complex answers and remains available for other eligible failures.
 
 ```env
 GROQ_API_KEY=gsk_...
 CLOUDFLARE_ACCOUNT_ID=your_account_id
 CLOUDFLAREAI_API_KEY=your_workers_ai_token
+VAAYA_API_KEY=your_vaaya_key
 NIM_API_KEY=nvapi-...
 ```
 
@@ -121,7 +122,9 @@ The [shipped configuration](configs/friday/config.toml) uses separate Groq quota
 
 Profiles that omit `per_model` or set it to `false` share the Groq limits and treat model tables as additional caps. Set `rpm`, `rpd`, `tpm` and `tpd` for request and token limits per minute and day. Zero disables that local limit. Under `[intelligence.provider_limits.nvidia]`, enter your own NIM limits if known. The empty table enables cooldowns only.
 
-Friday reserves the estimated prompt plus the requested maximum completion before sending. Reported usage replaces the estimate, excluding reported Groq cache hits. A missing usage report can leave the reservation in place. The counters use rolling windows in `quotas.db`, shared by processes using the same profile. Use a nonsecret `account` label per provider if switching organizations. Never use a key as a label. Resetting telemetry leaves these limits intact. Provider responses and external usage can still produce 429s.
+Friday reserves the estimated prompt plus the requested maximum completion before sending. Reported usage replaces the estimate, excluding reported Groq cache hits. A missing usage report can leave the reservation in place. Groq and NVIDIA counters use rolling windows in `quotas.db`, shared by processes using the same profile. Use a nonsecret `account` label per provider if switching organizations. Never use a key as a label. Resetting telemetry leaves these limits intact. Provider responses and external usage can still produce 429s.
+
+[Vaaya Free](https://vaaya.ai/free-llm-api/gpt-oss-120b) shares **200,000 tokens per day and 30 requests per minute** across GPT-OSS 120B, DeepSeek V4.1 Flash, Gemma 4 26B A4B and GPT-OSS 20B. Under **Model quotas > Vaaya**, the daily total resets at midnight IST (18:30 UTC). The minute window keeps rolling. Friday reserves a padded input estimate plus the maximum output, replacing it with the reported token count when available. Other clients may use the same account. Friday only sends the four exact `:free` IDs. Reduce `rpm` or `tpd` in `[intelligence.provider_limits.vaaya]` to lower the caps. Setting either to zero or omitting the key disables Vaaya.
 
 All [14 Cloudflare chat models](docs/testing/cloudflare-models.md) share **8,000 Neurons per UTC day**. Four have automatic roles in the standard profile. The remaining ten require manual selection. Change `neurons_per_day` under `[intelligence.provider_limits.cloudflare]` to a lower value or set it to zero to disable Workers AI. The [Workers AI allowance](https://developers.cloudflare.com/workers-ai/platform/pricing/) resets at 00:00 UTC. Friday shares an account-specific counter in the profile’s `quotas.db`, even when telemetry is off. Other profiles and external API clients have separate usage.
 
@@ -165,7 +168,7 @@ flowchart TD
     Today["Today"] <-->|/v1/items| Items["FastAPI item routes"]
     API <--> Agent["Native agent"]
     Agent <-->|Reasoning| Router["Model router"]
-    Router <--> Cloud["NVIDIA NIM or Groq"]
+    Router <--> Cloud["Groq, Cloudflare, Vaaya or NVIDIA NIM"]
     Agent <-->|Reads and actions| Tools["Tool executor"]
     Tools <--> Web["External sources"]
     Tools <--> DB[("Local SQLite item store")]
@@ -257,11 +260,15 @@ New GitHub repositories can still provide guides. Running arbitrary scripts, she
 
 ### Cloud routing and recovery
 
-The [model router](src/friday/engine/multi.py) starts Chat on `groq/openai/gpt-oss-120b`. When a Groq model reaches its limit before output starts, the [standard profile](configs/friday/config.toml) prioritizes remaining tool-capable Groq models (Qwen3.8 27B and GPT-OSS 20B) ahead of Cloudflare GPT-OSS 120B. Recent health can influence the order. ALLaM is eligible for text only after the Cloudflare route. Local quota checks can skip multiple full models without spending a network retry. The `rate_limit_of = "groq"` entry skips Cloudflare for other errors, which follow the general fallback order starting with NVIDIA NIM.
+The [model router](src/friday/engine/multi.py) starts Chat on `groq/openai/gpt-oss-120b`. When a Groq model reaches its limit before output starts, the [standard profile](configs/friday/config.toml) prioritizes remaining tool-capable Groq models (Qwen3.8 27B and GPT-OSS 20B) ahead of Cloudflare GPT-OSS 120B. Recent health can influence the order. ALLaM is eligible for text only after the Cloudflare route. Local quota checks can skip multiple full models without spending a network retry. The `rate_limit_of = "groq"` entry skips Cloudflare for other errors.
+
+For eligible public Chat requests, Friday tries one available Vaaya model after Groq and Cloudflare on rate limits, or ahead of NVIDIA on other recoverable Groq failures. It rotates between the four free models, skips models cooling down and keeps the existing one-retry policy. The model picker also supports explicit Vaaya selection.
+
+[Vaaya retains request metadata and a scrubbed excerpt of the first user message](https://vaaya.ai/privacy). Friday restricts Vaaya to short standalone public questions in English. It removes the server identity and permits only built-in public web search and verified search results. Previous turns, personal memory, email and connected workflows, custom prompts, project context and background jobs stay off Vaaya. These restrictions also apply to manual selection. Text filters can miss sensitive details. Keep private material out of public questions or disable Vaaya entirely.
 
 The [live compression comparison](docs/testing/context-live.md) found two recurring errors in six synthetic tasks. Both GPT-OSS endpoints missed a corrected meeting location and an eligible event. Nemotron got both right. This small sample motivated a selective second opinion. It did not measure the accuracy of the combined route.
 
-Native Chat can ask NVIDIA Nemotron 3.5 Super VL 120B to check a completed Groq or Cloudflare draft for complex reasoning, eligibility, constrained choices or conflicting updates. An automatic output suggestion that would consume the entire Groq minute drops to half the configured TPM (4,000 tokens in this profile). Explicit client limits still apply.
+Native Chat can ask NVIDIA Nemotron 3.5 Super VL 120B to check a completed Groq, Cloudflare or Vaaya draft for complex reasoning, eligibility, constrained choices or conflicting updates. An automatic output suggestion that would consume the entire Groq minute drops to half the configured TPM (4,000 tokens in this profile). Explicit client limits still apply.
 
 - The reviewer receives the draft, retained user turns and any eligible web search excerpts. These can include personal details. Friday skips background work, explicitly selected alternate models, NIM drafts, custom system messages, injected personal memory, private tool results and action receipts.
 - The check allows one tool-free request, up to 1,024 output tokens and 12 seconds within the remaining Chat deadline. It uses the normal NIM quota controls. Corrections require a matching quote from the supplied evidence. On uncertainty, malformed output, timeout or quota refusal, Friday keeps the draft.
