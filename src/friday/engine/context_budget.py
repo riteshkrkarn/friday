@@ -51,12 +51,17 @@ def plan(model, output, tools=(), *, remaining=None, window=None):
             window = ModelRegistry.get(model).context_length or None
         except (KeyError, AttributeError):
             pass
+    if model.startswith("vaaya/"):
+        from friday.engine.vaaya import CONTEXTS
+
+        if model in CONTEXTS:
+            window = min(window or CONTEXTS[model], CONTEXTS[model])
     schema = count(model, [], tools) - count(model, []) if tools else 0
     ceilings = [n for n in (window, remaining) if n is not None]
     hard = max(0, min(ceilings) - output - schema) if ceilings else None
     # A soft input target controls spend even on a very large context window.
     # Keep the previous target for unrecognized engines without a known limit.
-    if model.startswith(("groq/", "cloudflare/", "nvidia/")) or ceilings:
+    if model.startswith(("groq/", "cloudflare/", "nvidia/", "vaaya/")) or ceilings:
         target = min(6144, max(0, 8192 - output - schema - 512))
     else:
         target = min(3000, max(2048, 4096 - schema))
@@ -100,7 +105,7 @@ def candidate_plan(model, engine, output, options):
     if isinstance(quotas, Quotas):
         shared, specific = quotas.rules(provider, model)
         window = specific.get("context_window") or shared.get("context_window")
-        if provider in ("groq", "nvidia") and (shared or specific):
+        if provider in ("groq", "nvidia", "vaaya") and (shared or specific):
             remaining = quotas.token_headroom(provider, model)
     if isinstance(engine, CloudflareEngine) and engine._budget and model in CHAT_MODELS:
         # Estimate the portion left for message bytes after output, framing

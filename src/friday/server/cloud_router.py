@@ -95,6 +95,8 @@ def get_provider(model: str) -> str | None:
         return "atlascloud"
     if any(model.startswith(p) for p in _GROQ_PREFIXES):
         return "groq"
+    if model.startswith("vaaya/"):
+        return "vaaya"
     if model.startswith(("cloudflare/", "@cf/")):
         # Only the budgeted Workers AI engine may dispatch these identifiers.
         return "cloudflare"

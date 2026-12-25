@@ -37,6 +37,12 @@ def _make_engine(key: str, config: JarvisConfig) -> InferenceEngine:
     """Instantiate a registered engine with the appropriate config host."""
     cls = EngineRegistry.get(key)
 
+    if key == "vaaya":
+        return cls(
+            quota_db=config.intelligence.quota_db,
+            limits=config.intelligence.provider_limits,
+        )
+
     if key == "cloudflare":
         limits = config.intelligence.provider_limits.get(key, {})
         return cls(

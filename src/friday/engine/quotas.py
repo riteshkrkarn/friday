@@ -11,6 +11,15 @@ from pathlib import Path
 
 from friday.engine.cancellation import raise_if_inference_cancelled
 
+VAAYA_TPD = 200_000
+VAAYA_RPM = 30
+
+
+def vaaya_day_start(now):
+    """Vaaya resets at midnight in India, including requests at exactly 00:00."""
+    offset = 5 * 3600 + 30 * 60
+    return (now + offset) // 86400 * 86400 - offset
+
 
 class Limited(Exception):
     status_code = 429
@@ -59,6 +68,9 @@ class Quotas:
                 )
             ):
                 raise ValueError("Provider limits must be nonnegative integers")
+        vaaya = limits.get("vaaya", {})
+        if vaaya.get("rpm", 0) > VAAYA_RPM or vaaya.get("tpd", 0) > VAAYA_TPD:
+            raise ValueError("Vaaya free limits cannot exceed 30 RPM or 200000 TPD")
         self.groq_per_model = limits.get("groq", {}).get("per_model", False)
         if not isinstance(self.groq_per_model, bool):
             raise ValueError("Groq per_model must be a boolean")
@@ -133,18 +145,23 @@ class Quotas:
             for key, rule in (("", shared), (name, model)):
                 for field, seconds in (("tpm", 60), ("tpd", 86400)):
                     if limit := rule.get(field):
+                        start = now - seconds
+                        if provider == "vaaya" and field == "tpd":
+                            start = math.nextafter(vaaya_day_start(now), -math.inf)
                         used = db.execute(
                             "SELECT coalesce(sum(tokens),0) FROM reservations "
                             "WHERE account=? AND (?='' OR model=?) AND at>?",
-                            (account, key, key, now - seconds),
+                            (account, key, key, start),
                         ).fetchone()[0]
                         sizes.append(max(0, limit - used))
         return min(sizes, default=None)
 
     def reserve(self, provider, model, tokens, *, background=False):
-        if provider not in ("groq", "nvidia"):
+        if provider not in ("groq", "nvidia", "vaaya"):
             return None
-        name = "groq/" + model.removeprefix("groq/") if provider == "groq" else model
+        name = model
+        if provider in ("groq", "vaaya"):
+            name = provider + "/" + model.removeprefix(provider + "/")
         if provider not in self.limits and name not in self.limits:
             return None
         raise_if_inference_cancelled()
@@ -191,12 +208,16 @@ class Quotas:
                         # Waiting will never make this particular payload fit.
                         raise Limited(None)
                     remaining = limit - amount
+                    fixed_day = provider == "vaaya" and window == 86400
                     for at, used in rows:
-                        if at <= now - window:
+                        expiry = (
+                            vaaya_day_start(at) + 86400 if fixed_day else at + window
+                        )
+                        if expiry <= now:
                             break
                         remaining -= used if field.startswith("t") else 1
                         if remaining < 0:
-                            wait = max(wait, at + window - now)
+                            wait = max(wait, expiry - now)
                             break
             if wait:
                 raise Limited(wait)

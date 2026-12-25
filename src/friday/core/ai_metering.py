@@ -498,6 +498,13 @@ class Attempt:
                     or 0
                 )
                 self.request_tokens = (self.estimated or 0) + cap
+                if self.provider == "vaaya":
+                    # Allow for JSON, schemas and tokenizer differences before
+                    # dispatch. An interrupted stream keeps this full hold.
+                    self.request_tokens = (
+                        len(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+                        + 512 + 32 * len(payload["messages"]) + cap
+                    )
                 self.reservation = quotas.reserve(
                     self.provider,
                     self.model,
@@ -640,7 +647,8 @@ class Attempt:
                 self.extra["metadata"] = {"original_model_id": reported}
             if self.model == "unknown":
                 self.model = reported
-        elif reported:
+        elif reported and self.provider != "vaaya":
+            # Vaaya can report an upstream name without the free route suffix.
             self.model = reported
         usage = (
             _get(data, "usage")
