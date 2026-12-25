@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Tuple
 from friday.core.config import JarvisConfig
 from friday.core.registry import EngineRegistry
 from friday.engine._base import InferenceEngine
+from friday.engine.credit_budget import PUBLIC_PROVIDERS
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +38,7 @@ def _make_engine(key: str, config: JarvisConfig) -> InferenceEngine:
     """Instantiate a registered engine with the appropriate config host."""
     cls = EngineRegistry.get(key)
 
-    if key == "vaaya":
+    if key in PUBLIC_PROVIDERS:
         return cls(
             quota_db=config.intelligence.quota_db,
             limits=config.intelligence.provider_limits,
@@ -244,7 +245,9 @@ def get_engine(
     candidates = [
         (key, engine)
         for key, engine in discover_engines(config)
-        if key != default_key and (model is None or engine.can_serve(model))
+        if key != default_key
+        and (model is not None or key not in PUBLIC_PROVIDERS)
+        and (model is None or engine.can_serve(model))
     ]
     if not candidates:
         return None

@@ -1,4 +1,4 @@
-"""Shared OpenAI-compatible transport for the two budgeted free gateways."""
+"""Shared OpenAI-compatible transport for budgeted chat gateways."""
 
 from __future__ import annotations
 

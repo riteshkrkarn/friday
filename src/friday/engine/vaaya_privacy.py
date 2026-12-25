@@ -1,4 +1,4 @@
-"""Vaaya retains a prompt excerpt. Admit only standalone public Chat turns."""
+"""Privacy boundary for external gateways handling standalone public Chat."""
 
 from __future__ import annotations
 
@@ -111,10 +111,10 @@ def allowed(messages):
 def public_payload(messages):
     """Rebuild from approved text. Never forward identity, schemas or transcripts."""
     if not allowed(messages):
-        raise ValueError("Vaaya requires a new, public Chat question")
+        raise ValueError("This gateway requires a new, public Chat question")
     user = next(m for m in messages if m.role == Role.USER)
     if not public_question(user.text) or user.images or user.name or user.tool_calls:
-        raise ValueError("Vaaya requires a standalone public text question")
+        raise ValueError("This gateway requires a standalone public text question")
     sources = [m.text for m in messages if m.role == Role.TOOL]
     question = user.text
     if sources:

@@ -10,6 +10,7 @@ import friday.engine.cloudflare  # noqa: F401
 import friday.engine.nim  # noqa: F401
 import friday.engine.ollama  # noqa: F401
 import friday.engine.openai_compat_engines  # noqa: F401
+import friday.engine.public_chat  # noqa: F401
 import friday.engine.vaaya  # noqa: F401
 from friday.engine._base import (
     EngineConnectionError,
