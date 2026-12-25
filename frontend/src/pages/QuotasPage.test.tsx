@@ -5,7 +5,7 @@ import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { apiFetch } from '../lib/api';
 import { QuotasPage } from './QuotasPage';
 
-vi.mock('../lib/api', () => ({ apiFetch: vi.fn() }));
+vi.mock('../lib/api', () => ({ apiFetch: vi.fn(), getBase: () => '' }));
 
 const at = 1800000000;
 function snapshot() {
@@ -58,6 +58,27 @@ async function click(text: string) {
   const btn = Array.from(view.querySelectorAll('button')).find(b => b.textContent?.includes(text))!;
   await act(async () => btn.click());
 }
+
+it('reads Google plan limits only on demand and keeps them separate from gateway polling', async () => {
+  fetch.mockResolvedValueOnce(Response.json(snapshot()));
+  await act(async () => root.render(<QuotasPage />));
+  expect(fetch).toHaveBeenCalledTimes(1);
+  fetch.mockResolvedValueOnce(Response.json({ windows: [
+    { name: 'Five Hour Limit Remaining', remaining: 0.875, reset_at: '2026-12-25T12:00:00Z' },
+    { name: 'Weekly Limit Remaining', remaining: 0, reset_at: '2027-01-01T12:00:00Z' },
+  ] }));
+  await click('Check Antigravity');
+  expect(fetch).toHaveBeenLastCalledWith('/api/antigravity/usage', expect.objectContaining({
+    headers: expect.objectContaining({ 'X-Friday-Antigravity': '1' }), cache: 'no-store',
+  }));
+  const panel = view.querySelector('[aria-label="Antigravity plan"]')!;
+  expect(panel.textContent).toContain('87.5%');
+  expect(panel.textContent).toContain('100% used');
+  expect(panel.querySelectorAll('time')).toHaveLength(2);
+  fetch.mockResolvedValueOnce(Response.json(snapshot()));
+  await act(async () => { await vi.advanceTimersByTimeAsync(15000); });
+  expect(fetch.mock.calls.filter(([url]) => url.includes('antigravity'))).toHaveLength(1);
+});
 
 it('distinguishes local releases, provider forecasts, holds and unknown limits', async () => {
   fetch.mockResolvedValueOnce(Response.json(snapshot()));

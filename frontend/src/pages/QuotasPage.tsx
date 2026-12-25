@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { antigravityQuota, type QuotaWindow } from '../lib/antigravity';
 import { ChevronDown, Cloud, Cpu, Gauge, Layers, Orbit, Radio, RefreshCw, Sparkles, Search, Zap } from 'lucide-react';
 import { PageHeader } from '../components/transit';
 import { modelDisplayName } from '../lib/model-catalogue';
@@ -237,6 +238,51 @@ function ContextUsage({ rows, provider }: { rows?: Compression[] | null; provide
   </section>;
 }
 
+function AntigravityUsage() {
+  const [report, setReport] = useState<{ windows: QuotaWindow[]; at: Date }>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const active = useRef<AbortController | null>(null);
+  useEffect(() => () => active.current?.abort(), []);
+
+  async function check() {
+    const controller = new AbortController();
+    active.current = controller;
+    setBusy(true);
+    setError('');
+    try {
+      const windows = await antigravityQuota(controller.signal);
+      setReport({ windows, at: new Date() });
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        setError(err instanceof Error ? err.message : 'Could not check Antigravity.');
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section className="quota-antigravity" aria-label="Antigravity plan">
+    <div className="quota-toolbar">
+      <h2>Antigravity <span>Google plan</span></h2>
+      <button className="tn-btn" type="button" disabled={busy} onClick={() => void check()}>
+        <RefreshCw size={15} aria-hidden />{busy ? 'Checking…' : 'Check Antigravity'}
+      </button>
+    </div>
+    <p className="quota-note" role="status">
+      {report ? 'Last checked ' + report.at.toLocaleString() : 'Check on demand with the local agy CLI.'}
+      {' '}Use /agy in Chat for public research. AI credit overages are off for Friday.
+    </p>
+    {error && <p className="quota-notice" role="alert">{error}</p>}
+    {report?.windows.map(({ name, remaining, reset_at }, i) =>
+      <div className="quota-pool" key={i}>
+        <span>{name} · <strong>{number(remaining * 100)}%</strong> · {number((1 - remaining) * 100)}% used</span>
+        <time dateTime={reset_at}>Resets {new Date(reset_at).toLocaleString()}</time>
+        <Meter used={1 - remaining} limit={1} />
+      </div>)}
+  </section>;
+}
+
 export function QuotasPage() {
   const { snapshot, error, busy, refresh, now } = useQuotas();
   const [provider, setProvider] = useState<Provider>('groq');
@@ -311,6 +357,7 @@ export function QuotasPage() {
           <footer><Gauge size={16} aria-hidden /><span>Refreshes every 15 seconds · Times shown in {Intl.DateTimeFormat().resolvedOptions().timeZone}.
             Usage includes reservations in this profile. Other clients may use the same account.</span></footer>
         </>}
+        <AntigravityUsage />
       </div>
     </div>
   </div>;
