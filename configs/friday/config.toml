@@ -127,16 +127,16 @@ model = "vaaya/openai/gpt-oss-20b:free"
 engine = "vaaya"
 provider = "vaaya"
 
-# Additional public overflow after Vaaya reaches its shared allowance.
-[[intelligence.fallbacks]]
-model = "nabh/gpt-oss-20b"
-engine = "nabh"
-provider = "nabh"
-
+# Public overflow after Vaaya. Prefer DeepSeek for search and reasoning.
 [[intelligence.fallbacks]]
 model = "freemodel/deepseek-v4.1-flash-1017"
 engine = "freemodel"
 provider = "freemodel"
+
+[[intelligence.fallbacks]]
+model = "nabh/gpt-oss-20b"
+engine = "nabh"
+provider = "nabh"
 
 # ═══════════════════════════════════════════════════════════════
 # PILLAR 2: Agent — The Agentic Harness

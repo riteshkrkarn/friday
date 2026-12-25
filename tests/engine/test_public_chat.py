@@ -263,7 +263,7 @@ def router(cfg):
     groq.generate.side_effect = Limited(60)
     engines = [(p, _make_engine(p, cfg)) for p in CAPS]
     fallbacks = [(e.model, e.engine) for e in ai.fallbacks]
-    assert [m for m, p in fallbacks if p in CAPS] == [NABH, FLASH]
+    assert [m for m, p in fallbacks if p in CAPS] == [FLASH, NABH]
     # A mistaken fallback setting must never spend Sarvam automatically.
     return MultiEngine(
         [("cloud", groq), *engines], fallbacks=[*fallbacks, (SARVAM, "sarvam")]
@@ -274,10 +274,15 @@ def test_public_overflow_skips_exhausted_accounts_and_never_sarvam(
     cfg, router, respx_mock
 ):
     primary = cfg.intelligence.default_model
+    free = respx_mock.post(URLS["freemodel"]).respond(
+        200, json=BODY, headers={"X-RateLimit-Remaining-Tokens": "0"}
+    )
     nabh = respx_mock.post(URLS["nabh"]).respond(200, json={**BODY, "balance_inr": 0})
-    free = respx_mock.post(URLS["freemodel"]).respond(200, json=BODY)
-    assert router.generate(MSG, model=primary)["model"] == NABH
     assert router.generate(MSG, model=primary)["model"] == FLASH
+    assert not nabh.called
+    assert router.generate(MSG, model=primary)["model"] == NABH
+    with pytest.raises(Limited):
+        router.generate(MSG, model=primary)
     assert nabh.call_count == free.call_count == 1
     assert SARVAM not in [name for name, _ in router._routes(primary, public=True)]
     for options in ({"public": False}, {"public": True, "background": True}):
