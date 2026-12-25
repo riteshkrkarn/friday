@@ -78,6 +78,19 @@ _NAMING = re.compile(
     r"for an? (?:[a-z-]+ ){0,5}[a-z-]+[.?!]?",
     re.I,
 )
+_TRACKED_DELIVERY = (
+    r"(?:my |the )?(?:package|parcel|delivery|shipment) "
+    r"(?=[a-z0-9-]*[0-9])[a-z0-9][a-z0-9-]{1,38}[a-z0-9]"
+)
+_LOCATION = re.compile(
+    rf"where (?:is {_TRACKED_DELIVERY}(?: now)?|did {_TRACKED_DELIVERY} end up)[?.]?",
+    re.I | re.ASCII,
+)
+
+
+def standalone_delivery_location(question: str) -> bool:
+    """Only scope product help. Never choose a tool or infer a tracking ID."""
+    return len(question) <= 120 and _LOCATION.fullmatch(question.strip()) is not None
 
 
 def neutral_reply(question: str) -> str | None:

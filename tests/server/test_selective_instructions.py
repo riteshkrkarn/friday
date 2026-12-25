@@ -3,13 +3,15 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from friday.agents.tool_selection import standalone_delivery_location
 from friday.server.capabilities import (
     capability_instructions,
     capability_snapshot,
     describe_workflows,
 )
+from friday.tools.calculator import CalculatorTool
 from tests.server.test_phase6_reports import ask
-from tests.server.test_phase12_catalog import ParcelLookup, app_with
+from tests.server.test_phase12_catalog import ParcelLookup, app_with, propose
 
 NAME = "Invent a short name for a cheerful blue octopus."
 DIRECTORY = "Product features accessible elsewhere"
@@ -113,3 +115,75 @@ def test_custom_instructions_are_never_substituted():
     system = engine.generate.call_args.args[0][0].text
     assert "Use French." in system
     assert "Friday runtime capabilities" not in system
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Where did my package P-821 end up?",
+        "Where is the shipment Z5K-90 now?",
+        "Where is my delivery 937406?",
+        "WHERE IS PARCEL K7R2?",
+    ],
+)
+def test_clear_location_questions(text):
+    assert standalone_delivery_location(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Where is my package?",
+        "Where is my shipment tracking?",
+        "Where is my delivery setup?",
+        "Where is the package settings page?",
+        "Where is my parcel A123 and B456?",
+        "Where is my parcel A123? Email the answer.",
+        "Where did my package A123 end up if I enabled tracking?",
+        "Where is my parcel A123 in Friday?",
+        "Where is my parcel A123\nand how do I enable tracking?",
+        "Don't check my parcel A123.",
+        "Can you track my parcel A123?",
+    ],
+)
+def test_contextual_and_ambiguous_requests_keep_product_help(text):
+    assert not standalone_delivery_location(text)
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_delivery_keeps_every_offer_and_the_exact_result(stream):
+    delivery = ParcelLookup()
+    app, engine, _ = app_with(CalculatorTool(), delivery, supports_native_tools=True)
+    engine.generate.side_effect = [
+        propose(tracking="QP-482"),
+        {"content": "Your shipment is at Sample depot."},
+    ]
+    with TestClient(app) as client:
+        response = ask(client, "Where is my shipment QP-482?", stream)
+    assert "Sample depot" in response.text
+    assert delivery.calls == [{"tracking": "QP-482"}]
+    first, second = engine.generate.call_args_list
+    for call in (first, second):
+        system = call.args[0][0].text
+        assert DIRECTORY not in system
+        assert "network:fetch" in system and "delivery_service" in system
+        assert "Never claim success after failure" in system
+        functions = {t["function"]["name"]: t["function"] for t in call.kwargs["tools"]}
+        assert set(functions) == {"calculator", delivery.spec.name}
+        assert functions[delivery.spec.name]["parameters"] == delivery.spec.parameters
+    assert first.kwargs["tools"] == second.kwargs["tools"]
+    assert second.args[0][-1].text == "Sample depot"
+
+
+def test_location_followup_retains_history_and_product_help():
+    app, engine, _ = app_with(ParcelLookup(), supports_native_tools=True)
+    engine.generate.return_value = {"content": "Please clarify."}
+    with TestClient(app) as client:
+        ask(
+            client,
+            "Where is my package QP-482?",
+            history=[{"role": "user", "content": "Tell me about Friday's setup."}],
+        )
+    messages = engine.generate.call_args.args[0]
+    assert DIRECTORY in messages[0].text
+    assert any("Friday's setup" in message.text for message in messages)

@@ -884,7 +884,8 @@ class NativeOpenHandsAgent(ToolUsingAgent):
         ):
             from friday.agents.task_confirmation import task_request
             from friday.agents.tool_selection import (
-                local_call, neutral_reply, single_tool, standalone_naming,
+                local_call, neutral_reply, single_tool, standalone_delivery_location,
+                standalone_naming,
             )
 
             if acknowledgement := neutral_reply(input):
@@ -923,7 +924,7 @@ class NativeOpenHandsAgent(ToolUsingAgent):
                 compact = context.metadata.get("compact_capabilities")
                 prior = context.conversation.messages
                 if (
-                    naming and compact
+                    compact and (naming or standalone_delivery_location(input))
                     and len(prior) == 1 and prior[0].role == Role.SYSTEM
                 ):
                     context = replace(
