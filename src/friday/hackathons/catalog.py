@@ -49,6 +49,22 @@ CREATE TABLE IF NOT EXISTS hackathon_choices (
     changed_at TEXT NOT NULL,
     PRIMARY KEY (source, external_id)
 );
+CREATE TABLE IF NOT EXISTS hackathon_schedule (
+    id INTEGER PRIMARY KEY CHECK(id=1),
+    enabled INTEGER NOT NULL,
+    local_time TEXT NOT NULL,
+    alerts INTEGER NOT NULL,
+    last_run_day TEXT,
+    last_status TEXT,
+    initialized TEXT NOT NULL DEFAULT '[]',
+    pending INTEGER NOT NULL DEFAULT 0,
+    digest_day TEXT,
+    digest TEXT,
+    unread INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS hackathon_seen (
+    identity TEXT PRIMARY KEY
+);
 """
 
 

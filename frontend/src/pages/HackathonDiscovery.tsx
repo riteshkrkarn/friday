@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, Bookmark, Check, ChevronLeft, ChevronRight, RefreshCw, Search, SlidersHorizontal } from 'lucide-react';
+import { ArrowUpRight, Bookmark, Check, ChevronLeft, ChevronRight, Clock, RefreshCw, Search, SlidersHorizontal } from 'lucide-react';
 import { toast } from 'sonner';
 import { PageHeader } from '../components/transit';
 import { ProfileForm, TrackForm } from './HackathonForms';
+import { MatchSummary, ScheduleForm, useSchedule } from './HackathonSchedule';
 import { dates, displayDate, localDay, modes, readCatalog, request, sources } from './hackathons';
 import type { Catalog, Choice, Existing, Hackathon, Profile, Tracking } from './hackathons';
 import './hackathons.css';
@@ -80,6 +81,8 @@ export function HackathonDiscovery({ items, canTrack, retryItems, onTracked, onV
   onTracked: (item: Record<string, unknown>) => void;
   onViewItem: (id: string) => void;
 }) {
+  const { status } = useSchedule();
+  const [scheduling, setScheduling] = useState(false);
   const [catalog, setCatalog] = useState<Catalog>();
   const [profiles, setProfiles] = useState<Record<string, Profile>>({});
   const [tab, setTab] = useState<Tab>('All events');
@@ -119,6 +122,14 @@ export function HackathonDiscovery({ items, canTrack, retryItems, onTracked, onV
     void load();
     return () => { requestId.current++; };
   }, [load]);
+
+  // Keep edits intact when a scheduled sync finishes with the page open.
+  const lastRun = useRef(status?.last_run_day);
+  useEffect(() => {
+    if (!status || busy || form || editing) return;
+    if (lastRun.current !== undefined && lastRun.current !== status.last_run_day) void load();
+    lastRun.current = status.last_run_day;
+  }, [status, busy, form, editing, load]);
 
   async function run(key: string, operation: () => Promise<void>) {
     if (busy) return;
@@ -197,14 +208,20 @@ export function HackathonDiscovery({ items, canTrack, retryItems, onTracked, onV
                 : ' · No refresh yet'}</span>;
             })}</span>
           )} actions={<>
+            <button className="tn-btn" aria-expanded={scheduling} disabled={!!busy}
+              onClick={() => { setScheduling(!scheduling); setEditing(false); }}>
+              <Clock size={15} /> {status?.enabled ? 'Daily · ' + status.local_time : 'Schedule'}
+            </button>
             <button className="tn-btn" aria-expanded={editing} disabled={!!busy || !catalog}
-              onClick={() => { setEditing(!editing); }}>
+              onClick={() => { setEditing(!editing); setScheduling(false); }}>
               <SlidersHorizontal size={15} /> Saved filters{active > 0 && ' (' + active + ')'}
             </button>
             <button className="tn-btn tn-btn-primary" onClick={refresh} disabled={!!busy}>
               <RefreshCw size={15} /> {busy === 'refresh' ? 'Refreshing…' : 'Refresh'}
             </button>
           </>} />
+          {scheduling && <ScheduleForm close={() => setScheduling(false)} />}
+          <MatchSummary />
           {error && <p className="hf-error" role="alert">{error} <button className="tn-link" onClick={() => void load()}>Reload</button></p>}
           {catalog && !canTrack && <p role="status" className="mb-3 text-sm">
             {retryItems ? <>Couldn't load tracked hackathons. <button className="tn-link" onClick={retryItems}>Retry</button></> : 'Loading tracked hackathons…'}

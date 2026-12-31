@@ -11,6 +11,7 @@ import fridayMark from '../../../landing/friday.svg';
 import { ConversationList } from './ConversationList';
 import { HistoryDialog, SidebarPopup, type HistoryAction } from './HistoryActions';
 import { useAppStore } from '../../lib/store';
+import { MatchBadge } from '../../pages/HackathonSchedule';
 
 const tools = [
   { path: '/agents', label: 'Agents', icon: Bot },
@@ -113,7 +114,7 @@ export function Sidebar() {
                   <CalendarDays size={17} /> Today
                 </button>
                 <button onClick={() => go('/hackathons')} className="tn-strip-row" aria-current={pathname === '/hackathons' ? 'page' : undefined}>
-                  <Compass size={17} /> Hackathons
+                  <Compass size={17} /> Hackathons <MatchBadge />
                 </button>
                 <Menu.Root>
                   <Menu.Trigger className="tn-strip-row" data-selected={tools.some(t => pathname === t.path) || undefined}>

@@ -1,9 +1,18 @@
 """Hackathon discovery for the active Friday profile."""
 
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
+from filelock import Timeout
 
+from friday.hackathons.automation import (
+    Schedule,
+    mark_read,
+    refresh_lock,
+    save_schedule,
+    schedule_status,
+)
 from friday.hackathons.catalog import Catalog
 from friday.hackathons.discovery import refresh
 from friday.hackathons.models import EventAction, Match, Profile, Source
@@ -51,10 +60,36 @@ def apply_action(request: Request, body: EventAction):
 def refresh_catalog(request: Request, response: Response):
     """Refresh both public sources. Failed sources retain their previous snapshots."""
     with open_store(request, Catalog) as catalog:
-        report = refresh(catalog)
+        try:
+            with refresh_lock(catalog):
+                report = refresh(catalog)
+        except Timeout as exc:
+            raise HTTPException(409, "A refresh is already in progress.") from exc
     if report["status"] == "failed":
         response.status_code = 502
     return report
+
+
+@router.get("/schedule")
+def get_schedule(request: Request):
+    return schedule_status(getattr(request.app.state, "friday_items_path", ""))
+
+
+@router.put("/schedule")
+def set_schedule(request: Request, settings: Schedule):
+    with open_store(request, Catalog) as catalog:
+        save_schedule(catalog._conn, settings)
+    scheduler = getattr(request.app.state, "hackathon_scheduler", None)
+    if scheduler and settings.enabled:
+        scheduler.start()
+    return get_schedule(request)
+
+
+@router.post("/schedule/read")
+def read_summary(request: Request, day: date):
+    with open_store(request, Catalog) as catalog:
+        mark_read(catalog._conn, day.isoformat())
+    return get_schedule(request)
 
 
 @router.get("/profiles")

@@ -378,6 +378,9 @@ def create_app(
     # AuthMiddleware never sees WS upgrade requests). Empty = auth disabled.
     app.state.api_key = api_key
 
+    from friday.hackathons.automation import DiscoveryScheduler
+
+    app.state.hackathon_scheduler = DiscoveryScheduler(item_path)
     app.state.friday_reminder_scheduler = None
     app.state.friday_capture_runner = None
     app.state.friday_capture_status = {"active": False, "reason": "Not started"}
@@ -431,6 +434,13 @@ def create_app(
         return app.state.friday_capture_status
 
     @app.on_event("startup")
+    async def _start_hackathon_discovery() -> None:
+        try:
+            app.state.hackathon_scheduler.start_if_enabled()
+        except Exception:
+            logger.exception("Could not start hackathon discovery")
+
+    @app.on_event("startup")
     async def _start_friday_reminders() -> None:
         settings = getattr(config, "reminders", None)
         if settings is None or not settings.enabled:
@@ -452,6 +462,7 @@ def create_app(
 
     @app.on_event("shutdown")
     async def _shutdown_managed_runtime() -> None:
+        app.state.hackathon_scheduler.stop()
         capture_runner = app.state.friday_capture_runner
         if capture_runner is not None:
             capture_runner.stop()

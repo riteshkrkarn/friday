@@ -5,6 +5,7 @@ import { Layout } from './components/Layout';
 import { ChatPage } from './pages/ChatPage';
 import { TodayPage } from './pages/TodayPage';
 import { HackathonsPage } from './pages/HackathonsPage';
+import { ScheduleProvider } from './pages/HackathonSchedule';
 import { DashboardPage } from './pages/DashboardPage';
 import { QuotasPage } from './pages/QuotasPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -147,7 +148,7 @@ export default function App() {
   return (
     <>
       <Routes>
-        <Route element={<Layout />}>
+        <Route element={<ScheduleProvider><Layout /></ScheduleProvider>}>
           <Route index element={<Navigate to="/chat" replace />} />
           <Route path="chat" element={<ChatPage />} />
           <Route path="today" element={hash === '#hackathons' ? <Navigate to="/hackathons" replace /> : <TodayPage />} />

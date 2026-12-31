@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { apiFetch } from '../lib/api';
 import { HackathonDiscovery } from './HackathonDiscovery';
+import { MatchBadge, ScheduleProvider } from './HackathonSchedule';
 import { HackathonsPage } from './HackathonsPage';
 import type { Hackathon } from './hackathons';
 
@@ -60,6 +61,10 @@ beforeEach(() => {
   const source = { listing_count: 1, error: null, last_success_at: null };
   api.mockReset().mockImplementation(async (path, init) => {
     if (path.startsWith('/v1/items?')) return json({ items: [] });
+    if (path.endsWith('/schedule')) return json({
+      enabled: false, alerts: false, local_time: '08:00', timezone: 'UTC',
+      ...JSON.parse(String(init?.body || '{}')),
+    });
     if (path.endsWith('/profiles')) return json({ AI: { enabled: true, modes: [], topics: ['AI'], locations: [], keywords: [] } });
     if (path.includes('?include_ignored=true')) return json({
       sources: { devpost: source, devfolio: source }, events, total: events.length,
@@ -92,6 +97,38 @@ it('opens standalone discovery and links a tracked event back to Today', async (
   await click('Save to Today');
   await click('View in Today');
   expect(navigate).toHaveBeenCalledWith('/today#item-saved');
+});
+
+it('requires separate opt-ins for the schedule and match alerts', async () => {
+  await act(async () => root.render(<ScheduleProvider><HackathonsPage /></ScheduleProvider>));
+  await click('Schedule');
+  const [refresh, alerts] = host.querySelectorAll<HTMLInputElement>('.hf-schedule input[type=checkbox]');
+  expect(refresh.checked).toBe(false);
+  expect(alerts.disabled).toBe(true);
+  await act(async () => refresh.click());
+  expect(alerts.checked).toBe(false);
+  await act(async () => alerts.click());
+  await click('Save schedule');
+  const save = api.mock.calls.find(([path, init]) => path.endsWith('/schedule') && init?.method === 'PUT');
+  expect(JSON.parse(String(save?.[1]?.body))).toEqual({ enabled: true, local_time: '08:00', alerts: true });
+  expect(button('Daily · 08:00')).toBeTruthy();
+});
+
+it('shares the unread summary with the sidebar and acknowledges only that day', async () => {
+  const original = api.getMockImplementation()!;
+  api.mockImplementation(async (path, init) => path.includes('/schedule') ? json({
+    enabled: true, alerts: true, local_time: '08:00', timezone: 'UTC',
+    summary: { day: '2026-12-04', unread: init?.method !== 'POST',
+      events: [{ id: 'devpost:1', title: 'New event', url: 'https://example.org/new' }] },
+  }) : original(path, init));
+  await act(async () => root.render(<ScheduleProvider><MatchBadge /><HackathonsPage /></ScheduleProvider>));
+  expect(host.querySelector('details a')?.getAttribute('href')).toBe('https://example.org/new');
+  expect(host.querySelector('[aria-label="1 new match"]')).toBeTruthy();
+  await click('Mark as read');
+  expect(api.mock.calls.some(([path, init]) =>
+    path.endsWith('/schedule/read?day=2026-12-04') && init?.method === 'POST')).toBe(true);
+  expect(host.querySelector('details')).toBeNull();
+  expect(host.querySelector('[aria-label="1 new match"]')).toBeNull();
 });
 
 it('filters cached events without a live refresh and restores ignored events', async () => {
