@@ -72,6 +72,17 @@ class Profile(BaseModel):
         )
 
 
+class EventAction(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    event_id: str = Field(min_length=1, max_length=128)
+    revision: str = Field(min_length=1, max_length=64)
+    action: Literal["interested", "joined", "ignore", "restore"]
+    due_date: date | None = None
+    # Explicit selection for linking a previously captured hackathon.
+    item_id: str | None = None
+    item_version: str | None = None
+
+
 class MatchResult(BaseModel):
     match: Match
     profile: str | None = None

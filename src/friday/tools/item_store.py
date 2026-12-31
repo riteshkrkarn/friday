@@ -753,24 +753,7 @@ class ItemStore:
                     self._conn.commit()
                     original._idempotency_reused = True
                     return original
-            self._conn.execute(
-                """
-                INSERT INTO items
-                    (id, title, item_type, due_date, status, needs_update, notes, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    item.id,
-                    item.title,
-                    item.item_type,
-                    item.due_date,
-                    item.status,
-                    int(item.needs_update),
-                    item.notes,
-                    item.created_at,
-                    item.updated_at,
-                ),
-            )
+            self._insert_item(item)
             if key:
                 for request_key in keys:
                     self._conn.execute(
@@ -786,6 +769,24 @@ class ItemStore:
         except Exception:
             self._conn.rollback()
             raise
+        self._record_creation(norm_type)
+        return item
+
+    def _insert_item(self, item: Item) -> None:
+        """Insert a validated item within the caller's write transaction."""
+        self._conn.execute(
+            """
+            INSERT INTO items
+                (id, title, item_type, due_date, status, needs_update, notes, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                item.id, item.title, item.item_type, item.due_date, item.status,
+                int(item.needs_update), item.notes, item.created_at, item.updated_at,
+            ),
+        )
+
+    def _record_creation(self, norm_type: str) -> None:
         # Track a successful creation regardless of whether it came from the
         # UI, capture, Telegram, or the agent tool. Learning must never make
         # the already-committed item save fail.
@@ -804,7 +805,6 @@ class ItemStore:
                 )
         except Exception:
             logger.exception("Could not record Friday item creation for learning")
-        return item
 
     def get_item(self, item_id: str) -> Optional[Item]:
         cur = self._conn.execute(

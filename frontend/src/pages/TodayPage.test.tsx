@@ -76,6 +76,15 @@ afterEach(async () => {
 });
 
 describe('Today item persistence', () => {
+  it('keeps tracked hackathons in daily work without opening discovery', async () => {
+    mockRequests([{ ...savedItem, item_type: 'hackathon', notes: 'https://example.com/event' }]);
+    await mount();
+    expect(container.textContent).toContain('Submit demo');
+    expect(container.querySelector('a[href="https://example.com/event"]')).toBeTruthy();
+    expect(container.textContent).not.toContain('Discover hackathons');
+    expect(fetchMock.mock.calls.some(([path]) => path.startsWith('/v1/hackathons'))).toBe(false);
+  });
+
   it('focuses the capture field when opened through Quick Capture', async () => {
     routing.hash = '#capture';
     mockRequests();

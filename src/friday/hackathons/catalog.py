@@ -5,11 +5,13 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+import uuid
 from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Iterator
 
 from friday.hackathons.models import (
+    EventAction,
     Listing,
     Match,
     Profile,
@@ -17,7 +19,7 @@ from friday.hackathons.models import (
     match_event,
 )
 from friday.hackathons.sources import FEEDS
-from friday.tools.item_store import ItemStore
+from friday.tools.item_store import IdempotencyConflict, Item, ItemStore
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS hackathon_sources (
@@ -176,6 +178,110 @@ class Catalog(ItemStore):
                     for listing, r in group
                 ),
             }
+
+    def apply_action(self, change: EventAction) -> Item | None:
+        """Resolve membership, check for edits and write both sides under one lock."""
+        created = False
+        with self._conn:
+            self.lock_for_selection()
+            event = next(
+                (e for e in self._events() if e["id"] == change.event_id), None
+            )
+            if not event:
+                raise IdempotencyConflict("Listing changed. Reload discovery.")
+            linked = event["item"]
+            item = self.get_item(linked["id"]) if linked else None
+            hiding = change.action in ("ignore", "restore")
+            ignore = change.action == "ignore"
+            target = "in_progress" if change.action == "joined" else "open"
+            due = change.due_date.isoformat() if change.due_date else None
+            has_date = "due_date" in change.model_fields_set
+            if change.revision != event["revision"]:
+                # A retried write may acknowledge the same outcome, never redo it.
+                if hiding and event["ignored"] == ignore:
+                    return item
+                if (
+                    not hiding
+                    and item
+                    and not event["ignored"]
+                    and item.status == target
+                    and change.item_id in (None, item.id)
+                    and (not has_date or item.due_date == due)
+                ):
+                    return item
+                raise IdempotencyConflict("This event changed. Review it again.")
+
+            now = datetime.now(timezone.utc).isoformat()
+            if not hiding:
+                if event["ignored"]:
+                    raise IdempotencyConflict("Restore this event before tracking it.")
+                if change.item_id:
+                    if item and change.item_id != item.id:
+                        raise IdempotencyConflict("This event is already linked.")
+                    if (
+                        not item
+                        and self._conn.execute(
+                            "SELECT 1 FROM hackathon_listings WHERE item_id=?",
+                            (change.item_id,),
+                        ).fetchone()
+                    ):
+                        raise IdempotencyConflict(
+                            "That item is linked to another event."
+                        )
+                    item = self.get_item(change.item_id)
+                    if not item or item.updated_at != change.item_version:
+                        raise IdempotencyConflict("The selected item changed.")
+                if item:
+                    if item.item_type != "hackathon" or item.status not in (
+                        "open",
+                        "in_progress",
+                    ):
+                        raise IdempotencyConflict("Choose an active hackathon.")
+                    item = self._update_item(
+                        item.id,
+                        status=target,
+                        due_date=due if has_date else item.due_date,
+                    )
+                else:
+                    item = Item(
+                        id=uuid.uuid4().hex[:12],
+                        title=event["title"],
+                        item_type="hackathon",
+                        status=target,
+                        due_date=due,
+                        notes=event["url"],
+                        created_at=now,
+                        updated_at=now,
+                    )
+                    self._insert_item(item)
+                    created = True
+
+            for listing in event["listings"]:
+                key = (listing.source, listing.external_id)
+                if not hiding:
+                    updated = self._conn.execute(
+                        """UPDATE hackathon_listings SET item_id=?
+                           WHERE source=? AND external_id=?
+                           AND (item_id=? OR NOT EXISTS (
+                               SELECT 1 FROM items WHERE id=hackathon_listings.item_id
+                           ))""",
+                        (item.id, *key, item.id),
+                    ).rowcount
+                    if not updated:
+                        raise IdempotencyConflict(
+                            "These listings already link to different items in Today."
+                        )
+                self._conn.execute(
+                    """INSERT INTO hackathon_choices VALUES (?, ?, ?, ?, ?)
+                       ON CONFLICT(source, external_id) DO UPDATE SET
+                       ignored=excluded.ignored, changed_at=excluded.changed_at,
+                       reviewed_dates=COALESCE(
+                           excluded.reviewed_dates, reviewed_dates)""",
+                    (*key, ignore, None if hiding else _dates(listing), now),
+                )
+        if created:
+            self._record_creation("hackathon")
+        return item
 
     def browse(
         self,

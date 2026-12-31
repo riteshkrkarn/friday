@@ -6,8 +6,9 @@ from fastapi import APIRouter, HTTPException, Path, Query, Request, Response
 
 from friday.hackathons.catalog import Catalog
 from friday.hackathons.discovery import refresh
-from friday.hackathons.models import Match, Profile, Source
+from friday.hackathons.models import EventAction, Match, Profile, Source
 from friday.server.friday_stores import open_store
+from friday.tools.item_store import IdempotencyConflict
 
 router = APIRouter(prefix="/v1/hackathons", tags=["hackathons"])
 ProfileName = Annotated[str, Path(max_length=80, pattern=r"^\w[\w .-]*$")]
@@ -33,6 +34,17 @@ def browse(
             offset=offset,
             include_ignored=include_ignored,
         )
+
+
+@router.post("/actions")
+def apply_action(request: Request, body: EventAction):
+    """Track a listing in Today or change its visibility in discovery."""
+    with open_store(request, Catalog) as catalog:
+        try:
+            item = catalog.apply_action(body)
+        except IdempotencyConflict as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return {"action": body.action, "item": item.to_dict() if item else None}
 
 
 @router.post("/refresh")

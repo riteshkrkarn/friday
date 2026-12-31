@@ -872,7 +872,9 @@ export function TodayPage() {
 
                           {item.notes && (
                             <p className="text-[13px] mt-1 max-w-[65ch]" style={{ color: 'var(--color-text-secondary)' }}>
-                              {item.notes}
+                              {item.type === 'hackathon' && /^https:\/\/[^\s]+$/i.test(item.notes)
+                                ? <a href={item.notes} target="_blank" rel="noopener noreferrer" className="tn-link">Open event ↗</a>
+                                : item.notes}
                             </p>
                           )}
 
