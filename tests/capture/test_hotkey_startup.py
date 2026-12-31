@@ -35,6 +35,7 @@ def test_windows_hotkey_starts_and_stops_with_server(monkeypatch):
     with TestClient(app) as client:
         assert client.get("/v1/capture/status").json()["active"] is True
         runner_class.assert_called_once_with(
+            db_path=app.state.friday_items_path,
             trigger_key="ctrl_r",
             preferred_backend="auto",
             engine=engine,
