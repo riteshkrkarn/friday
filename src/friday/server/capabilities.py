@@ -172,6 +172,14 @@ def workflow_access(snapshot, choices):
         )
     if features["personal_items"]:
         elsewhere.append("Today · manage tasks, projects, achievements and hackathons")
+    if features.get("hackathon_discovery"):
+        elsewhere.append(
+            "Hackathons · discover Devpost and Devfolio events and set daily alerts"
+        )
+        if features["daily_chat"]:
+            chat.append(
+                "Read saved discovery results. Try “Show my hackathon matches”."
+            )
     if features["morning_brief"]:
         elsewhere.append("Today · choose morning brief sections")
     if features["repetition_rules"]:

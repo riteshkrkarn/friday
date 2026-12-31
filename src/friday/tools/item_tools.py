@@ -131,7 +131,9 @@ class ItemStoreTool(BaseTool):
                 "an unknown deadline, ask for clarification rather than guessing. "
                 "Saving an item does not schedule a reminder. Read morning_brief, "
                 "reminder_preview, notifications, suggestions, reminder_activity "
-                "or routine_suggestions for Today. "
+                "or routine_suggestions for Today. Read hackathon_matches, "
+                "possible_hackathons or new_hackathon_matches for local discovery "
+                "results and alerts. Use web search for public research. "
                 "These reports never deliver messages or activate rules."
             ),
             parameters={

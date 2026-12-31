@@ -1,4 +1,4 @@
-"""Handle explicit requests for Today's read-only reports without a model."""
+"""Handle explicit requests for Friday's read-only reports without a model."""
 
 import json
 import re
@@ -10,6 +10,13 @@ from friday.prompt.time_context import resolve_timezone
 from friday.tools.daily import DAILY_ACTIONS
 
 _REPORTS = {
+    "hackathon_matches": (
+        r"(?:confirmed )?hackathon matches|(?:matched|matching) hackathons|"
+        r"hackathons (?:matching|that match) my (?:saved )?"
+        r"(?:preferences|filters|profiles)"
+    ),
+    "possible_hackathons": r"possible hackathon matches|possible hackathons",
+    "new_hackathon_matches": r"(?:latest|new) hackathon matches|hackathon alerts",
     "morning_brief": r"(?:daily|morning) brief(?:ing)?",
     "reminder_preview": r"reminders?|reminder preview|upcoming reminders",
     "suggestions": r"(?:today's )?suggestions",

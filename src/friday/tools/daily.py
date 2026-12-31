@@ -1,8 +1,11 @@
-"""Read the same local reports, preferences and notifications as Today."""
+"""Read the same local reports, preferences and notifications as Friday's UI."""
 
 from datetime import date, datetime
 
 DAILY_ACTIONS = {
+    "hackathon_matches": "Hackathon matches",
+    "possible_hackathons": "Possible hackathon matches",
+    "new_hackathon_matches": "Latest hackathon alert",
     "morning_brief": "Morning brief",
     "reminder_preview": "Reminder preview",
     "notifications": "Unread reminders",
@@ -23,7 +26,11 @@ def daily_report(store, action, arguments):
     day = (
         date.fromisoformat(arguments["date"]) if arguments.get("date") else date.today()
     )
-    if action == "morning_brief":
+    if action in {"hackathon_matches", "possible_hackathons", "new_hackathon_matches"}:
+        from friday.hackathons.reports import match_report
+
+        text = match_report(store._db_path, action)
+    elif action == "morning_brief":
         with BriefPreferencesStore(store._db_path) as prefs:
             brief = generate_morning_brief(store, prefs, today=day)
         text = brief.text

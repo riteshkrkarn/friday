@@ -7,8 +7,10 @@ from unittest.mock import Mock
 import pytest
 from fastapi.testclient import TestClient
 from tests.hackathons.test_discovery import Feeds, devpost_row
+from tests.server.test_phase6_reports import ask
 from tests.server.test_phase6_stores import friday
 
+from friday.agents.daily import reports_for
 from friday.hackathons.automation import (
     DiscoveryScheduler,
     Schedule,
@@ -136,3 +138,33 @@ def test_server_starts_enabled_worker_independently_of_reminders(catalog):
         assert app.state.friday_reminder_scheduler is None
         assert ran.wait(5)
     assert schedule_status(catalog._db_path)["last_status"] == "ok"
+
+
+@pytest.mark.parametrize("stream", [True, False])
+def test_chat_reads_current_filters_and_alerts_without_public_research(catalog, stream):
+    feeds = Feeds()
+    run(catalog, feeds, 1)
+    feeds.devpost.append(devpost_row(3))
+    run(catalog, feeds, 2)
+    app, engine = friday(catalog._db_path)
+    app.state.hackathon_scheduler.clock = lambda: at(2)
+    app.state.hackathon_scheduler.runner = Mock()
+    with TestClient(app) as c:
+        result = ask(c, "Show my hackathon matches", stream).text
+        assert "https://web-3.devpost.com/" in result
+        assert "https://build-2.devfolio.co/" in result
+        assert "https://build-1.devfolio.co/" not in result
+        result = ask(c, "Show possible hackathon matches", stream).text
+        assert "https://build-1.devfolio.co/" in result
+        result = ask(c, "What are my new hackathon matches?", stream).text
+        assert "Web Challenge 3" in result and "Web Challenge 1" not in result
+        status = c.post("/v1/hackathons/schedule/read?day=2026-12-02").json()
+        assert not status["summary"]["unread"]
+        catalog.save_profile("AI", Profile(enabled=False))
+        assert "enable a saved filter" in ask(c, "Show my hackathon matches").text
+        assert c.get("/v1/reminders/notifications").json()["count"] == 0
+    engine.generate.assert_not_called()
+    app.state.hackathon_scheduler.runner.assert_not_called()
+    assert not reports_for("Find public hackathons in India")
+    assert not reports_for("Show my hackathon matches and join them")
+    assert not reports_for("Don't show my hackathon matches")
