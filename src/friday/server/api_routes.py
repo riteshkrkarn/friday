@@ -1262,6 +1262,7 @@ def include_all_routes(app) -> None:
     from friday.server.brief_routes import (
         router as brief_router,  # noqa: PLC0415
     )
+    from friday.server.hackathon_routes import router as hackathon_router
     from friday.server.item_routes import (
         router as item_router,  # noqa: PLC0415
     )
@@ -1274,6 +1275,7 @@ def include_all_routes(app) -> None:
 
     app.include_router(approval_router)
     app.include_router(brief_router)
+    app.include_router(hackathon_router)
     app.include_router(item_router)
     app.include_router(reminder_router)
     app.include_router(repetition_router)

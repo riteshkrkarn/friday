@@ -68,6 +68,7 @@ def capability_snapshot(
         ],
         "features": {
             "personal_items": "/v1/items" in routes,
+            "hackathon_discovery": "/v1/hackathons/refresh" in routes,
             "text_capture": "/v1/items/capture" in routes,
             "personal_memory": personal is not None,
             "daily_chat": daily,
