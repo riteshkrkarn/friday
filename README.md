@@ -334,6 +334,53 @@ $reply.tool_outcomes
 
 For a follow-up, include the previous user and assistant turns in `messages`, keep the conversation ID and generate a new request ID. For a retry, resend the original messages and both IDs. The IDs identify the operation and do not authenticate the caller.
 
+### Discover hackathons
+
+Open **Hackathons** in the sidebar to browse the local catalog. **Refresh** fetches public Devpost and Devfolio listings. The dates at the left distinguish application deadlines, submission deadlines and event starts. Check the event site for the exact cutoff when only a date is available.
+
+- Search by event, topic or location. Narrow the list by platform and format. **Saved filters** lets you create, edit, pause and delete named filters. **Matches** shows events that meet all your criteria. **Possible** shows which details are missing.
+- **Interested** adds an open hackathon to Today or links one you already captured. **Joined** marks that same item in progress. Complete registration on the platform itself. Review the suggested deadline or clear it before choosing **Save to Today**. Only confirmed dates enter deadline reminders.
+- **Tracking** shows linked listings in the current feeds. Use **Review date** if the organizer changes dates. Refresh preserves your edits. If a listing leaves the feeds, your item stays in Today.
+- **Ignore** hides the listing from discovery while keeping existing tracked items and reminders. Choose **Ignored → Restore** to bring it back.
+
+**Schedule** offers two separate opt-ins, both off by default. **Refresh daily** checks both feeds once per day at the chosen server time. If Friday starts after that time, it catches up for the current day. You can still refresh manually. A refresh already in progress blocks another from starting.
+
+**Alert me about new matches** uses the first successful scheduled sync of each source as a silent baseline. After that, the sidebar shows an unread count and Hackathons shows the latest summary with event links. Only new, confirmed matches from saved filters qualify. Friday skips tracked and ignored events and defers alerts during quiet hours or reminder pauses. These alerts stay in the app. They never add items to Today or send email.
+
+In Chat, try **“Show my hackathon matches”**, **“Show possible hackathon matches”** or **“Show my new hackathon matches”**. The last request reads the latest alert. All three use local results with source links. Ask for web research separately.
+
+Discovery stores listings, choices, schedules and filter profiles separately from tracked items in the active `items.db`. No model or platform API key is required.
+
+Moving from a local HackFind installation? [Preview and import saved filters](hackfind-integration.md#repeating-the-local-migration) with a fresh catalog and verified database backups.
+
+<details>
+<summary>Discovery API and PowerShell examples</summary>
+
+Change the port if needed. If your server uses an API key, include its usual bearer header on each request.
+
+```powershell
+$catalog = 'http://127.0.0.1:8005/v1/hackathons'
+(Invoke-RestMethod -Method Post -Uri "$catalog/refresh").sources
+(Invoke-RestMethod -Uri "${catalog}?limit=20").events | Select-Object title, url
+```
+
+Save a named filter to match current and future results locally. A PUT replaces the named profile.
+
+```powershell
+$filter = @{ modes = @('in_person'); locations = @('India'); topics = @('AI') } | ConvertTo-Json
+Invoke-RestMethod -Method Put -Uri "$catalog/profiles/student" -ContentType 'application/json' -Body $filter
+(Invoke-RestMethod -Uri "${catalog}?match=matched").events | Select-Object title, reasons, url
+(Invoke-RestMethod -Uri "${catalog}?match=possible").events | Select-Object title, missing, url
+```
+
+- Each active profile accepts `modes` (`remote`, `in_person`, `hybrid`), `locations`, `topics` and `keywords`. An event needs one match per specified field in any one profile. Missing location, mode or topic data can yield a possible match. Keywords search titles and summaries. Use `GET /v1/hackathons/profiles` to list profiles and `DELETE /v1/hackathons/profiles/{name}` to remove one.
+- Browse by `source`, title (`q`), `match` (`matched`, `possible`, `other`, `unfiltered`), `limit` (1–200) and `offset`. Check each event’s `listings` for source links and dates. Devpost provides submission dates. Devfolio provides registration and event timestamps separately.
+- Each refresh reports `ok`, `partial` or `failed` (HTTP 502). A failed feed keeps its last successful results. Check `sources` for errors and `last_success_at` before relying on cached deadlines.
+- Read `GET /v1/hackathons/schedule` for settings, the last scheduled run and the latest alert. Replace settings with `PUT /v1/hackathons/schedule` using `enabled`, `local_time` (24-hour `HH:MM`) and `alerts`. Acknowledge an alert with `POST /v1/hackathons/schedule/read?day=YYYY-MM-DD` using its reported day.
+- Pass `include_ignored=true` to include hidden listings. Send `event_id`, the listing’s current `revision` and an `action` of `interested`, `joined`, `ignore` or `restore` to `POST /v1/hackathons/actions`. On tracked items, omitting `due_date` preserves it and an explicit `null` clears it. To link an existing hackathon, include `item_id` and its `updated_at` as `item_version`. Re-read the listing and item after an HTTP 409 conflict.
+
+</details>
+
 ### Storage and memory
 
 | Data | Where it lives | How Friday uses it |
