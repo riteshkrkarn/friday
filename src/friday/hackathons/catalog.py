@@ -7,6 +7,7 @@ import json
 import sqlite3
 import uuid
 from collections import defaultdict
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from typing import Iterator
 
@@ -92,7 +93,8 @@ class Catalog(ItemStore):
     ) -> None:
         """Only publish whole source snapshots. A failed attempt keeps the last one."""
         now = datetime.now(timezone.utc).isoformat(timespec="microseconds")
-        with self._conn:
+        # A migration can publish multiple feeds and filters as one transaction.
+        with nullcontext() if self._conn.in_transaction else self._conn:
             # A slower, older refresh may finish after a newer one.
             changed = self._conn.execute(
                 """INSERT INTO hackathon_sources(source, last_attempt_at, error)
