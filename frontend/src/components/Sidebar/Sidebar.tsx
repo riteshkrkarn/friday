@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 import { Menu } from '@base-ui/react/menu';
 import { useNavigate, useLocation } from 'react-router';
 import {
-  ArrowLeft, Blocks, Bot, CalendarDays, Cable, ChartNoAxesColumn, ChevronRight,
+  ArrowLeft, Blocks, Bot, CalendarDays, Cable, ChartNoAxesColumn, ChevronRight, Compass,
   CircleHelp, Ellipsis, FileCode2, Folder, FolderPlus, Gauge, Globe, LayoutGrid, MessageCircle, Mic,
   PanelLeftClose, PanelLeft, Pencil, Plus, Search, Settings2, ScrollText, Trash2, X,
 } from 'lucide-react';
@@ -111,6 +111,9 @@ export function Sidebar() {
                 </button>
                 <button onClick={() => go('/today')} className="tn-strip-row" aria-current={pathname === '/today' ? 'page' : undefined}>
                   <CalendarDays size={17} /> Today
+                </button>
+                <button onClick={() => go('/hackathons')} className="tn-strip-row" aria-current={pathname === '/hackathons' ? 'page' : undefined}>
+                  <Compass size={17} /> Hackathons
                 </button>
                 <Menu.Root>
                   <Menu.Trigger className="tn-strip-row" data-selected={tools.some(t => pathname === t.path) || undefined}>

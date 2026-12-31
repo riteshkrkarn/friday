@@ -1,9 +1,10 @@
 // Modified by the Friday project from OpenJarvis. See NOTICE and LICENSE.
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { Navigate, Routes, Route } from 'react-router';
+import { Navigate, Routes, Route, useLocation } from 'react-router';
 import { Layout } from './components/Layout';
 import { ChatPage } from './pages/ChatPage';
 import { TodayPage } from './pages/TodayPage';
+import { HackathonsPage } from './pages/HackathonsPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { QuotasPage } from './pages/QuotasPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -20,6 +21,7 @@ import { fetchModels, fetchServerInfo, fetchSavings, isTauri } from './lib/api';
 import { track, hashId } from './lib/analytics';
 
 export default function App() {
+  const { hash } = useLocation();
   const [setupDone, setSetupDone] = useState(!isTauri());
   const handleSetupReady = useCallback(() => {
     setSetupDone(true);
@@ -148,7 +150,8 @@ export default function App() {
         <Route element={<Layout />}>
           <Route index element={<Navigate to="/chat" replace />} />
           <Route path="chat" element={<ChatPage />} />
-          <Route path="today" element={<TodayPage />} />
+          <Route path="today" element={hash === '#hackathons' ? <Navigate to="/hackathons" replace /> : <TodayPage />} />
+          <Route path="hackathons" element={<HackathonsPage />} />
           <Route path="dashboard" element={<DashboardPage />} />
           <Route path="quotas" element={<QuotasPage />} />
           <Route path="settings" element={<SettingsPage />} />
